@@ -62,6 +62,7 @@ renames **Unreleased** to the version and date, and starts a new empty
 
 ### Fixed
 
+- gpui_platform_linux: `Window::request_attention` asks the compositor to mark the window as wanting attention on Wayland, where it did nothing. ([#307](https://github.com/zed-industries/gpui/pull/307))
 - gpui_platform_windows: Omit the hidden native `TitleBar` from the Windows UI Automation tree when a window draws its own titlebar (`appears_transparent: true` or `titlebar: None`), so offscreen native Minimize/Maximize/Close buttons no longer duplicate custom caption buttons. ([#322](https://github.com/zed-industries/gpui/pull/322))
 - gpui: `gpui::block_on` no longer deadlocks when called re-entrantly, by updating `pollster` to 1.0. ([#336](https://github.com/zed-industries/gpui/pull/336))
 - gpui: Cached views redraw when the rem size changes through `Window::set_rem_size` or `Window::with_rem_size`, instead of replaying output laid out with the old rem size. ([#345](https://github.com/zed-industries/gpui/pull/345))
