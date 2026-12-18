@@ -1,12 +1,12 @@
 use crate::{CompositorGpuHint, DeviceErrorState, WgpuAtlas, WgpuContext};
 use anyhow::{Context as _, Result};
 use bytemuck::{Pod, Zeroable};
-use gpui::{
+use log::warn;
+use maui::{
     AtlasTextureId, Bounds, DevicePixels, GpuSpecs, PaintedPath, PrimitiveBatch, ScaledPixels,
     Scene, Size, get_gamma_correction_ratios, quad_depth, quad_depth_scale,
 };
-use gpui_util::collections::FxHashMap;
-use log::warn;
+use maui_foundation::collections::FxHashMap;
 #[cfg(not(target_family = "wasm"))]
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use smallvec::SmallVec;
@@ -19,6 +19,8 @@ use std::sync::Arc;
 const MAX_INSTANCE_BUFFER_SIZE: u64 = 256 * 1024 * 1024;
 
 const INSTANCE_TEXTURE_TEXEL_SIZE: u64 = 16;
+
+const COMPACT_SHADERS: &str = include_str!("shaders_compact.wgsl");
 
 /// Shader variant for backends with storage buffer support.
 const STORAGE_BUFFER_SHADERS: &str = concat!(
@@ -810,9 +812,16 @@ impl WgpuRendererCore {
         } else {
             (STORAGE_BUFFER_SHADERS, SUBPIXEL_STORAGE_BUFFER_SHADERS)
         };
+        let compact =
+            device.limits().max_inter_stage_shader_variables < crate::wgpu_context::FULL_VARYINGS;
+        let shader_source = if compact {
+            std::borrow::Cow::Owned(format!("{shader_source}\n{COMPACT_SHADERS}"))
+        } else {
+            std::borrow::Cow::Borrowed(shader_source)
+        };
         let shader_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("gpui_shaders"),
-            source: wgpu::ShaderSource::Wgsl(shader_source.into()),
+            source: wgpu::ShaderSource::Wgsl(shader_source),
         });
 
         let subpixel_shader_module = if dual_source_blending {
@@ -894,8 +903,16 @@ impl WgpuRendererCore {
 
         let quads = create_pipeline(
             "quads",
-            "vs_quad",
-            "fs_quad",
+            if compact {
+                "vs_compact_quad"
+            } else {
+                "vs_quad"
+            },
+            if compact {
+                "fs_compact_quad"
+            } else {
+                "fs_quad"
+            },
             &layouts.globals,
             &layouts.instances,
             None,
@@ -924,8 +941,16 @@ impl WgpuRendererCore {
 
         let shadows = create_pipeline(
             "shadows",
-            "vs_shadow",
-            "fs_shadow",
+            if compact {
+                "vs_compact_shadow"
+            } else {
+                "vs_shadow"
+            },
+            if compact {
+                "fs_compact_shadow"
+            } else {
+                "fs_shadow"
+            },
             &layouts.globals,
             &layouts.instances,
             None,
@@ -2255,9 +2280,9 @@ impl WgpuRenderer {
             .map_err(|e| anyhow::anyhow!("Failed to get window handle: {e}"))?;
 
         let config = WgpuSurfaceConfig {
-            size: gpui::Size {
-                width: gpui::DevicePixels(self.surface_config.width as i32),
-                height: gpui::DevicePixels(self.surface_config.height as i32),
+            size: maui::Size {
+                width: maui::DevicePixels(self.surface_config.width as i32),
+                height: maui::DevicePixels(self.surface_config.height as i32),
             },
             transparent: self.surface_config.alpha_mode != wgpu::CompositeAlphaMode::Opaque,
             preferred_present_mode: Some(self.surface_config.present_mode),
@@ -2389,8 +2414,8 @@ impl GpuFrameProfiler {
         })
     }
 
-    fn take_stats(&mut self, queue: &wgpu::Queue) -> anyhow::Result<gpui::GpuStats> {
-        let mut stats = gpui::GpuStats::default();
+    fn take_stats(&mut self, queue: &wgpu::Queue) -> anyhow::Result<maui::GpuStats> {
+        let mut stats = maui::GpuStats::default();
         let passes_per_frame = std::mem::take(&mut self.passes_per_frame);
         if let Some(timestamps) = &mut self.timestamps {
             let values = timestamps.read(&self.device, queue)?;
@@ -2684,7 +2709,7 @@ impl WgpuHeadlessRenderer {
 
     /// Copies the current render target back to the CPU. Dimensions come from the
     /// target texture itself, so the copy can never disagree with what was rendered.
-    fn read_image(&mut self) -> anyhow::Result<gpui::BgraImage> {
+    fn read_image(&mut self) -> anyhow::Result<maui::BgraImage> {
         let target = self
             .render_target
             .as_ref()
@@ -2790,17 +2815,17 @@ impl WgpuHeadlessRenderer {
             }
         }
 
-        gpui::BgraImage::from_bgra(width, height, pixels)
+        maui::BgraImage::from_bgra(width, height, pixels)
     }
 }
 
 #[cfg(all(not(target_family = "wasm"), any(test, feature = "headless-renderer")))]
-impl gpui::PlatformHeadlessRenderer for WgpuHeadlessRenderer {
+impl maui::PlatformHeadlessRenderer for WgpuHeadlessRenderer {
     fn render_scene_to_image(
         &mut self,
         scene: &Scene,
         size: Size<DevicePixels>,
-    ) -> anyhow::Result<gpui::BgraImage> {
+    ) -> anyhow::Result<maui::BgraImage> {
         self.render(scene, size, false)?;
         self.read_image()
     }
@@ -2809,14 +2834,14 @@ impl gpui::PlatformHeadlessRenderer for WgpuHeadlessRenderer {
         self.render(scene, size, true)
     }
 
-    fn sprite_atlas(&self) -> Arc<dyn gpui::PlatformAtlas> {
+    fn sprite_atlas(&self) -> Arc<dyn maui::PlatformAtlas> {
         self.core.atlas.clone()
     }
 
     #[cfg(feature = "bench-support")]
-    fn take_gpu_stats(&mut self) -> anyhow::Result<gpui::GpuStats> {
+    fn take_gpu_stats(&mut self) -> anyhow::Result<maui::GpuStats> {
         let Some(profiler) = &mut self.gpu_frame_profiler else {
-            return Err(gpui::GpuStatsUnsupported.into());
+            return Err(maui::GpuStatsUnsupported.into());
         };
         let stats = profiler.take_stats(&self.context.queue)?;
         self.check_gpu_errors()?;
@@ -2896,13 +2921,13 @@ impl RenderingParameters {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{
+    use maui::{
         BorderStyle, ColorSpace, ContentMask, Corners, Edges, Hsla, MonochromeSprite, PathCurve,
         PathPaint, PathTile, Point, PolychromeSprite, Quad, Shadow, Size, SubpixelSprite,
         Underline, linear_color_stop, linear_gradient,
     };
     #[cfg(target_os = "linux")]
-    use gpui::{DevicePixels, PlatformHeadlessRenderer, Scene};
+    use maui::{DevicePixels, PlatformHeadlessRenderer, Scene};
 
     #[cfg(target_os = "linux")]
     fn device_size(width: i32, height: i32) -> Size<DevicePixels> {
@@ -2948,28 +2973,28 @@ mod tests {
         let has_pass_statistics = profiler.pass_statistics.is_some();
 
         let mut quad_scene = Scene::default();
-        quad_scene.insert_primitive(solid_quad(0.0, 0.0, 32.0, 32.0, gpui::red()));
+        quad_scene.insert_primitive(solid_quad(0.0, 0.0, 32.0, 32.0, maui::red()));
         quad_scene.finish();
 
-        let mut builder = gpui::PathBuilder::fill();
-        builder.move_to(gpui::point(gpui::px(0.), gpui::px(0.)));
-        builder.line_to(gpui::point(gpui::px(16.), gpui::px(0.)));
-        builder.line_to(gpui::point(gpui::px(16.), gpui::px(16.)));
+        let mut builder = maui::PathBuilder::fill();
+        builder.move_to(maui::point(maui::px(0.), maui::px(0.)));
+        builder.line_to(maui::point(maui::px(16.), maui::px(0.)));
+        builder.line_to(maui::point(maui::px(16.), maui::px(16.)));
         builder.close();
         let path = builder.build()?;
         let content_mask = ContentMask {
-            bounds: gpui::Bounds {
-                origin: gpui::point(gpui::px(0.), gpui::px(0.)),
-                size: gpui::size(gpui::px(32.), gpui::px(32.)),
+            bounds: maui::Bounds {
+                origin: maui::point(maui::px(0.), maui::px(0.)),
+                size: maui::size(maui::px(32.), maui::px(32.)),
             },
         };
         let mut path_scene = Scene::default();
-        path_scene.insert_primitive(solid_quad(0.0, 0.0, 32.0, 32.0, gpui::red()));
+        path_scene.insert_primitive(solid_quad(0.0, 0.0, 32.0, 32.0, maui::red()));
         path_scene.insert_primitive(PaintedPath::new(
             path,
             1.,
             content_mask,
-            gpui::blue().into(),
+            maui::blue().into(),
         ));
         path_scene.finish();
 
@@ -3025,6 +3050,31 @@ mod tests {
         renderer.render_scene(&Scene::default(), device_size(16, 17))?;
         assert_ne!(target_texture(&renderer), first);
         Ok(())
+    }
+
+    #[test]
+    fn compact_pipelines_fit_seven_inter_stage_locations() {
+        use crate::wgpu_context::COMPACT_VARYINGS;
+        for base in [WEBGL_SHADERS, STORAGE_BUFFER_SHADERS] {
+            let source = format!("{base}\n{COMPACT_SHADERS}");
+            validate_wgsl(&source, naga::valid::Capabilities::empty());
+            let module = naga::front::wgsl::parse_str(&source).unwrap();
+            for name in ["vs_compact_quad", "vs_compact_shadow", "vs_poly_sprite"] {
+                let entry = module.entry_points.iter().find(|e| e.name == name).unwrap();
+                let result = entry.function.result.as_ref().unwrap();
+                let naga::TypeInner::Struct { members, .. } = &module.types[result.ty].inner else {
+                    panic!("expected a struct from {name}");
+                };
+                for member in members {
+                    if let Some(naga::Binding::Location { location, .. }) = member.binding {
+                        assert!(
+                            location < COMPACT_VARYINGS,
+                            "{name} uses location {location}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]

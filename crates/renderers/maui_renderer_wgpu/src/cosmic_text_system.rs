@@ -5,7 +5,7 @@ use cosmic_text::{
     fallback::FontFallbackIter,
     skrifa::raw::{FontRef, TableProvider as _, tables::cmap::PlatformId},
 };
-use gpui::{
+use maui::{
     Bounds, ColorBitmapSupport, ColorGlyphSupport, ColrSupport, DevicePixels, FallbackFontClass,
     Font, FontData, FontFaceInfo, FontFallbacks, FontFeatures, FontId, FontMetrics, FontRun,
     GenericFontFamily, GlyphId, IsZero as _, LineLayout, MissingGlyph, MissingGlyphSink, Pixels,
@@ -13,8 +13,8 @@ use gpui::{
     ShapedRun, SharedString, Size, TextRenderingMode, point, size,
 };
 
-use gpui_util::collections::FxHashMap;
 use itertools::Itertools;
+use maui_foundation::collections::FxHashMap;
 use parking_lot::RwLock;
 use smallvec::SmallVec;
 use std::{borrow::Cow, ops::Range, sync::Arc};
@@ -174,7 +174,7 @@ impl WeightAxis {
 /// The weight the caller asked for, as cosmic-text stores weights, within the
 /// 1 to 1000 OpenType allows, so a weight from outside that range can't load
 /// a font of its own.
-fn cosmic_weight(weight: gpui::FontWeight) -> cosmic_text::Weight {
+fn cosmic_weight(weight: maui::FontWeight) -> cosmic_text::Weight {
     cosmic_text::Weight(weight.0.round().clamp(1., 1000.) as u16)
 }
 
@@ -205,7 +205,7 @@ impl CosmicTextSystem {
     pub fn font_weight_and_style(
         &self,
         font_id: FontId,
-    ) -> Result<(gpui::FontWeight, gpui::FontStyle)> {
+    ) -> Result<(maui::FontWeight, maui::FontStyle)> {
         let state = self.0.read();
         let font = state
             .loaded_fonts
@@ -217,11 +217,11 @@ impl CosmicTextSystem {
             .face(font.font.id())
             .context("font face not found")?;
         let style = match face.style {
-            cosmic_text::Style::Normal => gpui::FontStyle::Normal,
-            cosmic_text::Style::Italic => gpui::FontStyle::Italic,
-            cosmic_text::Style::Oblique => gpui::FontStyle::Oblique,
+            cosmic_text::Style::Normal => maui::FontStyle::Normal,
+            cosmic_text::Style::Italic => maui::FontStyle::Italic,
+            cosmic_text::Style::Oblique => maui::FontStyle::Oblique,
         };
-        Ok((gpui::FontWeight(font.weight.0 as f32), style))
+        Ok((maui::FontWeight(font.weight.0 as f32), style))
     }
 
     /// Builds reports for unresolved source indices after an outer text system
@@ -650,7 +650,7 @@ impl CosmicTextSystemState {
             _ => Vec::new(),
         };
 
-        let name = gpui::font_name_with_fallbacks(name, &self.system_font_fallback);
+        let name = maui::font_name_with_fallbacks(name, &self.system_font_fallback);
 
         let families = self
             .font_system
@@ -733,7 +733,7 @@ impl CosmicTextSystemState {
         &mut self,
         font_id: FontId,
         font_key: FontKey,
-        requested_weight: gpui::FontWeight,
+        requested_weight: maui::FontWeight,
     ) -> Result<FontId> {
         let requested_weight = cosmic_weight(requested_weight);
         let LoadedFont {
@@ -1341,7 +1341,7 @@ impl CosmicTextSystemState {
             } else {
                 runs.push(ShapedRun {
                     font_id,
-                    glyphs: gpui::ShapedGlyphs::from_vec(vec![shaped_glyph]),
+                    glyphs: maui::ShapedGlyphs::from_vec(vec![shaped_glyph]),
                 });
             }
         }
@@ -1466,7 +1466,7 @@ fn find_best_match(
     let target_weight = font.weight.0;
     let target_italic = matches!(
         font.style,
-        gpui::FontStyle::Italic | gpui::FontStyle::Oblique
+        maui::FontStyle::Italic | maui::FontStyle::Oblique
     );
 
     let mut best_index = 0;
@@ -1615,12 +1615,12 @@ fn cosmic_font_features(features: &FontFeatures) -> CosmicFontFeatures {
 }
 
 #[cfg(feature = "font-kit")]
-fn font_into_properties(font: &gpui::Font) -> font_kit::properties::Properties {
+fn font_into_properties(font: &maui::Font) -> font_kit::properties::Properties {
     font_kit::properties::Properties {
         style: match font.style {
-            gpui::FontStyle::Normal => font_kit::properties::Style::Normal,
-            gpui::FontStyle::Italic => font_kit::properties::Style::Italic,
-            gpui::FontStyle::Oblique => font_kit::properties::Style::Oblique,
+            maui::FontStyle::Normal => font_kit::properties::Style::Normal,
+            maui::FontStyle::Italic => font_kit::properties::Style::Italic,
+            maui::FontStyle::Oblique => font_kit::properties::Style::Oblique,
         },
         weight: font_kit::properties::Weight(font.weight.0),
         stretch: Default::default(),
@@ -1775,19 +1775,21 @@ mod tests {
 
     #[test]
     fn all_font_names_tracks_available_families() -> Result<()> {
-        let text_system = gpui::TextSystem::new(Arc::new(
+        let text_system = maui::TextSystem::new(Arc::new(
             CosmicTextSystem::new_without_system_fonts("IBM Plex Sans"),
         ));
         assert!(text_system.all_font_names().is_empty());
 
         text_system.add_fonts(vec![Cow::Borrowed(include_bytes!(
-            "../../../assets/fonts/lilex/Lilex-Regular.ttf"
+            "../../../../assets/fonts/lilex/Lilex-Regular.ttf"
         ))])?;
         assert_eq!(text_system.all_font_names(), ["Lilex"]);
 
         text_system.add_fonts(vec![
             Cow::Borrowed(IBM_PLEX),
-            Cow::Borrowed(include_bytes!("../../../assets/fonts/lilex/Lilex-Bold.ttf")),
+            Cow::Borrowed(include_bytes!(
+                "../../../../assets/fonts/lilex/Lilex-Bold.ttf"
+            )),
         ])?;
         assert_eq!(text_system.all_font_names(), ["IBM Plex Sans", "Lilex"]);
         Ok(())
@@ -1813,8 +1815,8 @@ mod tests {
     }
 
     const IBM_PLEX: &[u8] =
-        include_bytes!("../../../assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf");
-    const LILEX: &[u8] = include_bytes!("../../../assets/fonts/lilex/Lilex-Regular.ttf");
+        include_bytes!("../../../../assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf");
+    const LILEX: &[u8] = include_bytes!("../../../../assets/fonts/lilex/Lilex-Regular.ttf");
 
     #[test]
     fn generic_monospace_uses_an_available_monospace_family() -> Result<()> {
@@ -1833,8 +1835,9 @@ mod tests {
 
     #[test]
     fn fallback_font_prefers_configured_faces_and_skips_exclusions() -> Result<()> {
-        const COLOR_FONT: &[u8] = include_bytes!("../../gpui/test_fonts/GpuiTestColor.ttf");
-        const FORMAT_13_FONT: &[u8] = include_bytes!("../../gpui/test_fonts/GpuiTestFormat13.ttf");
+        const COLOR_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/GpuiTestColor.ttf");
+        const FORMAT_13_FONT: &[u8] =
+            include_bytes!("../../../core/maui/test_fonts/GpuiTestFormat13.ttf");
         let text_system = CosmicTextSystem::new_without_system_fonts("Lilex");
         text_system.add_fonts(vec![
             Cow::Borrowed(COLOR_FONT),
@@ -1846,10 +1849,10 @@ mod tests {
                 "GpuiTestFormat13".into(),
                 "Lilex".into(),
             ])),
-            ..gpui::font("GpuiTestColor")
+            ..maui::font("GpuiTestColor")
         })?;
-        let first = text_system.font_id(&gpui::font("GpuiTestFormat13"))?;
-        let second = text_system.font_id(&gpui::font("Lilex"))?;
+        let first = text_system.font_id(&maui::font("GpuiTestFormat13"))?;
+        let second = text_system.font_id(&maui::font("Lilex"))?;
         assert_eq!(text_system.fallback_font(primary, 'b', &[]), Some(first));
         assert_eq!(
             text_system.fallback_font(primary, 'b', &[first]),
@@ -1864,10 +1867,10 @@ mod tests {
 
     #[test]
     fn fallback_font_exports_the_selected_color_face() -> Result<()> {
-        const COLOR_FONT: &[u8] = include_bytes!("../../gpui/test_fonts/GpuiTestColor.ttf");
+        const COLOR_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/GpuiTestColor.ttf");
         let text_system = CosmicTextSystem::new_without_system_fonts("Lilex");
         text_system.add_fonts(vec![Cow::Borrowed(COLOR_FONT), Cow::Borrowed(LILEX)])?;
-        let primary = text_system.font_id(&gpui::font("Lilex"))?;
+        let primary = text_system.font_id(&maui::font("Lilex"))?;
         let fallback = text_system
             .fallback_font(primary, 'A', &[])
             .context("no color fallback")?;
@@ -1907,7 +1910,7 @@ mod tests {
             ("IBM Plex Sans", point(-260., -245.), point(1241., 1119.)),
             ("Lilex", point(-1715., -372.), point(848., 1119.)),
         ] {
-            let id = system.font_id(&gpui::font(family))?;
+            let id = system.font_id(&maui::font(family))?;
             assert_eq!(
                 system.font_metrics(id).bounding_box,
                 Bounds::from_corners(min, max)
@@ -1919,7 +1922,7 @@ mod tests {
     #[cfg(feature = "test-support")]
     #[test]
     fn masked_lines_preserve_visible_ink() -> Result<()> {
-        use gpui::{
+        use maui::{
             AppContext as _, ContentMask, Context, FontStyle, FontWeight, IntoElement, Render,
             Styled as _, TextAlign, TextRun, Window, black, canvas, font, px,
         };
@@ -1985,11 +1988,13 @@ mod tests {
         let system = text_system()?;
         system.add_fonts(vec![
             Cow::Borrowed(include_bytes!(
-                "../../../assets/fonts/ibm-plex-sans/IBMPlexSans-Italic.ttf"
+                "../../../../assets/fonts/ibm-plex-sans/IBMPlexSans-Italic.ttf"
             )),
-            Cow::Borrowed(include_bytes!("../../gpui/test_fonts/GpuiTestVariable.ttf")),
+            Cow::Borrowed(include_bytes!(
+                "../../../core/maui/test_fonts/GpuiTestVariable.ttf"
+            )),
         ])?;
-        let mut cx = gpui::HeadlessAppContext::new(Arc::new(system));
+        let mut cx = maui::HeadlessAppContext::new(Arc::new(system));
         let window = cx.open_window(size(px(200.), px(320.)), |_, cx| cx.new(|_| Sample))?;
         cx.update_window(window.into(), |_, window, cx| {
             window.draw(cx).clear(cx);
@@ -2007,7 +2012,7 @@ mod tests {
     #[test]
     fn typographic_bounds_preserve_bearings_and_empty_outlines() -> Result<()> {
         let system = text_system()?;
-        let id = system.font_id(&gpui::font("IBM Plex Sans"))?;
+        let id = system.font_id(&maui::font("IBM Plex Sans"))?;
         let space = system.glyph_for_char(id, ' ').context("missing space")?;
         assert!(system.advance(id, space)?.width > 0.);
         assert_eq!(system.typographic_bounds(id, space)?, Bounds::default());
@@ -2024,8 +2029,8 @@ mod tests {
     #[test]
     fn system_rendering_mode_reports_changes() -> Result<()> {
         let text_system = text_system()?;
-        let font_id = text_system.font_id(&gpui::font("IBM Plex Sans"))?;
-        let recommended = || text_system.recommended_rendering_mode(font_id, gpui::px(14.));
+        let font_id = text_system.font_id(&maui::font("IBM Plex Sans"))?;
+        let recommended = || text_system.recommended_rendering_mode(font_id, maui::px(14.));
 
         assert_eq!(recommended(), TextRenderingMode::Subpixel);
         assert!(!text_system.set_system_rendering_mode(SystemTextRenderingMode::Subpixel));
@@ -2041,9 +2046,9 @@ mod tests {
     fn cached_font_resolution_does_not_wait_for_cold_lookups() -> Result<()> {
         for family in ["IBM Plex Sans", "Missing Font"] {
             let platform_text_system = Arc::new(text_system()?);
-            let text_system = gpui::TextSystem::new(platform_text_system.clone());
-            let cached = gpui::font(family);
-            let expected = platform_text_system.font_id(&gpui::font("IBM Plex Sans"))?;
+            let text_system = maui::TextSystem::new(platform_text_system.clone());
+            let cached = maui::font(family);
+            let expected = platform_text_system.font_id(&maui::font("IBM Plex Sans"))?;
             assert_eq!(text_system.resolve_font(&cached), expected);
             let (sender, receiver) = mpsc::channel();
 
@@ -2076,25 +2081,25 @@ mod tests {
     #[test]
     fn adding_fonts_retries_cached_font_failures() -> Result<()> {
         let platform_text_system = Arc::new(CosmicTextSystem::new_without_system_fonts("Lilex"));
-        let text_system = gpui::TextSystem::new(platform_text_system.clone());
+        let text_system = maui::TextSystem::new(platform_text_system.clone());
         text_system.add_fonts(vec![Cow::Borrowed(IBM_PLEX)])?;
-        let original_fallback = platform_text_system.font_id(&gpui::font("IBM Plex Sans"))?;
+        let original_fallback = platform_text_system.font_id(&maui::font("IBM Plex Sans"))?;
         let requests = [
-            gpui::Font::default(),
-            gpui::font("Lilex"),
-            gpui::font("Missing Font"),
+            maui::Font::default(),
+            maui::font("Lilex"),
+            maui::font("Missing Font"),
         ];
         for requested in &requests {
             assert_eq!(text_system.resolve_font(requested), original_fallback);
         }
         assert_eq!(
             text_system.get_font_for_id(original_fallback),
-            Some(gpui::font("IBM Plex Sans"))
+            Some(maui::font("IBM Plex Sans"))
         );
 
         text_system.add_fonts(vec![Cow::Borrowed(LILEX)])?;
         for (requested, resolved) in requests.iter().zip([".SystemUIFont", "Lilex", "Lilex"]) {
-            let installed = platform_text_system.font_id(&gpui::font(resolved))?;
+            let installed = platform_text_system.font_id(&maui::font(resolved))?;
             assert_ne!(installed, original_fallback);
             assert_eq!(text_system.resolve_font(requested), installed);
         }
@@ -2104,12 +2109,12 @@ mod tests {
     #[test]
     fn font_properties_describe_the_selected_face() -> Result<()> {
         let text_system = text_system()?;
-        let regular = gpui::font("IBM Plex Sans");
+        let regular = maui::font("IBM Plex Sans");
         let regular_id = text_system.font_id(&regular)?;
         for (weight, style) in [
-            (gpui::FontWeight::MEDIUM, gpui::FontStyle::Normal),
-            (gpui::FontWeight::BOLD, gpui::FontStyle::Italic),
-            (gpui::FontWeight::NORMAL, gpui::FontStyle::Oblique),
+            (maui::FontWeight::MEDIUM, maui::FontStyle::Normal),
+            (maui::FontWeight::BOLD, maui::FontStyle::Italic),
+            (maui::FontWeight::NORMAL, maui::FontStyle::Oblique),
         ] {
             let requested = Font {
                 weight,
@@ -2120,19 +2125,19 @@ mod tests {
             assert_eq!(font_id, regular_id);
             assert_eq!(
                 text_system.font_weight_and_style(font_id)?,
-                (gpui::FontWeight::NORMAL, gpui::FontStyle::Normal)
+                (maui::FontWeight::NORMAL, maui::FontStyle::Normal)
             );
         }
         Ok(())
     }
 
     fn layout_text(text_system: &CosmicTextSystem, text: &str) -> Result<LineLayout> {
-        let font_id = text_system.font_id(&gpui::font("IBM Plex Sans"))?;
+        let font_id = text_system.font_id(&maui::font("IBM Plex Sans"))?;
         let runs = [FontRun {
             len: text.len(),
             font_id,
         }];
-        Ok(text_system.layout_line(text, gpui::px(14.0), &runs))
+        Ok(text_system.layout_line(text, maui::px(14.0), &runs))
     }
 
     #[test]
@@ -2140,10 +2145,10 @@ mod tests {
         let text_system = text_system()?;
         text_system.add_fonts(vec![
             Cow::Borrowed(include_bytes!(
-                "../../gpui_visual_tests/fonts/noto/NotoSansArabic-Regular.ttf"
+                "../../../../tools/maui_visual_tests/fonts/noto/NotoSansArabic-Regular.ttf"
             )),
             Cow::Borrowed(include_bytes!(
-                "../../gpui_visual_tests/fonts/noto/NotoSansHebrew-Regular.ttf"
+                "../../../../tools/maui_visual_tests/fonts/noto/NotoSansHebrew-Regular.ttf"
             )),
         ])?;
         let font_id = text_system.font_id(&Font {
@@ -2151,7 +2156,7 @@ mod tests {
                 "Noto Sans Arabic".into(),
                 "Noto Sans Hebrew".into(),
             ])),
-            ..gpui::font("IBM Plex Sans")
+            ..maui::font("IBM Plex Sans")
         })?;
         // Exercise both a single shaping run and a switch to Hebrew mid-word.
         for text in ["الأسطر", "الأسطرא"] {
@@ -2159,7 +2164,7 @@ mod tests {
                 len: text.len(),
                 font_id,
             }];
-            let layout = text_system.layout_line(text, gpui::px(16.), &runs);
+            let layout = text_system.layout_line(text, maui::px(16.), &runs);
             let (last_index, _) = text.char_indices().next_back().unwrap();
             assert_eq!(layout.runs[0].glyphs[0].index, last_index);
             // Noto Sans Arabic shapes أ as a base followed by a raised hamza.
@@ -2180,20 +2185,20 @@ mod tests {
     #[test]
     fn adding_fonts_does_not_reload_loaded_fonts() -> Result<()> {
         let platform_text_system = Arc::new(text_system()?);
-        let text_system = Arc::new(gpui::TextSystem::new(platform_text_system.clone()));
-        let window_text_system = gpui::WindowTextSystem::new(text_system.clone());
+        let text_system = Arc::new(maui::TextSystem::new(platform_text_system.clone()));
+        let window_text_system = maui::WindowTextSystem::new(text_system.clone());
         let text: SharedString = "cached text".into();
-        let runs = [gpui::TextRun {
+        let runs = [maui::TextRun {
             len: text.len(),
-            font: gpui::font("IBM Plex Sans"),
+            font: maui::font("IBM Plex Sans"),
             ..Default::default()
         }];
 
-        window_text_system.shape_line(text.clone(), gpui::px(14.0), &runs, None);
+        window_text_system.shape_line(text.clone(), maui::px(14.0), &runs, None);
         let loaded_font_count = platform_text_system.0.read().loaded_fonts.len();
 
         text_system.add_fonts(vec![Cow::Borrowed(LILEX)])?;
-        window_text_system.shape_line(text, gpui::px(14.0), &runs, None);
+        window_text_system.shape_line(text, maui::px(14.0), &runs, None);
 
         assert_eq!(
             platform_text_system.0.read().loaded_fonts.len(),

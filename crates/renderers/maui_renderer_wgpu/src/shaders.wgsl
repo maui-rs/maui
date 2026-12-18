@@ -586,6 +586,10 @@ struct QuadVarying {
 
 @vertex
 fn vs_quad(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) instance_id: u32) -> QuadVarying {
+    return quad_vertex(vertex_id, instance_id);
+}
+
+fn quad_vertex(vertex_id: u32, instance_id: u32) -> QuadVarying {
     let quad = load_quad(instance_id);
 
     var out = QuadVarying();
@@ -618,6 +622,10 @@ fn vs_quad(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) insta
 
 @fragment
 fn fs_quad(input: QuadVarying) -> @location(0) vec4<f32> {
+    return quad_fragment(input);
+}
+
+fn quad_fragment(input: QuadVarying) -> vec4<f32> {
     if ((input.quad_id & SIMPLE_PRIMITIVE_FLAG) != 0u) {
         return blend_color(input.background_color0, 1.0);
     }
@@ -1129,6 +1137,10 @@ fn blurred_rounded_rect(center_to_point: vec2<f32>, prepared: PreparedBlurredRou
 
 @vertex
 fn vs_shadow(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) instance_id: u32) -> ShadowVarying {
+    return shadow_vertex(vertex_id, instance_id);
+}
+
+fn shadow_vertex(vertex_id: u32, instance_id: u32) -> ShadowVarying {
     let unit_vertex = vec2<f32>(f32(vertex_id & 1u), 0.5 * f32(vertex_id & 2u));
     var shadow = load_shadow(instance_id);
 
@@ -1153,6 +1165,10 @@ fn vs_shadow(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) ins
 
 @fragment
 fn fs_shadow(input: ShadowVarying) -> @location(0) vec4<f32> {
+    return shadow_fragment(input);
+}
+
+fn shadow_fragment(input: ShadowVarying) -> vec4<f32> {
     var shadow: Shadow;
     shadow.blur_radius = input.blur_radius_and_inset.x;
     shadow.inset = u32(input.blur_radius_and_inset.y);

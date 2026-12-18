@@ -1,13 +1,12 @@
 [package]
-name = "gpui_renderer_wgpu"
+name = "maui_renderer_wgpu"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 publish.workspace = true
 license = "Apache-2.0"
-description = "A wgpu renderer for GPUI"
-repository.workspace = true
-homepage.workspace = true
-keywords = ["gpui", "wgpu", "gpu", "rendering"]
+description = "A wgpu renderer for MAUI"
+keywords = ["maui", "wgpu", "gpu", "rendering"]
 categories = ["rendering"]
 readme = "README.md"
 
@@ -15,19 +14,19 @@ readme = "README.md"
 workspace = true
 
 [lib]
-path = "src/gpui_renderer_wgpu.rs"
+path = "src/maui_renderer_wgpu.rs"
 doctest = false
 
 [features]
 default = []
-bench-support = ["gpui/bench-support", "headless-renderer"]
+bench-support = ["maui/bench-support", "headless-renderer"]
 font-kit = ["dep:font-kit"]
-test-support = ["gpui/test-support", "headless-renderer"]
+test-support = ["maui/test-support", "headless-renderer"]
 # A renderer that draws scenes into an offscreen texture and reads them back.
-headless-renderer = ["gpui/headless-renderer"]
+headless-renderer = ["maui/headless-renderer"]
 
 [dependencies]
-gpui.workspace = true
+maui.workspace = true
 anyhow.workspace = true
 bytemuck.workspace = true
 cosmic-text = { version = "0.19.0", features = ["peniko"] }
@@ -42,16 +41,24 @@ swash.workspace = true
 unicode-bidi.workspace = true
 unicode-script.workspace = true
 unicode-segmentation.workspace = true
-gpui_util.workspace = true
+maui_foundation = { workspace = true, features = ["collections", "diagnostics"] }
 
 # Optional: only needed on platforms with multiple font sources (e.g. Linux)
 # WARNING: If you change this, you must also publish a new version of zed-font-kit to crates.io
 font-kit = { workspace = true, optional = true }
 
-[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
+# OpenHarmony also sets target_os = "linux". Both native mobile targets need
+# an independent GLES backend when the device has no usable Vulkan driver.
+[target.'cfg(any(target_os = "android", target_env = "ohos"))'.dependencies]
+wgpu = { workspace = true, features = ["std", "gles", "vulkan", "wgsl"] }
+
+[target.'cfg(target_env = "ohos")'.dependencies]
+khronos-egl = { version = "6", features = ["dynamic"] }
+
+[target.'cfg(all(any(target_os = "linux", target_os = "freebsd"), not(target_env = "ohos")))'.dependencies]
 wgpu = { workspace = true, features = ["std", "metal", "gles", "vulkan", "wgsl", "webgpu"] }
 
-[target.'cfg(not(any(target_os = "linux", target_os = "freebsd")))'.dependencies]
+[target.'cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "android", target_env = "ohos")))'.dependencies]
 wgpu = { workspace = true, default-features = true }
 
 [target.'cfg(target_family = "wasm")'.dependencies]
@@ -61,7 +68,7 @@ wgpu = { workspace = true, features = ["webgl"] }
 
 [dev-dependencies]
 criterion.workspace = true
-gpui = { workspace = true, features = ["bench-support"] }
+maui = { workspace = true, features = ["bench-support"] }
 # Validate shaders with the same Naga version that wgpu uses at runtime.
 naga = { version = "31.0.1", features = ["wgsl-in"] }
 

@@ -3,7 +3,7 @@ use crate::{WgpuRenderer, WgpuSurfaceConfig};
 #[cfg(not(target_family = "wasm"))]
 use anyhow::Context as _;
 #[cfg(not(target_family = "wasm"))]
-use gpui_util::ResultExt;
+use maui_foundation::ResultExt;
 use parking_lot::Mutex;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -162,7 +162,7 @@ impl WgpuContext {
         // Select an adapter by actually testing surface configuration with the real device.
         // This is the only reliable way to determine compatibility on hybrid GPU systems.
         let (adapter, device, queue, dual_source_blending, color_texture_format) =
-            gpui::block_on(Self::select_adapter_and_device(
+            maui::block_on(Self::select_adapter_and_device(
                 &instance,
                 device_id_filter,
                 surface,
@@ -205,7 +205,7 @@ impl WgpuContext {
         let instance = Self::instance(None);
         let device_id_filter = Self::device_id_filter();
         let (adapter, device, queue, dual_source_blending, color_texture_format, target_format) =
-            gpui::block_on(async {
+            maui::block_on(async {
                 let mut adapters = instance.enumerate_adapters(wgpu::Backends::all()).await;
                 Self::sort_adapters(&mut adapters, device_id_filter, None);
 
@@ -454,9 +454,13 @@ impl WgpuContext {
         } else {
             wgpu::Limits::downlevel_defaults()
         };
-        let required_limits = base_limits
+        let mut required_limits = base_limits
             .using_resolution(adapter.limits())
             .using_alignment(adapter.limits());
+        if adapter.get_info().backend == wgpu::Backend::Gl {
+            required_limits.max_inter_stage_shader_variables =
+                gl_varying_limit(adapter.limits().max_inter_stage_shader_variables)?;
+        }
 
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
@@ -489,9 +493,13 @@ impl WgpuContext {
         display: Option<Box<dyn wgpu::wgt::WgpuHasDisplayHandle>>,
         backends: wgpu::Backends,
     ) -> wgpu::Instance {
+        let flags = cfg_select! {
+            target_env = "ohos" => ohos_instance_flags(backends, wgpu::InstanceFlags::default()),
+            _ => wgpu::InstanceFlags::default(),
+        };
         wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends,
-            flags: wgpu::InstanceFlags::default(),
+            flags,
             backend_options: wgpu::BackendOptions::default(),
             memory_budget_thresholds: wgpu::MemoryBudgetThresholds::default(),
             display,
@@ -500,8 +508,11 @@ impl WgpuContext {
 
     /// Creates a context for a window's surface, loading as few graphics drivers as it can.
     ///
-    /// Creating a `VULKAN | GL` instance (see [`WgpuContext::instance`]) maps every installed
-    /// Vulkan driver, and the GL backend loads EGL and Mesa's software stack, tens of MB that
+    /// Android and OpenHarmony try Vulkan first and open GLES only on failure.
+    /// Each attempt creates its own surface on the instance that will own the device.
+    ///
+    /// On desktop, a `VULKAN | GL` instance (see [`WgpuContext::instance`]) maps every
+    /// installed Vulkan driver. GL loads EGL and Mesa's software stack, tens of MB that
     /// a machine with a hardware Vulkan GPU never uses. So this first tries an instance that
     /// has the Vulkan backend only, and keeps it when adapter selection on it settles on the
     /// adapter that selection on a `VULKAN | GL` instance would have picked:
@@ -526,6 +537,31 @@ impl WgpuContext {
     where
         W: raw_window_handle::HasDisplayHandle + std::fmt::Debug + Send + Sync + Clone + 'static,
     {
+        let mobile = cfg_select! {
+            any(target_os = "android", target_env = "ohos") => true,
+            _ => false,
+        };
+        if mobile {
+            return try_mobile_backends(|backend| {
+                #[cfg(target_env = "ohos")]
+                if backend == wgpu::Backends::GL {
+                    check_ohos_egl_display()?;
+                }
+                let instance =
+                    Self::instance_with_backends(Some(Box::new(window.clone())), backend);
+                let surface = create_surface(&instance)?;
+                // Give GLES a chance before accepting a software renderer on startup.
+                let context = Self::new_with_options(
+                    instance,
+                    &surface,
+                    config,
+                    compositor_gpu,
+                    reject_software || backend == wgpu::Backends::VULKAN,
+                )?;
+                Ok((surface, context))
+            });
+        }
+
         if Self::device_id_filter().is_none() {
             let vulkan = Self::instance_with_backends(
                 Some(Box::new(window.clone())),
@@ -837,6 +873,21 @@ impl WgpuContext {
     }
 }
 
+// ShadowVarying uses eleven locations. The compact pipelines and
+// PolySpriteVarying each need seven.
+pub(crate) const FULL_VARYINGS: u32 = 11;
+pub(crate) const COMPACT_VARYINGS: u32 = 7;
+
+fn gl_varying_limit(available: u32) -> anyhow::Result<u32> {
+    match available {
+        FULL_VARYINGS.. => Ok(FULL_VARYINGS),
+        COMPACT_VARYINGS.. => Ok(COMPACT_VARYINGS),
+        _ => {
+            anyhow::bail!("GL provides {available} inter-stage variables, need {COMPACT_VARYINGS}")
+        }
+    }
+}
+
 fn gl_supports_instance_buffers(flags: wgpu::DownlevelFlags) -> bool {
     // The path shaders bind arrays of 56-byte tiles and 40-byte curves. Even
     // with storage in both stages, some GL adapters reject those binding sizes.
@@ -881,12 +932,125 @@ fn vulkan_choice_is_final(
     outranks_gl && is_compositor_gpu
 }
 
+#[cfg(any(test, target_env = "ohos"))]
+fn ohos_instance_flags(
+    backends: wgpu::Backends,
+    flags: wgpu::InstanceFlags,
+) -> wgpu::InstanceFlags {
+    // Request a regular EGL context for the fallback. The HarmonyOS 6.0
+    // emulator crashes in d_eglCreateDebugMessageBuffer for debug contexts.
+    // Keep wgpu validation enabled in debug builds.
+    if backends == wgpu::Backends::GL {
+        flags - wgpu::InstanceFlags::DEBUG
+    } else {
+        flags
+    }
+}
+
+/// The OHOS EGL loader can be present without a driver. In that case its
+/// extension query fails with error code 0, which panics in khronos-egl 6.
+/// Check for a display before wgpu queries extensions. Related error handling:
+/// https://github.com/timothee-haudebourg/khronos-egl/issues/25
+#[cfg(target_env = "ohos")]
+fn check_ohos_egl_display() -> anyhow::Result<()> {
+    use khronos_egl as egl;
+
+    // SAFETY: Use the system EGL loader and the same EGL 1.4 ABI as wgpu-hal.
+    let api = unsafe { egl::DynamicInstance::<egl::EGL1_4>::load_required() }
+        .context("Failed to load EGL")?;
+    // SAFETY: OHOS accepts EGL_DEFAULT_DISPLAY. No window pointer is involved.
+    // wgpu owns initialization and termination of the display.
+    let display = unsafe { api.get_display(egl::DEFAULT_DISPLAY) };
+    anyhow::ensure!(display.is_some(), "No EGL display available on OpenHarmony");
+    Ok(())
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn try_mobile_backends<T>(
+    mut try_backend: impl FnMut(wgpu::Backends) -> anyhow::Result<T>,
+) -> anyhow::Result<T> {
+    match try_backend(wgpu::Backends::VULKAN) {
+        Ok(context) => Ok(context),
+        Err(vulkan_error) => {
+            log::info!("Vulkan initialization failed ({vulkan_error:#}), trying OpenGL ES");
+            try_backend(wgpu::Backends::GL).with_context(|| {
+                format!("Vulkan initialization failed ({vulkan_error:#}), OpenGL ES also failed")
+            })
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
         CompositorGpuHint, DeviceErrorState, gl_supports_instance_buffers, parse_pci_id,
-        vulkan_choice_is_final,
+        try_mobile_backends, vulkan_choice_is_final,
     };
+    use wgpu::Backends;
+
+    #[test]
+    fn gl_requests_only_the_varyings_used_by_its_pipelines() {
+        assert!(super::gl_varying_limit(6).is_err());
+        assert_eq!(super::gl_varying_limit(7).unwrap(), 7);
+        assert_eq!(super::gl_varying_limit(10).unwrap(), 7);
+        assert_eq!(super::gl_varying_limit(11).unwrap(), 11);
+        assert_eq!(super::gl_varying_limit(15).unwrap(), 11);
+    }
+
+    #[test]
+    fn ohos_gles_uses_a_regular_context_and_preserves_validation() {
+        let debug = wgpu::InstanceFlags::debugging();
+        assert_eq!(
+            super::ohos_instance_flags(Backends::GL, debug),
+            debug - wgpu::InstanceFlags::DEBUG
+        );
+        assert_eq!(super::ohos_instance_flags(Backends::VULKAN, debug), debug);
+    }
+
+    #[test]
+    fn mobile_uses_vulkan_without_loading_gles_when_available() {
+        let mut attempts = Vec::new();
+        let selected = try_mobile_backends(|backend| {
+            attempts.push(backend);
+            Ok(backend)
+        })
+        .unwrap();
+
+        assert_eq!(selected, Backends::VULKAN);
+        assert_eq!(attempts, [Backends::VULKAN]);
+    }
+
+    #[test]
+    fn mobile_retries_only_gles_when_vulkan_is_unavailable() {
+        let mut attempts = Vec::new();
+        let selected = try_mobile_backends(|backend| {
+            attempts.push(backend);
+            anyhow::ensure!(backend == Backends::GL, "no Vulkan driver");
+            Ok(backend)
+        })
+        .unwrap();
+
+        assert_eq!(selected, Backends::GL);
+        assert_eq!(attempts, [Backends::VULKAN, Backends::GL]);
+    }
+
+    #[test]
+    fn mobile_reports_both_failures_without_retrying() {
+        let mut attempts = Vec::new();
+        let error = try_mobile_backends::<()>(|backend| {
+            attempts.push(backend);
+            if backend == Backends::VULKAN {
+                anyhow::bail!("incompatible surface");
+            }
+            anyhow::bail!("missing EGL");
+        })
+        .unwrap_err();
+
+        assert_eq!(attempts, [Backends::VULKAN, Backends::GL]);
+        let message = format!("{error:#}");
+        assert!(message.contains("incompatible surface"));
+        assert!(message.contains("missing EGL"));
+    }
 
     #[test]
     fn gl_requires_texture_instances_for_16_byte_only_bindings() {

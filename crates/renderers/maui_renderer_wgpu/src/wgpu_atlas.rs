@@ -1,10 +1,10 @@
 use anyhow::{Context as _, Result};
 use etagere::{AtlasAllocator, size2};
-use gpui::{
+use maui::{
     AtlasBackend, AtlasInvalidationFlag, AtlasKey, AtlasState, AtlasTextureId, AtlasTextureKind,
     AtlasTextureList, AtlasTile, Bounds, DevicePixels, PlatformAtlas, Point, Size, TileId,
 };
-use gpui_util::collections::FxHashMap;
+use maui_foundation::collections::FxHashMap;
 use parking_lot::Mutex;
 use std::{borrow::Cow, ops, sync::Arc};
 #[cfg(not(target_family = "wasm"))]
@@ -275,9 +275,9 @@ impl WgpuAtlas {
 impl PlatformAtlas for WgpuAtlas {
     fn get_or_insert_svg_with(
         &self,
-        key: gpui::RenderSvgParams,
-        build: &mut dyn FnMut() -> Result<Option<gpui::SvgAlphaMask>>,
-    ) -> Result<Option<gpui::AtlasEntry>> {
+        key: maui::RenderSvgParams,
+        build: &mut dyn FnMut() -> Result<Option<maui::SvgAlphaMask>>,
+    ) -> Result<Option<maui::AtlasEntry>> {
         self.state.lock().get_or_insert_svg_with(key, build)
     }
 
@@ -683,8 +683,8 @@ fn swizzle_upload_data<'a>(bytes: &'a [u8], format: wgpu::TextureFormat) -> Cow<
 #[cfg(all(test, not(target_family = "wasm")))]
 mod tests {
     use super::*;
-    use gpui::block_on;
-    use gpui::{ImageId, RenderImageParams};
+    use maui::block_on;
+    use maui::{ImageId, RenderImageParams};
     use std::sync::Arc;
 
     fn test_device_and_queue() -> anyhow::Result<(Arc<wgpu::Device>, Arc<wgpu::Queue>)> {
