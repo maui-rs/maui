@@ -132,7 +132,7 @@ impl TestHarness {
     pub(crate) fn context(&mut self, test_name: &Ident, ix: usize, kind: ContextKind) -> Tokens {
         let cx = format_ident!("cx_{ix}");
         self.setup.extend(quote! {
-            let mut #cx = ::gpui::TestAppContext::build(
+            let mut #cx = ::maui::TestAppContext::build(
                 dispatcher.clone(),
                 Some(stringify!(#test_name)),
             );
@@ -176,7 +176,7 @@ impl TestHarness {
         } = self;
         let needs_executor = needs_executor || asyncness.is_some();
         let executor = needs_executor.then(|| quote! {
-            let foreground_executor = ::gpui::ForegroundExecutor::new(std::sync::Arc::new(dispatcher.clone()));
+            let foreground_executor = ::maui::ForegroundExecutor::new(std::sync::Arc::new(dispatcher.clone()));
         });
         let call = match asyncness {
             Some(_) => quote!(foreground_executor.block_test(#call)),
@@ -256,7 +256,7 @@ fn generate_test_function(
         fn #outer_fn_name() {
             #inner_fn
 
-            ::gpui::run_test(
+            ::maui::run_test(
                 #num_iterations,
                 &[#seeds],
                 #max_retries,

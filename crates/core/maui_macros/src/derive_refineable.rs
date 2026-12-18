@@ -1,5 +1,3 @@
-#![doc = include_str!("../README.md")]
-
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as TokenStream2;
 use quote::{format_ident, quote};
@@ -8,8 +6,7 @@ use syn::{
     WherePredicate, parse_macro_input, parse_quote,
 };
 
-#[proc_macro_derive(Refineable, attributes(refineable))]
-pub fn derive_refineable(input: TokenStream) -> TokenStream {
+pub(crate) fn derive_refineable(input: TokenStream) -> TokenStream {
     let DeriveInput {
         ident,
         data,
@@ -58,7 +55,7 @@ pub fn derive_refineable(input: TokenStream) -> TokenStream {
         .map(|f| {
             if derives_serialize {
                 if is_refineable_field(f) {
-                    quote! { #[serde(default, skip_serializing_if = "::refineable::IsEmpty::is_empty")] }
+                    quote! { #[serde(default, skip_serializing_if = "::maui::IsEmpty::is_empty")] }
                 } else {
                     quote! { #[serde(skip_serializing_if = "::std::option::Option::is_none")] }
                 }
@@ -112,7 +109,7 @@ pub fn derive_refineable(input: TokenStream) -> TokenStream {
 
             if is_refineable {
                 quote! {
-                    self.#name.refine(&refinement.#name);
+                    ::maui::Refineable::refine(&mut self.#name, &refinement.#name);
                 }
             } else if is_optional {
                 quote! {
@@ -139,7 +136,7 @@ pub fn derive_refineable(input: TokenStream) -> TokenStream {
 
             if is_refineable {
                 quote! {
-                    self.#name = self.#name.refined(refinement.#name);
+                    self.#name = ::maui::Refineable::refined(self.#name, refinement.#name);
                 }
             } else if is_optional {
                 quote! {
@@ -165,7 +162,7 @@ pub fn derive_refineable(input: TokenStream) -> TokenStream {
 
             if is_refineable {
                 quote! {
-                    self.#name.refine(&refinement.#name);
+                    ::maui::Refineable::refine(&mut self.#name, &refinement.#name);
                 }
             } else {
                 quote! {
@@ -185,7 +182,7 @@ pub fn derive_refineable(input: TokenStream) -> TokenStream {
 
             if is_refineable {
                 quote! {
-                    self.#name = self.#name.refined(refinement.#name);
+                    self.#name = ::maui::Refineable::refined(self.#name, refinement.#name);
                 }
             } else {
                 quote! {
@@ -262,7 +259,7 @@ pub fn derive_refineable(input: TokenStream) -> TokenStream {
             let name = &field.ident;
 
             let condition = if is_refineable_field(field) {
-                quote! { self.#name.is_empty() }
+                quote! { ::maui::IsEmpty::is_empty(&self.#name) }
             } else {
                 quote! { self.#name.is_none() }
             };
@@ -284,7 +281,7 @@ pub fn derive_refineable(input: TokenStream) -> TokenStream {
 
             if is_refineable {
                 quote! {
-                    if !self.#name.is_superset_of(&refinement.#name) {
+                    if !::maui::Refineable::is_superset_of(&self.#name, &refinement.#name) {
                         return false;
                     }
                 }
@@ -314,7 +311,7 @@ pub fn derive_refineable(input: TokenStream) -> TokenStream {
 
             if is_refineable {
                 quote! {
-                    if !self.#name.is_superset_of(&refinement.#name) {
+                    if !::maui::Refineable::is_superset_of(&self.#name, &refinement.#name) {
                         return false;
                     }
                 }
@@ -337,7 +334,7 @@ pub fn derive_refineable(input: TokenStream) -> TokenStream {
 
             if is_refineable {
                 quote! {
-                    #name: self.#name.subtract(&refinement.#name),
+                    #name: ::maui::Refineable::subtract(&self.#name, &refinement.#name),
                 }
             } else if is_optional {
                 quote! {
@@ -371,7 +368,7 @@ pub fn derive_refineable(input: TokenStream) -> TokenStream {
 
             if is_refineable {
                 quote! {
-                    #name: self.#name.subtract(&refinement.#name),
+                    #name: ::maui::Refineable::subtract(&self.#name, &refinement.#name),
                 }
             } else {
                 quote! {
@@ -402,7 +399,7 @@ pub fn derive_refineable(input: TokenStream) -> TokenStream {
             ),*
         }
 
-        impl #impl_generics Refineable for #ident #ty_generics
+        impl #impl_generics ::maui::Refineable for #ident #ty_generics
             #where_clause
         {
             type Refinement = #refinement_ident #ty_generics;
@@ -430,7 +427,7 @@ pub fn derive_refineable(input: TokenStream) -> TokenStream {
             }
         }
 
-        impl #impl_generics Refineable for #refinement_ident #ty_generics
+        impl #impl_generics ::maui::Refineable for #refinement_ident #ty_generics
             #where_clause
         {
             type Refinement = #refinement_ident #ty_generics;
@@ -458,7 +455,7 @@ pub fn derive_refineable(input: TokenStream) -> TokenStream {
             }
         }
 
-        impl #impl_generics ::refineable::IsEmpty for #refinement_ident #ty_generics
+        impl #impl_generics ::maui::IsEmpty for #refinement_ident #ty_generics
             #where_clause
         {
             fn is_empty(&self) -> bool {

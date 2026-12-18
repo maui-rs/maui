@@ -18,7 +18,7 @@ pub(crate) fn bench(args: TokenStream, function: TokenStream) -> TokenStream {
             if meta.path.is_ident("seed") || meta.path.is_ident("seeds") {
                 if explicit_seeds.is_some() {
                     return Err(meta
-                        .error("#[gpui::bench] accepts one of `seed = N` or `seeds(...)`, once"));
+                        .error("#[maui::bench] accepts one of `seed = N` or `seeds(...)`, once"));
                 }
                 let seeds = if meta.path.is_ident("seed") {
                     vec![meta.value()?.parse::<LitInt>()?]
@@ -40,7 +40,7 @@ pub(crate) fn bench(args: TokenStream, function: TokenStream) -> TokenStream {
                 let value: LitInt = meta.value()?.parse()?;
                 let value = value.base10_parse::<u64>()?;
                 if value == 0 {
-                    return Err(meta.error("#[gpui::bench] `iterations` must be greater than zero"));
+                    return Err(meta.error("#[maui::bench] `iterations` must be greater than zero"));
                 }
                 iterations = Some(value);
                 Ok(())
@@ -48,7 +48,7 @@ pub(crate) fn bench(args: TokenStream, function: TokenStream) -> TokenStream {
                 let value: syn::LitInt = meta.value()?.parse()?;
                 let value = value.base10_parse::<u64>()?;
                 if value == 0 {
-                    return Err(meta.error("#[gpui::bench] `fps` must be greater than zero"));
+                    return Err(meta.error("#[maui::bench] `fps` must be greater than zero"));
                 }
                 fps = Some(value);
                 Ok(())
@@ -66,14 +66,14 @@ pub(crate) fn bench(args: TokenStream, function: TokenStream) -> TokenStream {
                 let value = value.base10_parse::<usize>()?;
                 if value == 0 {
                     return Err(
-                        meta.error("#[gpui::bench] `sample_size` must be greater than zero")
+                        meta.error("#[maui::bench] `sample_size` must be greater than zero")
                     );
                 }
                 sample_size = Some(value);
                 Ok(())
             } else {
                 Err(meta.error(
-                    "#[gpui::bench] only accepts `fps = N`, `inputs = EXPR`, `input_name = \"...\"`, `group = \"...\"`, `sample_size = N`, `seed = N`, `seeds(...)`, and `iterations = N`",
+                    "#[maui::bench] only accepts `fps = N`, `inputs = EXPR`, `input_name = \"...\"`, `group = \"...\"`, `sample_size = N`, `seed = N`, `seeds(...)`, and `iterations = N`",
                 ))
             }
         });
@@ -85,8 +85,8 @@ pub(crate) fn bench(args: TokenStream, function: TokenStream) -> TokenStream {
     // The frame budget math lives in `BenchReport` so `bench_context` is the
     // single source of truth; `default()` supplies the default frame rate.
     let report_expr = match fps {
-        Some(fps) => quote! { ::gpui::BenchReport::with_fps(#fps) },
-        None => quote! { ::gpui::BenchReport::default() },
+        Some(fps) => quote! { ::maui::BenchReport::with_fps(#fps) },
+        None => quote! { ::maui::BenchReport::default() },
     };
 
     let mut inner_fn = match syn::parse::<ItemFn>(function) {
@@ -97,7 +97,7 @@ pub(crate) fn bench(args: TokenStream, function: TokenStream) -> TokenStream {
     if let Some(asyncness) = &inner_fn.sig.asyncness {
         return error_to_stream(syn::Error::new(
             asyncness.span(),
-            "#[gpui::bench] does not support async benchmark functions yet",
+            "#[maui::bench] does not support async benchmark functions yet",
         ));
     }
 
@@ -119,14 +119,14 @@ pub(crate) fn bench(args: TokenStream, function: TokenStream) -> TokenStream {
         let FnArg::Typed(argument) = argument else {
             return error_to_stream(syn::Error::new(
                 argument.span(),
-                "#[gpui::bench] functions cannot take `self`",
+                "#[maui::bench] functions cannot take `self`",
             ));
         };
         if is_std_rng(&argument.ty) {
             if takes_rng {
                 return error_to_stream(syn::Error::new(
                     argument.span(),
-                    "#[gpui::bench] provides one `StdRng`",
+                    "#[maui::bench] provides one `StdRng`",
                 ));
             }
             takes_rng = true;
@@ -138,7 +138,7 @@ pub(crate) fn bench(args: TokenStream, function: TokenStream) -> TokenStream {
         {
             return error_to_stream(syn::Error::new(
                 argument.span(),
-                "#[gpui::bench] provides `StdRng` by value; take `rng: StdRng`",
+                "#[maui::bench] provides `StdRng` by value; take `rng: StdRng`",
             ));
         }
         call_arguments.push(match (inputs.is_some(), positional_count) {
@@ -148,7 +148,7 @@ pub(crate) fn bench(args: TokenStream, function: TokenStream) -> TokenStream {
                 return error_to_stream(syn::Error::new(
                     argument.span(),
                     format!(
-                        "#[gpui::bench] expected {expected_signature}, optionally with a `StdRng`"
+                        "#[maui::bench] expected {expected_signature}, optionally with a `StdRng`"
                     ),
                 ));
             }
@@ -158,28 +158,28 @@ pub(crate) fn bench(args: TokenStream, function: TokenStream) -> TokenStream {
     if positional_count != if inputs.is_some() { 2 } else { 1 } {
         return error_to_stream(syn::Error::new(
             inner_fn.sig.inputs.span(),
-            format!("#[gpui::bench] expected {expected_signature}, optionally with a `StdRng`"),
+            format!("#[maui::bench] expected {expected_signature}, optionally with a `StdRng`"),
         ));
     }
     if !takes_rng && (explicit_seeds.is_some() || iterations.is_some()) {
         return error_to_stream(syn::Error::new(
             inner_fn.sig.span(),
-            "#[gpui::bench] `seed`, `seeds`, and `iterations` require a `StdRng` parameter",
+            "#[maui::bench] `seed`, `seeds`, and `iterations` require a `StdRng` parameter",
         ));
     }
 
     // Criterion calls the routine several times (warm-up, then each sample), so the
     // context and the RNG are rebuilt on every call: each one measures the same seed.
     let rng = takes_rng
-        .then(|| quote! { let rng = ::gpui::private::rand::SeedableRng::seed_from_u64(seed); });
+        .then(|| quote! { let rng = ::maui::private::rand::SeedableRng::seed_from_u64(seed); });
     let routine = quote! {
         #rng
-        let mut cx = ::gpui::BenchAppContext::new_with_platform_and_report(
-            ::gpui::bench_platform(
+        let mut cx = ::maui::BenchAppContext::new_with_platform_and_report(
+            ::maui::bench_platform(
                 Some(Box::new(|| {
-                    gpui_platform::current_headless_renderer()
+                    maui_platform::current_headless_renderer()
                 })),
-                gpui_platform::bench_text_system(),
+                maui_platform::bench_text_system(),
             ),
             Some(stringify!(#outer_fn_name)),
             bencher,
@@ -195,7 +195,7 @@ pub(crate) fn bench(args: TokenStream, function: TokenStream) -> TokenStream {
             let iterations = iterations.unwrap_or(1);
             let explicit_seeds = explicit_seeds.clone().unwrap_or_default();
             quote! {
-                for seed in ::gpui::calculate_seeds(#iterations, &[#(#explicit_seeds),*]).0 {
+                for seed in ::maui::calculate_seeds(#iterations, &[#(#explicit_seeds),*]).0 {
                     #run
                 }
             }
@@ -226,7 +226,7 @@ pub(crate) fn bench(args: TokenStream, function: TokenStream) -> TokenStream {
             let report = #report_expr;
             let parameter = #parameter;
             let report_name = format!("{}/{}/{}", #group_name, #input_name, parameter);
-            group.bench_with_input(::gpui::private::criterion::BenchmarkId::new(#input_name, &parameter), &input, {
+            group.bench_with_input(::maui::private::criterion::BenchmarkId::new(#input_name, &parameter), &input, {
                 let report = report.clone();
                 move |bencher, input| {
                     #routine
@@ -246,19 +246,19 @@ pub(crate) fn bench(args: TokenStream, function: TokenStream) -> TokenStream {
         if let Some(input_name) = input_name {
             return error_to_stream(syn::Error::new(
                 input_name.span(),
-                "#[gpui::bench] `input_name` requires `inputs`",
+                "#[maui::bench] `input_name` requires `inputs`",
             ));
         }
         if let Some(group_name) = group_name {
             return error_to_stream(syn::Error::new(
                 group_name.span(),
-                "#[gpui::bench] `group` requires `inputs`",
+                "#[maui::bench] `group` requires `inputs`",
             ));
         }
         if sample_size.is_some() {
             return error_to_stream(syn::Error::new(
                 proc_macro2::Span::call_site(),
-                "#[gpui::bench] `sample_size` requires `inputs`",
+                "#[maui::bench] `sample_size` requires `inputs`",
             ));
         }
         let name = if takes_rng {
@@ -282,7 +282,7 @@ pub(crate) fn bench(args: TokenStream, function: TokenStream) -> TokenStream {
     TokenStream::from(quote! {
         #inner_fn
 
-        fn #outer_fn_name(criterion: &mut ::gpui::private::criterion::Criterion<::gpui::BenchMeasurement>) {
+        fn #outer_fn_name(criterion: &mut ::maui::private::criterion::Criterion<::maui::BenchMeasurement>) {
             #benchmark
         }
 

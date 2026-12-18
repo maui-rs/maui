@@ -14,7 +14,7 @@ pub(crate) fn test(args: TokenStream, item: TokenStream) -> TokenStream {
     let item_span = item.span();
     let Ok(func) = parse2::<ItemFn>(item) else {
         return quote_spanned! { item_span =>
-            compile_error!("#[gpui::property_test] must be placed on a function");
+            compile_error!("#[maui::property_test] must be placed on a function");
         };
     };
 
@@ -43,7 +43,7 @@ pub(crate) fn test(args: TokenStream, item: TokenStream) -> TokenStream {
     let inner_args = parsed_args.inner_fn_args;
 
     let proptest_args = quote! {
-        #[strategy = ::gpui::seed_strategy()] __seed: u64,
+        #[strategy = ::maui::seed_strategy()] __seed: u64,
         #proptest_args
     };
 
@@ -63,7 +63,7 @@ pub(crate) fn test(args: TokenStream, item: TokenStream) -> TokenStream {
         fn #test_name(#proptest_args) #test_ret_ty {
             #inner_fn
 
-            ::gpui::run_test_once(
+            ::maui::run_test_once(
                 __seed,
                 Box::new(move |dispatcher| #test_ret_ty {
                     #run_test_body
@@ -82,21 +82,21 @@ struct Args {
 impl Args {
     /// By default, proptest uses random seeds unless `$PROPTEST_SEED` is set.
     /// Rather than managing both `$SEED` and `$PROPTEST_SEED`, we intercept
-    /// `config = ...` tokens and add a call to `gpui::apply_seed_to_config`.
+    /// `config = ...` tokens and add a call to `maui::apply_seed_to_config`.
     fn render(&self) -> TokenStream {
         let user_provided_config = match &self.config {
-            None => quote! { ::gpui::proptest::prelude::ProptestConfig::default() },
+            None => quote! { ::maui::proptest::prelude::ProptestConfig::default() },
             Some(config) => config.into_token_stream(),
         };
 
-        let fixed_config = quote!(::gpui::apply_seed_to_proptest_config(#user_provided_config));
+        let fixed_config = quote!(::maui::apply_seed_to_proptest_config(#user_provided_config));
         let remaining_args = &self.remaining_args;
         let errors = &self.errors;
 
         quote! {
             #errors
-            #[::gpui::proptest::property_test(
-                proptest_path = ::gpui::proptest,
+            #[::maui::proptest::property_test(
+                proptest_path = ::maui::proptest,
                 config = #fixed_config,
                 #(#remaining_args,)*
             )]
@@ -116,7 +116,7 @@ impl Parse for Args {
             match pair.path.get_ident().map(Ident::to_string).as_deref() {
                 Some("config") => config = Some(pair.value),
                 Some("proptest_path") => errors.extend(quote_spanned! {pair.span() =>
-                    compile_error!("`gpui::property_test` overrides the `proptest_path` parameter")
+                    compile_error!("`maui::property_test` overrides the `proptest_path` parameter")
                 }),
                 _ => remaining_args.push(pair),
             }
