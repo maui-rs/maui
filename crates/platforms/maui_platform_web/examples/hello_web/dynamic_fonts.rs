@@ -1,10 +1,10 @@
 use anyhow::{Result, ensure};
 use futures::AsyncReadExt;
-use gpui::{
+use maui::{
     App, Bounds, Context, Render, Subscription, Task, Window, WindowBounds, WindowOptions, div,
     prelude::*, px, rgb, size,
 };
-use gpui_util::ResultExt;
+use maui_foundation::ResultExt;
 use std::borrow::Cow;
 
 // Pin the raw TTF rather than using Google Fonts CSS, which may supply WOFF2
@@ -104,12 +104,12 @@ impl Render for DynamicFonts {
 }
 
 fn main() {
-    gpui_platform::web_init();
-    gpui_platform::application().run(|cx: &mut App| {
+    maui_platform::web_init();
+    maui_platform::application().run(|cx: &mut App| {
         if cx
             .text_system()
             .add_fonts(vec![Cow::Borrowed(include_bytes!(
-                "../../../../assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf"
+                "../../../../../assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf"
             ))])
             .log_err()
             .is_none()

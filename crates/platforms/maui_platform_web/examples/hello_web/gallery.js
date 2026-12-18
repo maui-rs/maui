@@ -22,7 +22,7 @@ if (route !== "/") {
         showError(new Error(`Unknown example path "${route}". Choose an example from the gallery.`));
     } else {
         const title = example.querySelector("strong").textContent;
-        document.title = `${title} — GPUI Web Examples`;
+        document.title = `${title} — MAUI Web Examples`;
         status.textContent = `Loading ${title}…`;
 
         try {
@@ -33,7 +33,7 @@ if (route !== "/") {
             const bindings = await import(`/${example.dataset.module}.js`);
             await bindings.default();
             window.wasmBindings = bindings;
-            // GPUI chooses WebGPU or WebGL2 and reports initialization failures itself.
+            // MAUI chooses WebGPU or WebGL2 and reports initialization failures itself.
             status.hidden = true;
         } catch (error) {
             showError(error);

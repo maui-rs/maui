@@ -4,9 +4,9 @@
 //! client pumps them on the main thread and background workers consume them.
 
 use futures::{AsyncReadExt as _, FutureExt as _};
-use gpui::Platform as _;
-use gpui_platform_web::{FetchHttpClient, WebPlatform};
-use http_client::{AsyncBody, HttpClient as _, HttpRequestExt as _, http::Request};
+use maui::Platform as _;
+use maui_http_client::{AsyncBody, HttpClient as _, HttpRequestExt as _, http::Request};
+use maui_platform_web::{FetchHttpClient, WebPlatform};
 use std::{sync::Arc, time::Duration};
 use wasm_bindgen::prelude::*;
 

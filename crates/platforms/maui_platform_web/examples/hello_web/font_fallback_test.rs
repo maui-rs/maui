@@ -1,4 +1,4 @@
-use gpui::{
+use maui::{
     FallbackFontClass, FontRun, MissingGlyph, MissingGlyphSink, RenderGlyphParams, font, px,
 };
 use std::{
@@ -20,11 +20,11 @@ impl MissingGlyphSink for Reports {
 
 #[wasm_bindgen]
 pub fn test_missing_glyph_notifications() -> Result<(), JsValue> {
-    let platform = gpui_platform::current_platform(false);
+    let platform = maui_platform::current_platform(false);
     let text_system = platform.text_system();
     text_system
         .add_fonts(vec![Cow::Borrowed(include_bytes!(
-            "../../../../assets/fonts/lilex/Lilex-Regular.ttf"
+            "../../../../../assets/fonts/lilex/Lilex-Regular.ttf"
         ))])
         .map_err(|error| JsValue::from_str(&error.to_string()))?;
     let font_id = text_system

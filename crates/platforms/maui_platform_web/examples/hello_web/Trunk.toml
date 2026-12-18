@@ -7,11 +7,11 @@ filehash = false
 [watch]
 watch = [
     ".",
-    "../../../gpui/examples",
-    "../../../gpui/src",
-    "../../../gpui_platform/src",
-    "../../../gpui_platform_web/src",
-    "../../../gpui_renderer_wgpu/src",
+    "../../../../core/maui/examples",
+    "../../../../core/maui/src",
+    "../../../maui_platform/src",
+    "../../src",
+    "../../../../renderers/maui_renderer_wgpu/src",
 ]
 
 [serve]

@@ -9,7 +9,7 @@ const chrome = process.env.CHROME ??
     (process.platform === "darwin"
         ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
         : "chromium");
-const output = process.env.GPUI_BROWSER_OUTPUT ?? path.join(
+const output = process.env.MAUI_BROWSER_OUTPUT ?? path.join(
     path.dirname(fileURLToPath(import.meta.url)),
     "target",
     "canvas-fallback-test",
@@ -117,7 +117,7 @@ try {
     })()`);
     await evaluate("canvasCalls.length = 0");
     await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
-    // Read GPUI's buffer through its Copy action without changing the system clipboard.
+    // Read MAUI's buffer through its Copy action without changing the system clipboard.
     await evaluate(`
         window.copiedText = "";
         Object.defineProperty(navigator.clipboard, "writeText", {
@@ -135,7 +135,7 @@ try {
     const insert = text => call("Input.insertText", { text });
     const replaceAll = async text => {
         await key("a", true);
-        // Exercise a browser replacement, not an append before GPUI mirrors Select All.
+        // Exercise a browser replacement, not an append before MAUI mirrors Select All.
         await evaluate(`(async () => {
             const input = document.querySelector("textarea");
             while (!input.value || input.selectionStart !== 0 || input.selectionEnd !== input.value.length) {

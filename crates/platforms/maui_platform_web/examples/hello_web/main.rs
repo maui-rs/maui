@@ -1,8 +1,8 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
 
-use gpui::prelude::*;
-use gpui::{
+use maui::prelude::*;
+use maui::{
     App, ApplicationHandle, Bounds, Context, ElementId, SharedString, Task, Window, WindowBounds,
     WindowOptions, div, px, rgb, size,
 };
@@ -304,7 +304,7 @@ impl Render for HelloWeb {
                                 .h_full()
                                 .rounded_sm()
                                 .bg(rgb(bar_color))
-                                .w(gpui::relative(progress_fraction)),
+                                .w(maui::relative(progress_fraction)),
                         ),
                 )
                 .child(chunk_dots)
@@ -348,7 +348,7 @@ impl Render for HelloWeb {
                 div()
                     .text_xl()
                     .text_color(rgb(TEXT_PRIMARY))
-                    .child("Prime Sieve — GPUI Web"),
+                    .child("Prime Sieve — MAUI Web"),
             )
             .child(div().text_sm().text_color(rgb(TEXT_DIM)).child(format!(
                 "Background threads: {} · Chunks per run: {}",
@@ -408,7 +408,7 @@ impl Render for HelloWeb {
 // Entry point
 // ---------------------------------------------------------------------------
 
-fn requested_backend() -> gpui_platform::WebBackendPreference {
+fn requested_backend() -> maui_platform::WebBackendPreference {
     let search = web_sys::window()
         .and_then(|window| window.location().search().ok())
         .unwrap_or_default();
@@ -417,15 +417,15 @@ fn requested_backend() -> gpui_platform::WebBackendPreference {
         .split('&')
         .any(|parameter| parameter == "backend=webgpu")
     {
-        gpui_platform::WebBackendPreference::WebGpu
+        maui_platform::WebBackendPreference::WebGpu
     } else if search
         .trim_start_matches('?')
         .split('&')
         .any(|parameter| parameter == "backend=webgl")
     {
-        gpui_platform::WebBackendPreference::WebGl
+        maui_platform::WebBackendPreference::WebGl
     } else {
-        gpui_platform::WebBackendPreference::Auto
+        maui_platform::WebBackendPreference::Auto
     }
 }
 
@@ -434,13 +434,13 @@ thread_local! {
 }
 
 fn main() {
-    gpui_platform::web_init();
-    let handle = gpui_platform::application_with_web_backend(requested_backend()).run_embedded(
+    maui_platform::web_init();
+    let handle = maui_platform::application_with_web_backend(requested_backend()).run_embedded(
         |cx: &mut App| {
             if let Err(error) = cx
                 .text_system()
                 .add_fonts(vec![Cow::Borrowed(include_bytes!(
-                    "../../../../assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf"
+                    "../../../../../assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf"
                 ))])
             {
                 web_sys::console::error_1(

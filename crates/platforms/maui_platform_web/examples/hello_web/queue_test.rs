@@ -1,6 +1,6 @@
 #![feature(stdarch_wasm_atomic_wait)]
 
-use gpui::{Priority, PriorityQueueReceiver, PriorityQueueSender};
+use maui::{Priority, PriorityQueueReceiver, PriorityQueueSender};
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},

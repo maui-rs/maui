@@ -17,7 +17,7 @@ const chrome = process.env.CHROME ??
     (process.platform === "darwin"
         ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
         : "chromium");
-const output = process.env.GPUI_BROWSER_OUTPUT ??
+const output = process.env.MAUI_BROWSER_OUTPUT ??
     path.join(path.dirname(fileURLToPath(import.meta.url)), "target", "http-client-test", String(Date.now()));
 fs.mkdirSync(output, { recursive: true });
 const log = fs.openSync(path.join(output, "chrome.log"), "w");
