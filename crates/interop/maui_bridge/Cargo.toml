@@ -1,0 +1,26 @@
+[package]
+name = "maui_bridge"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license = "Apache-2.0"
+description = "Translate external UI updates into MAUI views"
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[lib]
+path = "src/maui_bridge.rs"
+
+[features]
+default = ["view"]
+view = ["dep:maui"]
+
+[dependencies]
+maui = { workspace = true, optional = true }
+maui_foundation.workspace = true
+maui_protocol.workspace = true
+
+[dev-dependencies]
+maui = { workspace = true, features = ["test-support"] }
