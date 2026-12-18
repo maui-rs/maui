@@ -1,6 +1,4 @@
-#![doc = include_str!("../README.md")]
-
-pub use derive_refineable::Refineable;
+pub use maui_macros::Refineable;
 
 /// A trait for types that can be refined with partial updates.
 ///
@@ -29,6 +27,7 @@ pub use derive_refineable::Refineable;
 /// Fields can be marked with:
 /// - `#[refineable]`: Field is itself refineable (uses nested refinement type)
 pub trait Refineable: Clone {
+    /// The partial update type generated for this value.
     type Refinement: Refineable<Refinement = Self::Refinement> + IsEmpty + Default;
 
     /// Applies the given refinement to this instance, modifying it in place.
@@ -65,8 +64,10 @@ pub trait Refineable: Clone {
     fn subtract(&self, refinement: &Self::Refinement) -> Self::Refinement;
 }
 
+/// Tests whether a refinement overrides any fields.
 pub trait IsEmpty {
     /// Returns `true` if applying this refinement would have no effect.
+    /// Returns true when applying this refinement would change nothing.
     fn is_empty(&self) -> bool;
 }
 
