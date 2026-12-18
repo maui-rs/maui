@@ -1,9 +1,11 @@
 ---
 title: Actions and Key Bindings
-description: Understand actions, bind keys to them, and control how GPUI routes them to handlers.
+description: Understand actions, bind keys to them, and control how MAUI routes them to handlers.
 ---
 
 # Actions and Key Bindings
+
+English · [简体中文](../../zh/concepts/actions.md)
 
 An action is a named command, such as `editor::Save` or `text_input::Backspace`,
 represented by a Rust type. Actions separate _what the user asked for_ from
@@ -13,7 +15,7 @@ _how they asked_ and _who handles it_:
   come from a menu, a command palette, or your own code.
 - A **handler** on an element decides what the action does. Handlers on
   different elements can respond to the same action differently.
-- **Focus** decides which handlers are eligible. GPUI routes an action along the
+- **Focus** decides which handlers are eligible. MAUI routes an action along the
   [focus path](./focus.md#focus-path), so Backspace edits the text field you're
   typing in, not every text field in the window.
 
@@ -25,13 +27,13 @@ The [input example][input] binds Backspace and other editing keys to actions
 that `TextInput` handles. From the repository root, run:
 
 ```sh
-cargo run --manifest-path crates/gpui/Cargo.toml --example input
+cargo run -p maui --example input
 ```
 
 ## Define actions {#define-actions}
 
 ```rust
-{{#include ../../../crates/gpui/examples/input.rs:19:37}}
+{{#include ../../../crates/core/maui/examples/input.rs:19:37}}
 ```
 
 `actions!` declares actions that carry no data. For each name, it generates a
@@ -59,7 +61,7 @@ requirements; you can still bind it with `KeyBinding::new`.
 ## Handle actions {#handle-actions}
 
 ```rust
-{{#include ../../../crates/gpui/examples/input.rs:639:675}}
+{{#include ../../../crates/core/maui/examples/input.rs:639:675}}
 ```
 
 Register a handler on an element with `.on_action(...)`. The type of the
@@ -79,7 +81,7 @@ as Quit.
 ## Bind keys {#bind-keys}
 
 ```rust
-{{#include ../../../crates/gpui/examples/input.rs:757:771}}
+{{#include ../../../crates/core/maui/examples/input.rs:757:771}}
 ```
 
 Call `cx.bind_keys(...)` on `App` to add bindings. Each `KeyBinding::new(...)`
@@ -109,18 +111,18 @@ context doesn't focus the element or register a handler.
 
 ### Which binding wins {#binding-precedence}
 
-When several bindings match a keystroke, GPUI prefers the one whose key context
+When several bindings match a keystroke, MAUI prefers the one whose key context
 is deepest on the focus path. A binding without a context counts as matching at
 the deepest level. Among bindings at the same depth, the one added later wins,
 which is how user keymaps override defaults.
 
-GPUI dispatches the winning binding's action. If no handler handles it, GPUI
+MAUI dispatches the winning binding's action. If no handler handles it, MAUI
 tries the next matching binding. When a keystroke could be the start of a
-longer sequence, GPUI waits briefly for the next keystroke before deciding.
+longer sequence, MAUI waits briefly for the next keystroke before deciding.
 
 ### Capture and bubble {#capture-and-bubble}
 
-GPUI delivers an action in two phases along the focus path:
+MAUI delivers an action in two phases along the focus path:
 
 1. **Capture**, from the window root down to the focused element. Register
    these handlers with `.capture_action(...)`. Use capture when a parent needs
@@ -144,7 +146,7 @@ bubble phase reaches the root.
 ## Dispatch an action from code {#dispatch-from-code}
 
 To dispatch an action as if the user had pressed a key, call
-`window.dispatch_action(Backspace.boxed_clone(), cx)`. GPUI records which element
+`window.dispatch_action(Backspace.boxed_clone(), cx)`. MAUI records which element
 is focused when you call it, then dispatches the action from that element once
 the current update finishes. To send it to a specific
 element instead, call `handle.dispatch_action(&action, window, cx)` on that
@@ -154,5 +156,5 @@ focus. The [window test](./testing.md#simulate-input) uses it to send
 
 Neither method looks up a key binding, so key contexts don't apply.
 
-[input]: https://github.com/zed-industries/gpui/blob/main/crates/gpui/examples/input.rs
-[testing]: https://github.com/zed-industries/gpui/blob/main/crates/gpui/examples/testing.rs
+[input]: ../../../crates/core/maui/examples/input.rs
+[testing]: ../../../crates/core/maui/examples/testing.rs

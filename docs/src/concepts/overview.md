@@ -1,17 +1,19 @@
 ---
 title: "Overview"
-description: "Find the GPUI concepts you need to build an app."
+description: "Find the MAUI concepts you need to build an app."
 ---
 
 # Overview
+
+English · [简体中文](../../zh/concepts/overview.md)
 
 Once you have a window open, choose where to store your app's state and how to
 draw it. `App` owns entity state. You access it through contexts such as `App`
 and `Context<T>`.
 
-To draw that state, use a view: an entity whose type implements `Render`. GPUI
+To draw that state, use a view: an entity whose type implements `Render`. MAUI
 starts each frame at the window's root view. Your views build the element tree,
-and GPUI lays it out and paints it.
+and MAUI lays it out and paints it.
 
 ## Find the concept you need {#find-the-concept-you-need}
 

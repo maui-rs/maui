@@ -1,11 +1,13 @@
 ---
 title: "Entities and Data Flow"
-description: "Store, share, and observe state with GPUI entities."
+description: "Store, share, and observe state with MAUI entities."
 ---
 
 # Entities and Data Flow
 
-An entity is a value of type `T` that GPUI manages as a distinct part of your
+English · [简体中文](../../zh/concepts/entities.md)
+
+An entity is a value of type `T` that MAUI manages as a distinct part of your
 app. It can be a document, a view that implements `Render`, or a listener
 that responds to another entity's events. `Entity<T>` is a handle to that
 value: cloning the handle lets two parts of your app work with the same entity.
@@ -14,7 +16,7 @@ The [ownership example][ownership] creates two `Counter` entities. The first
 emits a change; the second doubles the increment and adds it to its own count.
 
 ```rust
-{{#include ../../../crates/gpui/examples/ownership_post.rs:24:42}}
+{{#include ../../../crates/core/maui/examples/ownership_post.rs:24:42}}
 ```
 
 ## Create an entity {#create-an-entity}
@@ -31,7 +33,7 @@ an element inside a view rather than to the view itself, such as whether a
 dropdown is open. You don't need a field on the parent view or a separate view
 type. It creates an entity on first use and returns the same entity on
 consecutive frames at the same element path and call site. When that entity
-notifies, GPUI re-renders the view that called `use_state`. For repeated calls
+notifies, MAUI re-renders the view that called `use_state`. For repeated calls
 at one site, such as rows in a list, use `window.use_keyed_state` with a stable
 item key. Once the element stops being rendered, the window drops its handle;
 another strong handle can still keep the entity alive.
@@ -69,11 +71,11 @@ the error if the entity no longer exists.
 
 ## Listen to another entity {#observe-state-changes}
 
-A subscription is a callback that GPUI runs on behalf of one entity when
+A subscription is a callback that MAUI runs on behalf of one entity when
 something happens to another. Register it on the listening entity's context:
 `cx.observe` runs it when the other entity calls `notify`, and `cx.subscribe`
 runs it when the other entity emits an event. Neither call runs your callback
-inline: GPUI delivers these effects after the outermost app update finishes,
+inline: MAUI delivers these effects after the outermost app update finishes,
 and passes the callback the listener's own state and context.
 
 Both methods return a `Subscription` handle. The callback stays registered while
@@ -85,7 +87,7 @@ covers which to use.
 ### Observe state changes {#notifications}
 
 Call `cx.notify()` when a state change affects rendering or needs to reach
-observers. GPUI invalidates rendering that depends on the entity and runs
+observers. MAUI invalidates rendering that depends on the entity and runs
 callbacks registered with `cx.observe` as it processes the update. A mutation
 inside `update` doesn't call `notify` on its own.
 
@@ -98,7 +100,7 @@ Use an event when listeners need to know what happened, not only that state
 changed. Implement `EventEmitter<Event>` on the emitting type, call
 `cx.emit(event)` in its update, and register a listener with `cx.subscribe`.
 In this example, `Counter` implements `EventEmitter<Change>` and emits a
-`Change` with an `increment` of `2`. GPUI delivers the event after the update
+`Change` with an `increment` of `2`. MAUI delivers the event after the update
 closure finishes, so the subscriber's count is already `4` by the assertion.
 
 Emitting an event does not replace `cx.notify()`. The two calls address
@@ -116,5 +118,5 @@ for example when a view switches to a different document. Dropping the handle
 unregisters the callback. The [testing example][testing] shows how to store
 one in `_subscription`.
 
-[ownership]: https://github.com/zed-industries/gpui/blob/main/crates/gpui/examples/ownership_post.rs
-[testing]: https://github.com/zed-industries/gpui/blob/main/crates/gpui/examples/testing.rs
+[ownership]: ../../../crates/core/maui/examples/ownership_post.rs
+[testing]: ../../../crates/core/maui/examples/testing.rs

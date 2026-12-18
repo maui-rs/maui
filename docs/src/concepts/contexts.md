@@ -1,9 +1,11 @@
 ---
 title: "Contexts"
-description: "Choose the context you need to access GPUI state and services."
+description: "Choose the context you need to access MAUI state and services."
 ---
 
 # Contexts
+
+English · [简体中文](../../zh/concepts/contexts.md)
 
 Use your callback's `cx` argument to access entities and app services. If the
 callback works with a window, you usually receive `window` alongside `cx`.
@@ -28,7 +30,7 @@ it to either signature with the corresponding borrow.
 
 Use `Window` to access a window's focus and input state. `Window` is not a
 context. If your function also needs app state, pass `cx` separately and put
-`window` first to match GPUI's callback signatures. To access the window later,
+`window` first to match MAUI’s callback signatures. To access the window later,
 call `WindowHandle::update` with `cx`.
 
 ## `AsyncApp` and `AsyncWindowContext` {#async-contexts}
@@ -63,7 +65,7 @@ the callback, `window` is the borrowed `Window` and `cx` is the root view's
 `Context<InputExample>`:
 
 ```rust
-{{#include ../../../crates/gpui/examples/input.rs:817:820}}
+{{#include ../../../crates/core/maui/examples/input.rs:817:820}}
 ```
 
-[input]: https://github.com/zed-industries/gpui/blob/main/crates/gpui/examples/input.rs
+[input]: ../../../crates/core/maui/examples/input.rs
