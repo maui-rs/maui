@@ -1,6 +1,6 @@
 use anyhow::{Context as _, Result, ensure};
 use etagere::AtlasAllocator;
-use gpui::{
+use maui::{
     AtlasBackend, AtlasInvalidationFlag, AtlasKey, AtlasState, AtlasTextureId, AtlasTextureKind,
     AtlasTextureList, AtlasTile, Bounds, DevicePixels, PlatformAtlas, Point, Size, TileId,
 };
@@ -120,9 +120,9 @@ struct MetalAtlasTextures {
 impl PlatformAtlas for MetalAtlas {
     fn get_or_insert_svg_with(
         &self,
-        key: gpui::RenderSvgParams,
-        build: &mut dyn FnMut() -> Result<Option<gpui::SvgAlphaMask>>,
-    ) -> Result<Option<gpui::AtlasEntry>> {
+        key: maui::RenderSvgParams,
+        build: &mut dyn FnMut() -> Result<Option<maui::SvgAlphaMask>>,
+    ) -> Result<Option<maui::AtlasEntry>> {
         self.state.lock().get_or_insert_svg_with(key, build)
     }
 
@@ -538,7 +538,7 @@ fn point_from_etagere(value: etagere::Point) -> Point<DevicePixels> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{PlatformAtlas, point, size};
+    use maui::{PlatformAtlas, point, size};
     use objc2_metal::{MTLCreateSystemDefaultDevice, MTLGPUFamily};
     use std::borrow::Cow;
 
@@ -839,8 +839,8 @@ mod tests {
     }
 
     fn make_image_key(image_id: usize, frame_index: usize) -> AtlasKey {
-        AtlasKey::Image(gpui::RenderImageParams {
-            image_id: gpui::ImageId(image_id),
+        AtlasKey::Image(maui::RenderImageParams {
+            image_id: maui::ImageId(image_id),
             frame_index,
         })
     }

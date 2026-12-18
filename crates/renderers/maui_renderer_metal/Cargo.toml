@@ -1,13 +1,11 @@
 [package]
-name = "gpui_renderer_metal"
+name = "maui_renderer_metal"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 license = "Apache-2.0"
-description = "A Metal renderer for GPUI"
-repository.workspace = true
-homepage.workspace = true
-keywords = ["gpui", "metal", "gpu", "rendering"]
+description = "A Metal renderer for MAUI"
+keywords = ["maui", "metal", "gpu", "rendering"]
 categories = ["rendering"]
 readme = "README.md"
 
@@ -15,13 +13,13 @@ readme = "README.md"
 workspace = true
 
 [lib]
-path = "src/gpui_renderer_metal.rs"
+path = "src/maui_renderer_metal.rs"
 doctest = false
 
 [features]
-bench-support = ["gpui/bench-support", "headless-renderer"]
-test-support = ["gpui/test-support", "headless-renderer"]
-headless-renderer = ["gpui/headless-renderer"]
+bench-support = ["maui/bench-support", "headless-renderer"]
+test-support = ["maui/test-support", "headless-renderer"]
+headless-renderer = ["maui/headless-renderer"]
 runtime_shaders = []
 
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
@@ -29,7 +27,7 @@ anyhow.workspace = true
 block2.workspace = true
 dispatch2 = { workspace = true, features = ["block2"] }
 etagere.workspace = true
-gpui.workspace = true
+maui.workspace = true
 log.workspace = true
 objc2.workspace = true
 objc2-core-foundation = { workspace = true, features = ["std", "CFCGTypes"] }
@@ -66,7 +64,7 @@ parking_lot.workspace = true
 cbindgen.workspace = true
 
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dev-dependencies]
-gpui = { workspace = true, features = ["test-support"] }
+maui = { workspace = true, features = ["test-support"] }
 objc2-core-foundation = { workspace = true, features = ["CFDictionary"] }
 objc2-core-video = { workspace = true, features = ["CVBase"] }
 

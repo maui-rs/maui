@@ -2,8 +2,8 @@ use crate::metal_atlas::MetalAtlas;
 use anyhow::{Context as _, Result};
 use block2::RcBlock;
 #[cfg(any(test, feature = "headless-renderer"))]
-use gpui::BgraImage;
-use gpui::{
+use maui::BgraImage;
+use maui::{
     AtlasTextureId, Bounds, ContentMask, DevicePixels, PaintSurface, PaintedPath, PrimitiveBatch,
     ScaledPixels, Scene, Size, quad_depth, quad_depth_scale, size,
 };
@@ -1717,7 +1717,7 @@ impl MetalHeadlessRenderer {
 }
 
 #[cfg(any(test, feature = "headless-renderer"))]
-impl gpui::PlatformHeadlessRenderer for MetalHeadlessRenderer {
+impl maui::PlatformHeadlessRenderer for MetalHeadlessRenderer {
     fn render_scene_to_image(
         &mut self,
         scene: &Scene,
@@ -1738,17 +1738,17 @@ impl gpui::PlatformHeadlessRenderer for MetalHeadlessRenderer {
         Ok(())
     }
 
-    fn sprite_atlas(&self) -> Arc<dyn gpui::PlatformAtlas> {
+    fn sprite_atlas(&self) -> Arc<dyn maui::PlatformAtlas> {
         self.renderer.sprite_atlas().clone()
     }
 
     #[cfg(feature = "bench-support")]
-    fn take_gpu_stats(&mut self) -> Result<gpui::GpuStats> {
+    fn take_gpu_stats(&mut self) -> Result<maui::GpuStats> {
         for command_buffer in &self.pending_frames {
             command_buffer.waitUntilCompleted();
         }
         self.collect_completed_frames()?;
-        Ok(gpui::GpuStats {
+        Ok(maui::GpuStats {
             frame_times: mem::take(&mut self.gpu_frame_times),
             ..Default::default()
         })
@@ -1758,7 +1758,7 @@ impl gpui::PlatformHeadlessRenderer for MetalHeadlessRenderer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::Point;
+    use maui::Point;
     use objc2_core_foundation::{CFDictionary, CFType};
     use objc2_core_video::{
         CVPixelBufferCreate, CVPixelBufferGetBaseAddressOfPlane,
@@ -1769,17 +1769,17 @@ mod tests {
     #[cfg(feature = "bench-support")]
     #[test]
     fn headless_renderer_times_each_rendered_frame_on_the_gpu() -> Result<()> {
-        use gpui::PlatformHeadlessRenderer as _;
+        use maui::PlatformHeadlessRenderer as _;
 
         let bounds = Bounds {
             origin: Point::default(),
             size: size(ScaledPixels(32.0), ScaledPixels(32.0)),
         };
         let mut scene = Scene::default();
-        scene.insert_primitive(gpui::Quad {
+        scene.insert_primitive(maui::Quad {
             bounds,
             content_mask: ContentMask { bounds },
-            background: gpui::red().into(),
+            background: maui::red().into(),
             ..Default::default()
         });
         scene.finish();

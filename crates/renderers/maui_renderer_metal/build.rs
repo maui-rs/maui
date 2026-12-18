@@ -15,7 +15,7 @@ const SHADER_DIGEST_FILE: &str = "shaders.sha256";
 /// On macOS they are compiled with `xcrun metal` and `xcrun metallib`. Other hosts
 /// (e.g. cross-compiling from Linux) have no Metal toolchain, so set `GPUI_SHADERS_DIR`
 /// to a directory containing `shaders.metallib` (and optional `shaders.sha256` digest)
-/// from `gpui_renderer_metal`'s `OUT_DIR` in a macOS build, or enable the
+/// from `maui_renderer_metal`'s `OUT_DIR` in a macOS build, or enable the
 /// `runtime_shaders` feature to stitch `scene.h` and `shaders.metal` on any host.
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
@@ -76,7 +76,7 @@ fn main() {
                     "Release builds for Apple targets compile Metal shaders with xcrun metal, \
                      which only runs on macOS. Set GPUI_SHADERS_DIR to a directory containing \
                      shaders.metallib (matching shader digest {expected_digest}, release \
-                     shaders-metal-{}) from gpui_renderer_metal's OUT_DIR in a macOS build.",
+                     shaders-metal-{}) from maui_renderer_metal's OUT_DIR in a macOS build.",
                     &expected_digest[..12],
                 );
             }
@@ -229,7 +229,7 @@ fn write_placeholder_shaders(out_dir: &Path) {
 
 fn generate_shader_bindings(crate_dir: &Path, out_dir: &Path) -> PathBuf {
     let output_path = out_dir.join("scene.h");
-    let gpui_dir = find_gpui_crate_dir();
+    let maui_dir = find_maui_crate_dir();
 
     let mut config = Config {
         include_guard: Some("SCENE_H".into()),
@@ -271,20 +271,20 @@ fn generate_shader_bindings(crate_dir: &Path, out_dir: &Path) -> PathBuf {
 
     let mut builder = cbindgen::Builder::new();
 
-    // Source files from gpui that define types used in shaders
-    let gpui_src_paths = [
-        gpui_dir.join("src/scene.rs"),
-        gpui_dir.join("src/path.rs"),
-        gpui_dir.join("src/transformation.rs"),
-        gpui_dir.join("src/geometry.rs"),
-        gpui_dir.join("src/color.rs"),
-        gpui_dir.join("src/atlas.rs"),
+    // Source files from maui that define types used in shaders
+    let maui_src_paths = [
+        maui_dir.join("src/scene.rs"),
+        maui_dir.join("src/path.rs"),
+        maui_dir.join("src/transformation.rs"),
+        maui_dir.join("src/geometry.rs"),
+        maui_dir.join("src/color.rs"),
+        maui_dir.join("src/atlas.rs"),
     ];
 
     // Source files from this crate
     let local_src_paths = [crate_dir.join("src/metal_renderer.rs")];
 
-    for src_path in gpui_src_paths.iter().chain(local_src_paths.iter()) {
+    for src_path in maui_src_paths.iter().chain(local_src_paths.iter()) {
         println!("cargo:rerun-if-changed={}", src_path.display());
         builder = builder.with_src(src_path);
     }
@@ -298,18 +298,18 @@ fn generate_shader_bindings(crate_dir: &Path, out_dir: &Path) -> PathBuf {
     output_path
 }
 
-/// Returns the source directory of the `gpui` package that Cargo resolved,
+/// Returns the source directory of the `maui` package that Cargo resolved,
 /// including one replaced with `[patch]`.
 ///
-/// `gpui` declares `links = "gpui"`, and its build script passes its
+/// `maui` declares `links = "maui"`, and its build script passes its
 /// manifest directory as `root` metadata, which Cargo exposes here as
-/// `DEP_GPUI_ROOT`. A build script must not run `cargo metadata` instead:
+/// `DEP_MAUI_ROOT`. A build script must not run `cargo metadata` instead:
 /// the outer Cargo holds the package cache lock that the nested command
 /// waits for.
-fn find_gpui_crate_dir() -> PathBuf {
-    println!("cargo::rerun-if-env-changed=DEP_GPUI_ROOT");
-    let root = env::var_os("DEP_GPUI_ROOT")
-        .expect("gpui's build script passes its source directory as `root` metadata");
+fn find_maui_crate_dir() -> PathBuf {
+    println!("cargo::rerun-if-env-changed=DEP_MAUI_ROOT");
+    let root = env::var_os("DEP_MAUI_ROOT")
+        .expect("maui's build script passes its source directory as `root` metadata");
     PathBuf::from(root)
 }
 
