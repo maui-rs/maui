@@ -3,7 +3,7 @@ name: Build and deploy MAUI documentation
 on:
   push:
     branches: [main]
-    paths:
+    paths: &paths
       - "docs/**"
       - "!docs/plugins/**"
       - "!docs/astro.plugins.config.mjs"
@@ -13,31 +13,18 @@ on:
       - "!docs/tests/plugins*.test.mjs"
       - "!docs/tests/fixtures/plugins.json"
       - "README*.md"
-      - "crates/core/maui/README*.md"
+      - "crates/**/README*.md"
+      - "tools/**/README*.md"
+      - "rust-toolchain.toml"
       - "Cargo.toml"
       - "Cargo.lock"
       - "crates/platforms/maui_platform_ohos/Cargo.toml"
       - "crates/core/maui/examples/**"
       - "script/sync-lockfile"
       - ".github/workflows/deploy_docs.yml"
+      - ".github/actions/setup-site/**"
   pull_request:
-    paths:
-      - "docs/**"
-      - "!docs/plugins/**"
-      - "!docs/astro.plugins.config.mjs"
-      - "!docs/tsconfig.plugins.json"
-      - "!docs/scripts/*_plugins.py"
-      - "!docs/tests/test_*plugins.py"
-      - "!docs/tests/plugins*.test.mjs"
-      - "!docs/tests/fixtures/plugins.json"
-      - "README*.md"
-      - "crates/core/maui/README*.md"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "crates/platforms/maui_platform_ohos/Cargo.toml"
-      - "crates/core/maui/examples/**"
-      - "script/sync-lockfile"
-      - ".github/workflows/deploy_docs.yml"
+    paths: *paths
   workflow_dispatch:
 
 permissions:
@@ -63,16 +50,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: "10.19.0"
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "24"
-          cache: pnpm
-          cache-dependency-path: docs/pnpm-lock.yaml
-      - name: Install site dependencies
-        run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup-site
+      - name: Check Markdown formatting
+        run: pnpm exec prettier --check README.md src/ zh/
       - name: Build the Rust browser demo
         run: |
           archive=trunk-x86_64-unknown-linux-gnu.tar.gz
