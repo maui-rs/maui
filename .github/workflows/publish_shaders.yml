@@ -4,17 +4,17 @@ on:
   push:
     branches: [main]
     paths:
-      - 'crates/gpui/src/scene.rs'
-      - 'crates/gpui/src/path.rs'
-      - 'crates/gpui/src/transformation.rs'
-      - 'crates/gpui/src/geometry.rs'
-      - 'crates/gpui/src/color.rs'
-      - 'crates/gpui/src/atlas.rs'
-      - 'crates/gpui_renderer_metal/src/metal_renderer.rs'
-      - 'crates/gpui_renderer_metal/src/shaders.metal'
-      - 'crates/gpui_renderer_metal/build.rs'
-      - 'crates/gpui_renderer_d3d11/src/shaders.hlsl'
-      - 'crates/gpui_renderer_d3d11/build.rs'
+      - 'crates/core/maui/src/scene.rs'
+      - 'crates/core/maui/src/path.rs'
+      - 'crates/core/maui/src/transformation.rs'
+      - 'crates/core/maui/src/geometry.rs'
+      - 'crates/core/maui/src/color.rs'
+      - 'crates/core/maui/src/atlas.rs'
+      - 'crates/renderers/maui_renderer_metal/src/metal_renderer.rs'
+      - 'crates/renderers/maui_renderer_metal/src/shaders.metal'
+      - 'crates/renderers/maui_renderer_metal/build.rs'
+      - 'crates/renderers/maui_renderer_d3d11/src/shaders.hlsl'
+      - 'crates/renderers/maui_renderer_d3d11/build.rs'
       - '.github/workflows/publish_shaders.yml'
   workflow_dispatch:
 
@@ -51,19 +51,19 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $messages = cargo check --locked --release -p gpui_renderer_d3d11 --message-format=json
+          $messages = cargo check --locked --release -p maui_renderer_d3d11 --message-format=json
           if ($LASTEXITCODE -ne 0) { throw "cargo check failed ($LASTEXITCODE)" }
 
           $outDir = $null
           foreach ($line in $messages) {
-            if ($line -match '"build-script-executed"' -and $line -match 'gpui_renderer_d3d11') {
+            if ($line -match '"build-script-executed"' -and $line -match 'maui_renderer_d3d11') {
               $msg = $line | ConvertFrom-Json
-              if ($msg.reason -eq "build-script-executed" -and $msg.package_id -match 'gpui_renderer_d3d11') {
+              if ($msg.reason -eq "build-script-executed" -and $msg.package_id -match 'maui_renderer_d3d11') {
                 $outDir = $msg.out_dir
               }
             }
           }
-          if (-not $outDir) { throw "Could not find build-script OUT_DIR for gpui_renderer_d3d11" }
+          if (-not $outDir) { throw "Could not find build-script OUT_DIR for maui_renderer_d3d11" }
 
           $digestPath = Join-Path $outDir "shaders.sha256"
           $digest = (Get-Content -Raw $digestPath).Trim()
@@ -111,7 +111,7 @@ jobs:
             --latest=false `
             --target $env:GITHUB_SHA `
             --title "GPUI Precompiled D3D11 Shaders ($($env:HASH12))" `
-            --notes "Precompiled Windows D3D11 shaders for \`gpui_renderer_d3d11\` (input digest \`$($env:DIGEST)\`, archive sha256 \`$($env:ARCHIVE_SHA)\`)." `
+            --notes "Precompiled Windows D3D11 shaders for \`maui_renderer_d3d11\` (input digest \`$($env:DIGEST)\`, archive sha256 \`$($env:ARCHIVE_SHA)\`)." `
             $env:ARCHIVE "$($env:ARCHIVE).sha256"
           if ($LASTEXITCODE -ne 0) { throw "gh release create failed ($LASTEXITCODE)" }
 
@@ -140,12 +140,12 @@ jobs:
         run: |
           set -euo pipefail
           out_dir="$(
-            cargo check --locked --release -p gpui_renderer_metal --message-format=json \
-              | jq -r 'select(.reason == "build-script-executed" and (.package_id | contains("gpui_renderer_metal"))) | .out_dir' \
+            cargo check --locked --release -p maui_renderer_metal --message-format=json \
+              | jq -r 'select(.reason == "build-script-executed" and (.package_id | contains("maui_renderer_metal"))) | .out_dir' \
               | tail -n 1
           )"
           if [[ -z "$out_dir" ]]; then
-            echo "Could not find build-script OUT_DIR for gpui_renderer_metal" >&2
+            echo "Could not find build-script OUT_DIR for maui_renderer_metal" >&2
             exit 1
           fi
 
@@ -190,5 +190,5 @@ jobs:
             --latest=false \
             --target "$GITHUB_SHA" \
             --title "GPUI Precompiled Metal Shaders (${HASH12})" \
-            --notes "Precompiled macOS Metal shaders for \`gpui_renderer_metal\` (input digest \`${DIGEST}\`, archive sha256 \`${ARCHIVE_SHA}\`)." \
+            --notes "Precompiled macOS Metal shaders for \`maui_renderer_metal\` (input digest \`${DIGEST}\`, archive sha256 \`${ARCHIVE_SHA}\`)." \
             "$ARCHIVE" "${ARCHIVE}.sha256"
