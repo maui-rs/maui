@@ -1,0 +1,528 @@
+import assert from "node:assert/strict";
+import { readFile, readdir } from "node:fs/promises";
+import { test } from "node:test";
+
+import { checkHeader } from "./header.mjs";
+
+test("builds the bilingual MAUI book with working chapter links, anchors, snippets and images", async () => {
+  const dist = new URL("../dist/", import.meta.url);
+  const pages = new Map();
+
+  async function page(href) {
+    if (!pages.has(href)) {
+      pages.set(
+        href,
+        await readFile(new URL(`.${href}index.html`, dist), "utf8"),
+      );
+    }
+    return pages.get(href);
+  }
+
+  const index = await page("/docs/");
+  const chapters = async (folder) =>
+    (
+      await readdir(new URL(`../../docs/${folder}/`, import.meta.url), {
+        recursive: true,
+      })
+    )
+      .filter(
+        (file) =>
+          file.endsWith(".md") &&
+          !["README.md", "feature-process.md", "AGENTS.md"].includes(file),
+      )
+      .sort();
+  const english = await chapters("src");
+  assert.deepEqual(await chapters("zh"), english);
+  const chinese = await page("/docs/zh/");
+  const headingIds = (html) =>
+    Array.from(html.matchAll(/<h[23] id="([^"]+)"/g), ([, id]) => id);
+  for (const file of english) {
+    if (file === "SUMMARY.md") continue;
+    const slug = file === "quick-start.md" ? "" : file.slice(0, -3) + "/";
+    const en = "/docs/" + slug;
+    const zh = "/docs/zh/" + slug;
+    assert.deepEqual(
+      headingIds(await page(en)),
+      headingIds(await page(zh)),
+      slug,
+    );
+    assert.ok(index.includes(`href="${en}"`), en);
+    assert.ok(chinese.includes(`href="${zh}"`), zh);
+    for (const [href, alternate, lang] of [
+      [en, zh, "en"],
+      [zh, en, "zh"],
+    ]) {
+      const html = await page(href);
+      assert.doesNotMatch(
+        html,
+        /docs\.rs\/gpui|gpui\/blob\/main|synced-rev|fork-rev|unconfigure_surface|set_text\.bin/,
+        href,
+      );
+      assert.ok(html.includes(`<html lang="${lang}"`), href);
+      checkHeader(html, href, alternate, lang);
+      for (const [, link] of html.matchAll(/href="(\/docs\/[^"]*|#[^"]+)"/g)) {
+        const [target, anchor] = link.split("#");
+        assert.ok(!target.endsWith(".md"), href + " links to a raw chapter");
+        const destination = await page(target || href);
+        if (anchor)
+          assert.ok(
+            destination.includes(`id="${decodeURIComponent(anchor)}"`),
+            `${href} → ${link}`,
+          );
+      }
+    }
+  }
+  const entities = await page("/docs/concepts/entities/");
+  assert.ok(
+    /<h2 id="weak-entity"><a href="#weak-entity" class="heading-permalink">Break reference cycles with <code>WeakEntity<\/code><\/a><\/h2>/.test(
+      entities,
+    ),
+    "the heading links to its existing custom anchor",
+  );
+  const code = entities
+    .match(/<pre[\s\S]+?<\/pre>/)?.[0]
+    .replace(/<[^>]+>/g, "");
+  assert.ok(
+    code?.includes("subscriber.count += event.increment * 2;"),
+    "Entities renders the referenced Rust snippet",
+  );
+  assert.ok(
+    /<h1 id="quick-start"><a[^>]*>Quick Start<\/a><\/h1>/.test(index),
+    "Quick Start is the tutorial heading",
+  );
+  assert.ok(
+    index.includes('id="create-a-project"'),
+    "Quick Start starts the tutorial",
+  );
+  for (const url of ["/docs/", "/docs/zh/"]) {
+    const article = (await page(url)).match(
+      /<article[^>]*>([\s\S]*?)<\/article>/,
+    )?.[1];
+    const image = article?.match(/<img[^>]+src="(\/[^"]+)"/)?.[1];
+    assert.equal(
+      image,
+      "/images/quick-start.png",
+      url + " shows the counter in the article",
+    );
+    assert.ok((await readFile(new URL(`.${image}`, dist))).length > 0);
+  }
+  for (const href of ["/get-started/", "/docs/quick-start/"]) {
+    assert.match(
+      await page(href),
+      /<meta[^>]+http-equiv="refresh"[^>]+url=\/docs\//i,
+    );
+  }
+});
+
+test("lists the introductory pages under Getting Started", async () => {
+  const dist = new URL("../dist/", import.meta.url);
+  const links = ["/docs/introduction/", "/docs/community/"];
+  const chapter = await readFile(new URL("docs/index.html", dist), "utf8");
+  const gettingStarted = chapter.match(
+    /Getting Started\s*<\/p>\s*<ul[^>]*>(.*?)<\/ul>/s,
+  )?.[1];
+  assert.ok(gettingStarted, "Getting Started has a chapter list");
+  assert.doesNotMatch(chapter, /<nav aria-label="Docs guides"/);
+
+  for (const href of links) {
+    assert.ok(
+      gettingStarted.includes(`href="${href}"`),
+      `Getting Started links to ${href}`,
+    );
+    const html = await readFile(new URL(`.${href}index.html`, dist), "utf8");
+    assert.ok(html.includes(`href="${href}" aria-current="page"`));
+    assert.match(html, /<nav aria-label="Chapters"/);
+    assert.match(html, /<dialog[^>]+aria-labelledby="docs-search-title"/);
+    assert.doesNotMatch(html, /<nav aria-label="Site"/);
+  }
+});
+
+test("keeps the filterable example catalog and docs in one gallery", async () => {
+  const dist = new URL("../dist/", import.meta.url);
+  const html = await readFile(
+    new URL("docs/examples/index.html", dist),
+    "utf8",
+  );
+  assert.ok(html.includes('type="search"') && html.includes("Search examples"));
+  assert.match(html, /<title>Code Examples — MAUI<\/title>/);
+  const translated = await readFile(
+    new URL("docs/zh/examples/index.html", dist),
+    "utf8",
+  );
+  assert.match(translated, /<title>示例代码 — MAUI<\/title>/);
+  for (const gallery of [html, translated]) {
+    assert.match(gallery, /<dialog[^>]*id="example-source"/);
+    assert.match(gallery, /class="source-body"/);
+    assert.match(
+      gallery,
+      /<h2 id="framework-examples">.*?<\/h2>\s*<h3 id="layout-and-text">/,
+    );
+  }
+  assert.ok(html.includes('id="browser-gallery"'));
+  assert.ok(html.includes('id="drawing"') && html.includes('id="windows"'));
+  assert.equal((html.match(/data-example="hello_world"/g) ?? []).length, 1);
+  const sourceLinks = [
+    ...html.matchAll(/href="(\/examples\/[^"]+\.rs\.txt)"/g),
+  ];
+  assert.equal(sourceLinks.length, html.match(/data-example="/g)?.length);
+  for (const [, link] of sourceLinks) {
+    const highlighted = JSON.parse(
+      await readFile(
+        new URL("." + link.replace(/\.txt$/, ".json"), dist),
+        "utf8",
+      ),
+    );
+    assert.match(highlighted.html, /^<pre[^>]*shiki/);
+    assert.equal(
+      await readFile(new URL(`.${link}`, dist), "utf8"),
+      await readFile(
+        new URL(`../../crates/core/maui${link.slice(0, -4)}`, import.meta.url),
+        "utf8",
+      ),
+      link,
+    );
+  }
+  assert.ok(html.includes('href="/docs/patterns/"'));
+  const old = await readFile(new URL("examples/index.html", dist), "utf8");
+  assert.match(
+    old,
+    /<meta[^>]+http-equiv="refresh"[^>]+url=\/docs\/examples\//i,
+  );
+});
+
+test("indexes both guide languages without including plugin files", async () => {
+  const dist = new URL("../dist/", import.meta.url);
+  const chapter = await readFile(new URL("docs/index.html", dist), "utf8");
+  const homepage = await readFile(new URL("index.html", dist), "utf8");
+  assert.match(chapter, /<dialog[^>]+aria-labelledby="docs-search-title"/);
+  assert.match(chapter, /<article[^>]+data-pagefind-body/);
+  assert.match(homepage, /docs-search-title/);
+  assert.doesNotMatch(homepage, /data-pagefind-body/);
+  const index = JSON.parse(
+    await readFile(new URL("pagefind/pagefind-entry.json", dist), "utf8"),
+  );
+  assert.ok(index.languages.zh?.page_count > 0);
+  const docs = new URL("docs/", dist);
+  const pages = await readdir(docs, { recursive: true });
+  const rendered = await Promise.all(
+    pages
+      .filter((path) => path.endsWith("index.html"))
+      .map((path) => readFile(new URL(path, docs), "utf8")),
+  );
+  const community = await readFile(
+    new URL("docs/community/index.html", dist),
+    "utf8",
+  );
+  assert.match(community, /<article[^>]+data-pagefind-body/);
+  assert.match(
+    community,
+    /<h2 id="report"><a href="#report" class="heading-permalink">Report a problem<\/a><\/h2>/,
+  );
+  const guides = rendered.filter((html) =>
+    /<article[^>]+data-pagefind-body/.test(html),
+  );
+  for (const path of [
+    "plugins",
+    "zh/plugins",
+    "plugin-data",
+    "plugin-search",
+    "plugin-assets",
+  ]) {
+    await assert.rejects(readdir(new URL(path, dist)), { code: "ENOENT" });
+  }
+  for (const lang of ["en", "zh"]) {
+    assert.equal(
+      index.languages[lang].page_count,
+      guides.filter((html) => html.includes('<html lang="' + lang + '"'))
+        .length,
+    );
+  }
+});
+
+test("shares one social card with page-specific metadata across the docs", async () => {
+  const dist = new URL("../dist/", import.meta.url);
+  const docs = await readdir(new URL("docs/", dist), { recursive: true });
+  const paths = [
+    "index.html",
+    "zh/index.html",
+    ...docs
+      .filter((path) => path.endsWith("index.html"))
+      .map((path) => `docs/${path}`),
+  ];
+  const origin = new URL(process.env.MAUI_SITE_URL || "http://localhost:4321")
+    .origin;
+  const image = `${origin}/og.png`;
+  const png = await readFile(new URL("og.png", dist));
+  assert.deepEqual(
+    [png.readUInt32BE(16), png.readUInt32BE(20)],
+    [1200, 630],
+    "the published image matches the advertised dimensions",
+  );
+
+  for (const path of paths) {
+    const html = await readFile(new URL(path, dist), "utf8");
+    if (/<meta[^>]+http-equiv="refresh"/i.test(html)) continue;
+    const head = html.split("</head>", 1)[0];
+    const meta = new Map(
+      Array.from(
+        head.matchAll(/<meta (?:name|property)="([^"]+)" content="([^"]*)"/g),
+        ([, name, content]) => [name, content],
+      ),
+    );
+    const title = head.match(/<title>(.*?)<\/title>/)?.[1];
+    const description = meta.get("description");
+    assert.ok(title && description, `${path} has a title and description`);
+    assert.equal(meta.get("og:title"), title, path);
+    assert.equal(meta.get("og:description"), description, path);
+    assert.equal(
+      meta.get("og:url"),
+      `${origin}/${path.replace(/index\.html$/, "")}`,
+      path,
+    );
+    assert.equal(meta.get("og:image"), image, path);
+    assert.equal(meta.get("og:image:width"), "1200", path);
+    assert.equal(meta.get("og:image:height"), "630", path);
+    assert.equal(meta.get("twitter:card"), "summary_large_image", path);
+    assert.equal(meta.get("twitter:image"), image, path);
+  }
+});
+
+test("the public site does not export Markdown chapters", async () => {
+  const dist = new URL("../dist/", import.meta.url);
+  const files = await readdir(dist, { recursive: true });
+  assert.deepEqual(
+    files.filter((path) => path.endsWith(".md") || path === "_headers"),
+    [],
+  );
+  for (const entry of files.filter(
+    (path) => path.startsWith("docs/") && path.endsWith("index.html"),
+  )) {
+    const html = await readFile(new URL(entry, dist), "utf8");
+    assert.doesNotMatch(
+      html,
+      /class="source"|>\s*Markdown\s*<|href="\/docs[^"]*\.md"/,
+    );
+  }
+});
+
+test("both homepages link to local MAUI content and usable templates", async () => {
+  const dist = new URL("../dist/", import.meta.url);
+  for (const [lang, url, other, book] of [
+    ["en", "index.html", "/zh/", "/docs/"],
+    ["zh", "zh/index.html", "/", "/docs/zh/"],
+  ]) {
+    const html = await readFile(new URL(url, dist), "utf8");
+    assert.ok(html.includes(`<html lang="${lang}"`));
+    checkHeader(html, lang === "en" ? "/" : "/zh/", other, lang);
+    assert.ok(html.includes(`href="${book}"`));
+    assert.match(html, /<title>MAUI /);
+    assert.doesNotMatch(html, /class="version"/);
+    assert.match(
+      html,
+      /<footer[^>]*>\s*<span lang="en">Multi-platform App UI for Rust<\/span>/,
+    );
+    assert.doesNotMatch(html, /--path crates\/tooling\/maui_cli/);
+    assert.ok(html.includes(`href="${book}#create-a-project"`));
+    assert.match(html, /cargo install maui_cli/);
+    assert.match(html, /maui create hello_maui/);
+    assert.match(html, /maui create -t plugin device_info/);
+    assert.match(html, /API 22\+/);
+    for (const [, link] of html.matchAll(/href="(\/docs\/[^"]*)"/g)) {
+      const [target, anchor] = link.split("#");
+      const page = await readFile(
+        new URL(`.${target}index.html`, dist),
+        "utf8",
+      );
+      assert.match(page, /<title>.+ — MAUI<\/title>/);
+      if (anchor) assert.ok(page.includes(`id="${anchor}"`), link);
+    }
+  }
+});
+
+test("each platform has a guide, a separate minimum OS version and other requirements", async () => {
+  const dist = new URL("../dist/", import.meta.url);
+  for (const locale of ["", "zh/"]) {
+    const home = await readFile(new URL(`${locale}index.html`, dist), "utf8");
+    const platforms = home.match(
+      /<section id="platforms"[\s\S]*?<\/section>/,
+    )?.[0];
+    assert.ok(platforms);
+    assert.doesNotMatch(platforms, /\bCI\b|wgpu|AppKit|Win32/);
+    const zh = locale === "zh/";
+    const headers = Array.from(
+      platforms.matchAll(/<th scope="col">(.*?)<\/th>/gs),
+      (m) => m[1].trim(),
+    );
+    assert.deepEqual(
+      headers,
+      zh
+        ? ["平台", "最低系统版本", "其他要求"]
+        : ["Platform", "Minimum OS version", "Other requirements"],
+    );
+    assert.doesNotMatch(
+      platforms,
+      /桌面应用|示例|Desktop app|Experimental app|WebAssembly|arm64|原生窗口接入|Chat file picker/,
+    );
+    const readme = await readFile(
+      new URL(zh ? "../../README-ZH.md" : "../../README.md", import.meta.url),
+      "utf8",
+    );
+    const requirements = {
+      macos: ["12.0+", "Metal"],
+      windows: ["10+", "Direct3D 11"],
+      linux: ["—", "X11"],
+      freebsd: ["—", "Wayland"],
+      web: ["—", "WebGPU / WebGL2"],
+      ios: ["15.0+", "Metal"],
+      android: ["API 21+", "Vulkan / OpenGL ES 3.0"],
+      harmonyos: ["API 22+", "Vulkan / OpenGL ES"],
+      "mp-wechat": ["—", "3.7.1+"],
+    };
+    const rows = Array.from(
+      platforms.matchAll(/<tr>(.*?)<\/tr>/gs),
+      (m) => m[1],
+    ).filter((row) => row.includes("<td>"));
+    assert.equal(rows.length, Object.keys(requirements).length);
+    for (const [id, [version, requirement]] of Object.entries(requirements)) {
+      const url = `/docs/${locale}platforms/${id}/`;
+      const row = rows.find((row) => row.includes(`href="${url}"`));
+      assert.ok(row, url);
+      const cells = Array.from(row.matchAll(/<td>(.*?)<\/td>/gs), (m) =>
+        m[1].trim(),
+      );
+      assert.equal(cells.length, 2, url);
+      assert.equal(cells[0], version, url);
+      const readmeRow = readme
+        .split("\n")
+        .find((line) => line.includes("/platforms/" + id + ".md)"));
+      assert.equal(readmeRow?.split("|")[2]?.trim(), version, "README " + url);
+      if (id === "mp-wechat") assert.ok(readmeRow.includes(requirement), url);
+      assert.ok(cells[1].includes(requirement), url);
+      if (id === "ios") assert.match(row, /iOS \/ iPadOS/);
+      const guide = await readFile(new URL(`.${url}index.html`, dist), "utf8");
+      const article = guide.match(/<article[^>]*>([\s\S]*?)<\/article>/)?.[1];
+      const baseline = version === "—" ? requirement.split(" / ")[0] : version;
+      assert.ok(article?.includes(baseline.replace(/\+$/, "")), url);
+      if (id === "ios") assert.match(article, /iPadOS/);
+      if (id === "android" || id === "harmonyos") {
+        assert.match(article, /arm64/);
+        assert.match(article, /Vulkan/);
+        assert.match(article, /OpenGL ES/);
+      }
+      if (id === "mp-wechat") {
+        assert.match(article, /WXML/);
+        assert.match(article, /WebGL 2/);
+        for (const API of [
+          "app.wasm.br",
+          "Render",
+          "uniform_list",
+          "WebGL 1",
+          "Canvas 2D",
+          "host.route()",
+          "host.navigate",
+          "subPackages",
+        ]) {
+          assert(article.includes(API), API);
+        }
+        assert.match(article, /maui::prelude/);
+        assert.match(article, /WXWebAssembly/);
+        assert.match(article, /wasm32-wasip1/);
+        assert.match(article, /src\/ui\.rs/);
+        assert.doesNotMatch(article, /Vulkan|OpenGL ES/);
+      }
+    }
+    const ios = `/docs/${locale}platforms/ios/`;
+    const legacy = await readFile(
+      new URL(`docs/${locale}platforms/ipados/index.html`, dist),
+      "utf8",
+    );
+    assert.ok(legacy.includes(`url=${ios}`));
+    const nav = await readFile(
+      new URL(`docs/${locale}index.html`, dist),
+      "utf8",
+    );
+    assert.ok(nav.includes(`href="${ios}"`));
+    assert.doesNotMatch(nav, /platforms\/ipados\//);
+    const plugins = await readFile(
+      new URL(`docs/${locale}extensions/index.html`, dist),
+      "utf8",
+    );
+    assert.match(
+      plugins.replace(/<[^>]+>/g, ""),
+      /maui create (?:--template|-t) plugin device_info/,
+    );
+    assert.match(plugins, /operating_system/);
+  }
+});
+
+test("guide readers can build with MAUI without running repository scripts", async () => {
+  for (const locale of ["", "zh/"]) {
+    for (const path of [
+      "platforms/ios/",
+      "platforms/android/",
+      "platforms/harmonyos/",
+      "platforms/mp-wechat/",
+      "platforms/web/",
+      "extensions/",
+    ]) {
+      const text = await renderedGuide(locale, path);
+      assert.doesNotMatch(
+        text,
+        /script\/sync-lockfile|build-simulator\.sh|rustup target add/,
+      );
+      if (path === "platforms/ios/") assert.match(text, /maui build ios/);
+    }
+    const quickStart = await renderedGuide(locale, "");
+    assert.match(quickStart, /maui build --release/);
+    assert.match(quickStart, /cargo install maui_cli/);
+  }
+});
+
+async function renderedGuide(locale, path) {
+  const html = await readFile(
+    new URL(`../dist/docs/${locale}${path}index.html`, import.meta.url),
+    "utf8",
+  );
+  const article = html.match(/<article[^>]*>([\s\S]*?)<\/article>/)?.[1];
+  assert.ok(article, locale + path);
+  return article.replace(/<[^>]*>/g, "");
+}
+
+test("platform plugins and foreign UI have separate guides for both locales", async () => {
+  for (const locale of ["", "zh/"]) {
+    const plugins = await renderedGuide(locale, "extensions/");
+    assert.match(plugins, /maui plugins --platform/);
+    assert.match(plugins, /--native/);
+    assert.doesNotMatch(plugins, /device_info::register/);
+    assert.match(plugins, /maui_services/);
+    const ffi = await renderedGuide(locale, "ffi/");
+    for (const symbol of [
+      "maui_window_create",
+      "maui_submit",
+      "maui_wait_event",
+      "maui_window_destroy",
+    ]) {
+      assert.ok(ffi.includes(symbol));
+    }
+  }
+});
+
+test("quick starts use the published CLI in both languages", async () => {
+  for (const path of [
+    "README.md",
+    "README-ZH.md",
+    "docs/src/quick-start.md",
+    "docs/zh/quick-start.md",
+  ]) {
+    const doc = await readFile(
+      new URL("../../" + path, import.meta.url),
+      "utf8",
+    );
+    assert.match(doc, /cargo install maui_cli(?:\x60|\n)/, path);
+    assert.doesNotMatch(
+      doc,
+      /rustup target add|cargo install .*--(?:path|locked)|预览版|尚未发布|not yet (?:published )?on crates\.io|MAUI_SDK/i,
+      path,
+    );
+  }
+});

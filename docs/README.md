@@ -1,54 +1,44 @@
-# GPUI docs
+# MAUI documentation
 
-## Preview the docs
+English · [简体中文](https://github.com/rust-maui/maui/blob/main/docs/zh/README.md)
 
-From the repository root, run the Astro dev server with Node.js and pnpm:
+| I want to…                      | Start here                                                                                 |
+| ------------------------------- | ------------------------------------------------------------------------------------------ |
+| Create my first app             | [Quick start](https://github.com/rust-maui/maui/blob/main/docs/src/quick-start.md)         |
+| Learn the view model            | [Core concepts](https://github.com/rust-maui/maui/blob/main/docs/src/concepts/overview.md) |
+| Prepare a device or browser     | [Platform guides](https://github.com/rust-maui/maui/blob/main/docs/src/SUMMARY.md)         |
+| Use native services             | [Platform plugins](https://github.com/rust-maui/maui/blob/main/docs/src/extensions.md)     |
+| Call MAUI from another language | [C API and Python example](https://github.com/rust-maui/maui/blob/main/docs/src/ffi.md)    |
 
-```sh
-cd website
-pnpm install --frozen-lockfile
-pnpm dev
-```
+## Preview the site
 
-Open `/docs/` at the URL Astro prints. If you edit a Rust example or
-`RELEASE_NOTES.md` or a fragment in `release_notes/`, restart the dev server
-to refresh the included content.
-
-## Check a chapter
-
-From the repository root, build and test the site, then check Markdown
-formatting with Prettier:
+The site uses Astro. Install Node.js 22.23.4+ and pnpm, then run from the repository root.
 
 ```sh
-pnpm --dir website test:docs
-cd docs
-npx --yes prettier@3.5.0 --check src/
+pnpm --dir docs install --frozen-lockfile
+pnpm --dir docs dev
 ```
 
-## Page metadata
+Open the address printed by Astro. The English guide is at `/docs/` and the Chinese guide is at `/docs/zh/`.
 
-Start each chapter with YAML frontmatter as shown in the [writing guide](AGENTS.md).
-Both `title` and `description` are required and must be nonempty strings. `title`
-sets the browser tab title, while the H1 in Markdown sets the visible heading.
-`description` sets the page's HTML meta description.
+## Edit a guide
 
-Astro validates the frontmatter when it loads the chapters.
-
-## Check a Rust example
-
-From the repository root, build the examples and run the testing guide's tests:
+Keep matching paths and heading IDs in `docs/src/` and `docs/zh/`. Add new chapters
+to both `SUMMARY.md` files. Run the site checks before submitting changes.
 
 ```sh
-cargo build --locked -p gpui --examples
-cargo test --locked -p gpui --example testing --features test-support
+pnpm --dir docs test:docs
+pnpm --dir docs typecheck
 ```
 
-The examples need the native build dependencies for your platform.
-[`linux-deps`](../.github/actions/linux-deps/action.yml) lists the packages CI
-installs on Ubuntu.
+## Preview plugins and search
 
-## Add a chapter
+The guides and plugin directory build independently. Run these commands to preview both search indexes with the current plugin catalog. Python 3.11+ is required to fetch the catalog.
 
-See the [writing guide](AGENTS.md) before adding a chapter. Add pages to
-[`src/SUMMARY.md`](src/SUMMARY.md) with paths relative to that file. The site
-build fails if the summary links to a missing chapter.
+```sh
+pnpm --dir docs plugins:sync --published
+pnpm --dir docs test:plugins
+pnpm --dir docs preview
+```
+
+`build` writes the main site to `dist/`. `build:plugins` writes the plugin pages, JSON and search index to `dist-plugins/`. Set `MAUI_SITE_URL` before either build to change the site origin. Use `plugins:sync` without `--published` to scan crates.io directly.
