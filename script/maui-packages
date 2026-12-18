@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""Report local crates reachable from a MAUI application on each target."""
+
+import json
+import subprocess
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+TARGETS = [
+    ("macOS", "aarch64-apple-darwin", []),
+    ("iOS", "aarch64-apple-ios", []),
+    ("Windows", "x86_64-pc-windows-msvc", []),
+    ("X11", "x86_64-unknown-linux-gnu", ["--no-default-features", "--features", "x11"]),
+    ("Wayland", "x86_64-unknown-linux-gnu", ["--no-default-features", "--features", "wayland"]),
+    ("FreeBSD", "x86_64-unknown-freebsd", []),
+    ("Android", "aarch64-linux-android", []),
+    ("HarmonyOS", "aarch64-unknown-linux-ohos", []),
+    ("Web", "wasm32-unknown-unknown", []),
+    ("Web threads", "wasm32-unknown-unknown", ["--features", "multithreaded"]),
+]
+
+
+EXTENSIONS = [
+    ("Android host", "maui_platform_android", "aarch64-linux-android"),
+    ("HarmonyOS host", "maui_platform_ohos", "aarch64-unknown-linux-ohos"),
+    ("WeChat Mini Program", "maui_platform_mp_wechat", "wasm32-wasip1"),
+    ("UI bridge", "maui_bridge", "aarch64-apple-darwin"),
+    ("Protocol", "maui_protocol", "aarch64-apple-darwin"),
+    ("C ABI", "maui_ffi", "aarch64-apple-darwin"),
+    ("Plugins", "maui_plugin", "aarch64-apple-darwin"),
+    ("Command line", "maui_cli", "aarch64-apple-darwin"),
+]
+
+
+def cargo(*args):
+    return subprocess.check_output(["cargo", *args], cwd=ROOT, text=True)
+
+
+def workspace(manifest):
+    return json.loads(cargo(
+        "metadata", "--locked", "--no-deps", "--format-version", "1",
+        "--manifest-path", manifest,
+    ))
+
+
+def dependencies(package, target, options):
+    tree = cargo(
+        "tree", "--locked", "--edges", "normal,build", "--prefix", "none",
+        "--format", "{p}", "--package", package, "--target", target, *options,
+    )
+    return {line.split()[0] for line in tree.splitlines()}
+
+
+def main():
+    metadata = workspace("Cargo.toml")
+    members = {p["name"] for p in metadata["packages"]}
+    by_name = {p["name"]: p for p in metadata["packages"]}
+    extras = {
+        json.loads((ROOT / manifest).read_text())["name"]
+        for manifest in ("docs/package.json", "crates/platforms/maui_platform_mp_wechat/examples/file-picker/package.json")
+    }
+    for manifest in (
+        "crates/platforms/maui_platform_web/examples/hello_web/Cargo.toml",
+        "docs/demos/counter/Cargo.toml",
+    ):
+        extras.update(p["name"] for p in workspace(manifest)["packages"])
+    invalid = sorted(name for name in members | extras
+                     if name != "maui" and not name.startswith(("maui_", "maui-")))
+    if invalid:
+        raise SystemExit(f"Review package names: {', '.join(invalid)}")
+
+    print(f"Workspace ({len(members)}), separate packages: {', '.join(sorted(extras))}")
+    target = "aarch64-apple-darwin"
+    minimal = dependencies("maui", target, ["--no-default-features"])
+    if extra := minimal & {"rayon", "maui_http_client"}:
+        raise SystemExit(f"Unexpected minimal dependencies: {sorted(extra)}")
+    common = dependencies("maui", target, []) & members
+    print(f"Core ({len(common)}): {', '.join(sorted(common))}")
+    services = dependencies("maui", target, ["--features", "plugins"]) & members
+    if services != common | {"maui_plugin"}:
+        raise SystemExit(f"Unexpected service dependencies: {sorted(services)}")
+    http = dependencies("maui", target, ["--features", "http"]) & members
+    if "maui_http_client" not in http - common:
+        raise SystemExit("The HTTP client must be optional")
+    print(f"HTTP ({len(http)}): + {', '.join(sorted(http - common))}")
+    used = http.copy()
+    for label, target, options in TARGETS:
+        tree = dependencies("maui_platform", target, options)
+        if target == "wasm32-unknown-unknown" and ("wasm_thread" in tree) != (label == "Web threads"):
+            raise SystemExit(f"Unexpected browser thread configuration in {label}")
+        packages = tree & members
+        used.update(packages)
+        print(f"{label} ({len(packages)}): + {', '.join(sorted(packages - common))}")
+        if missing := common - packages:
+            print(f"  omitted: {', '.join(sorted(missing))}")
+        if tools := packages & {"maui_bench_metrics", "maui_visual_tests", "maui_cli", "maui_build"}:
+            raise SystemExit(f"Development packages in {label}: {', '.join(sorted(tools))}")
+    for label, package, target in EXTENSIONS:
+        if package == "maui_platform_ohos":
+            minimum = by_name[package]["metadata"]["maui"]["min-api-version"]
+            label += f" (API {minimum}+)"
+        tree = dependencies(package, target, [])
+        if package == "maui_cli" and tree & {"maui", "maui_plugin"}:
+            raise SystemExit("The CLI must package hosts without linking the UI or plugin runtime")
+        if package == "maui_plugin" and tree & members != {package}:
+            raise SystemExit("The plugin SDK must be independent of the framework")
+        if package == "maui_ffi":
+            blocked = {"maui", "anyhow", "log", "serde", "schemars", "rayon"}
+            blocked.update(name for name in members if name.startswith("maui_renderer_"))
+            if extra := tree & blocked:
+                raise SystemExit(f"Unexpected FFI dependencies: {sorted(extra)}")
+        packages = tree & members
+        used.update(packages)
+        if package == "maui_platform_mp_wechat":
+            drawing = dependencies("maui_renderer_webgl", target, []) & members
+            ui = dependencies("maui", target, ["--no-default-features"]) & members
+            if drawing != ui | {"maui_renderer_webgl"}:
+                raise SystemExit(f"Unexpected WebGL dependencies: {sorted(drawing)}")
+            if extra := tree & {"wgpu", "web-sys", "wasm-bindgen"}:
+                raise SystemExit(f"Unexpected Mini Program dependencies: {sorted(extra)}")
+            if packages != drawing | {package, "maui_plugin"}:
+                raise SystemExit(f"Unexpected WeChat dependencies: {sorted(packages)}")
+            print(f"{label} ({len(packages)}): {', '.join(sorted(packages))}")
+            continue
+        print(f"{label} ({len(packages)}): {', '.join(sorted(packages - common))}")
+        if package in {"maui_platform_android", "maui_platform_ohos"}:
+            if "maui_platform_linux" in packages or "maui_renderer_wgpu" not in packages:
+                raise SystemExit(f"Wrong renderer or desktop dependencies in {package}")
+    print(f"Outside these builds ({len(members - used)}): {', '.join(sorted(members - used))}")
+
+
+if __name__ == "__main__":
+    main()
