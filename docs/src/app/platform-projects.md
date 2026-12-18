@@ -1,0 +1,121 @@
+---
+title: Basic Configuration
+description: Find the files that control each platform's window, icon, permissions and app lifecycle.
+---
+
+# Basic Configuration
+
+English · [简体中文](../../zh/app/platform-projects.md)
+
+`maui new` and `maui create` generate editable manifests and entry points for your chosen platforms. Edit the shared view in `src/ui.rs` and app initialization in `launch` in `src/lib.rs`. Desktop, iOS and Web call it from `src/main.rs`. Android and HarmonyOS use native hosts. WeChat has its own page entry point.
+
+## Add a platform or restore missing files {#init}
+
+Preview the changes from the app root, then apply them. The command updates the platform list in `Cargo.toml` and fills in missing files. It keeps existing files. Restored files contain template defaults. Use version control to recover previous edits.
+
+```sh
+maui platform init ios,android --dry-run
+maui platform init ios,android
+maui platform check android
+```
+
+## Set the name and application ID {#identity}
+
+Add optional `name` and `identifier` fields to the existing `[package.metadata.maui]` table. Keep `platforms` and `icon`. Target settings take priority over shared settings. Omit a field to keep the value in the native file.
+
+```toml
+[package.metadata.maui]
+name = "My App"
+identifier = "com.example.myapp"
+
+[package.metadata.maui.target.ios]
+identifier = "com.example.myapp.ios"
+```
+
+`name` sets the display name and the default desktop window title. An explicit `window.title` takes priority. `identifier` applies to Apple, Android, HarmonyOS and Windows MSIX packages. Check signing settings when changing it. Set your WeChat AppID in `project.config.json`.
+
+## Override window settings and icons {#overrides}
+
+Start with the [shared settings](../quick-start.md#app-settings). For a
+960 × 640 window, these additions to the app's `Cargo.toml` give macOS an
+initial size of 1100 × 640. Other desktop targets keep the original size.
+
+```toml
+[package.metadata.maui.target.macos.window]
+width = 1100
+
+[package.metadata.maui.target.android]
+icon = "assets/android.png"
+```
+
+- Window settings apply to the template's first desktop window. Pass
+  `WindowOptions` to `cx.open_window` for each additional window. Mobile and
+  browser apps use the space their hosts provide.
+- Icon paths are relative to the app root. Supply a square PNG up to
+  4096 pixels wide. Android generates density-specific bitmaps. Adaptive
+  icons need separate foreground and background resources in the Android project.
+- On macOS, use `maui build macos` to inspect the app bundle icon. Linux and
+  FreeBSD install launcher icons with the package. Web builds include
+  `favicon.png`. Set the Mini Program profile image in WeChat's management console.
+
+## Files by platform {#files}
+
+Paths are relative to the app's `platforms/<platform>/` folder. Declare the
+capability or usage description in the manifest. Request runtime permissions
+in code when the platform requires it.
+
+| Platform             | Configuration and resources                                 | Startup and events                                 |
+| -------------------- | ----------------------------------------------------------- | -------------------------------------------------- |
+| macOS                | `Info.plist`, `Entitlements.plist`                          | Rust `launch`, as in the [example](#macos-example) |
+| Windows              | `AppxManifest.xml` for MSIX                                 | Rust `launch` and window callbacks                 |
+| Linux                | `app.desktop`                                               | Rust `launch` and window callbacks                 |
+| FreeBSD              | `app.desktop`                                               | Rust `launch` and window callbacks                 |
+| iOS / iPadOS         | `Info.plist`, optional `Entitlements.plist` for device IPAs | Subscribe to `cx.on_app_lifecycle` in `launch`     |
+| Android              | `app/src/main/AndroidManifest.xml`                          | `app/src/main/kotlin/dev/maui/MainActivity.kt`     |
+| HarmonyOS            | `AppScope/app.json5` and `entry/src/main/module.json5`      | `entry/src/main/ets/entryability/EntryAbility.ets` |
+| Web                  | `index.html`                                                | Page scripts and Rust `launch`                     |
+| WeChat Mini Programs | `app.json` and `project.config.json`                        | `app.js` and `Page::event` in `wasm/lib.rs`        |
+
+Keep signing keys outside your project. Web and MSIX packages include only supported static resources. Use a [native plugin](../native-plugins.md#apple) to add a Swift service.
+
+## Declare permissions {#permissions}
+
+For direct camera access on Android, add `<uses-permission android:name="android.permission.CAMERA" />` under `<manifest>`. On iOS put the following usage description in the top-level `<dict>` in `Info.plist`.
+
+```xml
+<key>NSCameraUsageDescription</key>
+<string>Scan product barcodes</string>
+```
+
+On HarmonyOS, edit `module.requestPermissions` in `module.json5`. Use `maui platform check ios` to check [active plugin requirements](../extensions.md#permissions) before building. Builds also run these checks. When runtime authorization is required, your app or plugin requests access when the user needs the feature and handles a denial.
+
+## Customize a window on macOS only {#macos-example}
+
+In `launch` in `src/lib.rs`, replace the block from `cx.open_window` through
+`.detach_and_log_err(cx);` with the following code. Keep service registration
+and `cx.activate(true)`.
+
+```rust
+let options = maui_window_options(cx);
+#[cfg(target_os = "macos")]
+let options = {
+    let mut options = options;
+    options.is_movable = false;
+    cx.on_app_quit(|_| async { eprintln!("Closing the app") }).detach();
+    options
+};
+
+cx.open_window(options, |_, cx| {
+    cx.new(|_| ui::Counter::default())
+})
+.detach_and_log_err(cx);
+```
+
+Run `maui run macos`. The window stays in place when you drag it, and the
+terminal prints a message when you quit. Other platforms keep their original
+window settings.
+
+Apps need no per-platform `mod.rs` files. As your macOS code grows, you can
+move it to `src/macos.rs` and put `#[cfg(target_os = "macos")]` on both
+`mod macos;` and its call sites in `src/lib.rs`. To share a system capability
+across apps, consider a [platform plugin](../extensions.md).

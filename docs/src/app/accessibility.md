@@ -1,12 +1,14 @@
 ---
 title: Accessibility
-description: Make GPUI controls usable with screen readers and other tools.
+description: Make MAUI controls usable with screen readers and other tools.
 ---
 
 # Accessibility
 
+English · [简体中文](../../zh/app/accessibility.md)
+
 Make your controls usable with screen readers and other assistive tools. Give
-each control a role, a name, and any state and actions the tool needs. GPUI
+each control a role, a name, and any state and actions the tool needs. MAUI
 exposes this information to the operating system through [AccessKit].
 
 These APIs cover programmatic accessibility. Also provide readable contrast,
@@ -15,7 +17,7 @@ adjustable text size, reduced motion, and keyboard navigation.
 Try the [accessibility example][a11y-example] from the repository root:
 
 ```sh
-cargo run --manifest-path crates/gpui/Cargo.toml --example a11y
+cargo run -p maui --example a11y
 ```
 
 Use Tab and Shift-Tab to move between controls. With a screen reader, find
@@ -29,8 +31,8 @@ can ask the same button to activate.
 
 ### Give elements stable IDs {#give-elements-stable-ids}
 
-Set a local [`ElementId`] with a call such as `.id("reset")`. GPUI combines
-that ID with its ancestors' IDs to make a [`GlobalElementId`]. In the
+Set a local `ElementId` with a call such as `.id("reset")`. MAUI combines
+that ID with its ancestors' IDs to make a `GlobalElementId`. In the
 example, the reset button and spin button have the same `"root"` ancestor.
 Wrappers without IDs don't contribute to the path.
 
@@ -50,7 +52,7 @@ Use `.aria_label()` to give a control an accessible name. The example uses
 “Reset counter” for the button whose visible label is “Reset.”
 
 ```rust
-{{#include ../../../crates/gpui/examples/a11y.rs:139:154}}
+{{#include ../../../crates/core/maui/examples/a11y.rs:139:154}}
 ```
 
 Keep the name stable where possible and expose changing state separately.
@@ -74,17 +76,17 @@ entry to the tree.
 ## Handle actions from assistive technology {#handle-accessible-actions}
 
 Assistive technology sends an `AccessibleAction` to a specific element. This
-isn't the same as a GPUI [`Action`][gpui-action] dispatched through a key
+isn't the same as a MAUI `Action` dispatched through a key
 binding.
 
-Use [`.on_click()`][click] for an exposed control that responds to pointer
+Use `.on_click()` for an exposed control that responds to pointer
 and accessible clicks. For other actions, register `.on_a11y_action()` handlers.
 The example's spin button registers `AccessibleAction::Increment` and
 `AccessibleAction::Decrement`. Increment adds one, just as a pointer click
 does. Decrement subtracts one without letting the count go below zero.
 
 ```rust
-{{#include ../../../crates/gpui/examples/a11y.rs:106:129}}
+{{#include ../../../crates/core/maui/examples/a11y.rs:106:129}}
 ```
 
 Call `cx.notify()` when the view changes so the next frame reports the new
@@ -108,7 +110,7 @@ properties on their parent, such as text selection.
 
 ## Platform support {#platform-support}
 
-GPUI provides AccessKit adapters for macOS native accessibility, Windows UI
+MAUI provides AccessKit adapters for macOS native accessibility, Windows UI
 Automation, and Linux AT-SPI. The Linux adapter is wired into both the Wayland
 and X11 backends. Which roles, states, and actions a user can access depends on
 the platform and the assistive tool.
@@ -119,8 +121,4 @@ announces their names and states, that you can activate them, and that focus
 stays predictable when the UI changes.
 
 [AccessKit]: https://accesskit.dev/
-[a11y-example]: https://github.com/zed-industries/gpui/blob/main/crates/gpui/examples/a11y.rs
-[`ElementId`]: https://docs.rs/gpui/latest/gpui/enum.ElementId.html
-[`GlobalElementId`]: https://docs.rs/gpui/latest/gpui/struct.GlobalElementId.html
-[gpui-action]: https://docs.rs/gpui/latest/gpui/trait.Action.html
-[click]: https://docs.rs/gpui/latest/gpui/trait.StatefulInteractiveElement.html#method.on_click
+[a11y-example]: ../../../crates/core/maui/examples/a11y.rs
