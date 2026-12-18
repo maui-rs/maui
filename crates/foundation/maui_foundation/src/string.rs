@@ -1,4 +1,4 @@
-#![doc = include_str!("README.md")]
+//! Shared immutable strings for views and the external UI bridge.
 
 use std::{
     borrow::{Borrow, Cow},
@@ -6,13 +6,22 @@ use std::{
     sync::Arc,
 };
 
+#[cfg(feature = "schema")]
 use schemars::JsonSchema;
+#[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use smol_str::SmolStr;
 
-/// A shared string is an immutable string that can be cheaply cloned in GPUI
+/// A shared string is an immutable string that can be cheaply cloned in MAUI
 /// tasks. Essentially an abstraction over an `Arc<str>` and `&'static str`,
 /// currently backed by a [`SmolStr`].
+///
+/// ```
+/// use maui_foundation::SharedString;
+///
+/// let label = SharedString::from("Settings");
+/// assert_eq!(label.as_str(), "Settings");
+/// ```
 #[derive(Eq, PartialOrd, Ord, Clone)]
 pub struct SharedString(SmolStr);
 
@@ -54,6 +63,7 @@ impl SharedString {
     }
 }
 
+#[cfg(feature = "schema")]
 impl JsonSchema for SharedString {
     fn inline_schema() -> bool {
         String::inline_schema()
@@ -206,6 +216,7 @@ impl From<SharedString> for String {
     }
 }
 
+#[cfg(feature = "serde")]
 impl Serialize for SharedString {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
@@ -215,6 +226,7 @@ impl Serialize for SharedString {
     }
 }
 
+#[cfg(feature = "serde")]
 impl<'de> Deserialize<'de> for SharedString {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
