@@ -1,57 +1,38 @@
 ---
 title: macOS
-description: Set up Xcode and Metal to build and run a GPUI app on macOS.
+description: Set up Xcode and Metal to build and run a MAUI app on macOS.
 ---
 
 # macOS
 
-Install Xcode for the Metal shader tools and enable text rendering for your
-GPUI app.
+English · [简体中文](../../zh/platforms/macos.md)
 
-## Supported versions {#supported-versions}
+## System requirements {#supported-versions}
 
-Choose an Xcode version that runs on your development machine. GPUI uses Metal
-for rendering. Its shader build targets macOS 12.0 (Monterey), but that setting
-doesn't establish the minimum macOS version for a standalone GPUI release.
+MAUI runs on macOS 12.0 or later on a Mac with Metal support.
 
 ## System dependencies {#system-dependencies}
 
-[Install Rust](../installation.md#requirements), then set up Xcode:
+[Install Rust and the MAUI CLI](../quick-start.md#create-a-project). Open [Xcode](https://developer.apple.com/xcode/) and install the macOS components when prompted. Check your setup and launch the app from its project directory.
 
-1. Install [full Xcode](https://developer.apple.com/xcode/), open it, and install
-   the macOS components when prompted.
-2. Install the command-line tools if they aren't already installed:
+```sh
+maui doctor macos
+maui run macos
+```
 
-   ```sh
-   xcode-select --install
-   ```
+## Default features {#maui-platform-features}
 
-3. Select full Xcode instead of the standalone Command Line Tools, then accept
-   the license. If you installed Xcode elsewhere, adjust the path:
+The app template uses the `maui_platform` defaults. The `font-kit` feature renders text and `runtime_shaders` compiles Metal shaders when the renderer starts.
 
-   ```sh
-   sudo xcode-select --switch /Applications/Xcode.app/Contents/Developer
-   sudo xcodebuild -license accept
-   ```
+## Compile shaders at build time {#platform-notes}
 
-4. Check that Xcode can run the Metal compiler and find the Metal library tool:
+If you disable `runtime_shaders`, install the Metal toolchain in Xcode and verify both tools.
 
-   ```sh
-   xcrun --sdk macosx metal --version
-   xcrun --sdk macosx --find metallib
-   ```
+```sh
+xcrun --sdk macosx metal --version
+xcrun --sdk macosx --find metallib
+```
 
-## `gpui_platform` features {#gpui-platform-features}
+## Build and package {#package}
 
-Enable `font-kit` on `gpui_platform` to draw text.
-
-## Platform notes {#platform-notes}
-
-Enable `runtime_shaders` on `gpui_platform` to compile shaders when the renderer
-starts instead of using `metal` and `metallib` at build time. You still need a
-working macOS build toolchain and Metal at runtime.
-
-## Troubleshooting {#troubleshooting}
-
-- [The build reports a Metal or Xcode error](../troubleshooting.md#metal-or-xcode-errors)
-- [Text takes up space but doesn't appear](../troubleshooting.md#missing-macos-glyphs)
+Use `maui build macos --release` for an app bundle or add `--format dmg` to create a disk image. Set `MAUI_MACOS_SIGN_IDENTITY` for signing. The default is ad hoc. Notarization is separate.

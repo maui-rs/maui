@@ -1,30 +1,32 @@
 ---
 title: Web
-description: Run GPUI examples in a browser and serve a threaded WebAssembly build.
+description: Run MAUI examples in a browser and serve a threaded WebAssembly build.
 ---
 
 # Web
 
-GPUI apps run in the browser as WebAssembly. Use a browser with WebGPU or
-WebGL2 support. On web, `gpui_platform` enables `multithreaded` by default,
-which requires nightly Rust. For a single-threaded build on stable Rust,
-disable default features on `gpui_platform` and use
-`gpui_platform::single_threaded_web()`.
+English · [简体中文](../../zh/platforms/web.md)
+
+MAUI apps run in the browser as WebAssembly. Use a browser with WebGPU or
+WebGL2 support. The default runs on stable Rust with one thread. For Web Workers,
+enable `multithreaded` on `maui_platform`, use nightly Rust and configure the
+cross-origin isolation headers below.
+
+## Build the app {#build}
+
+Install the version of `wasm-bindgen-cli` that matches `wasm-bindgen` in your app’s `Cargo.lock`. Local preview uses Python 3. Deploy the complete `build/web/` directory.
+
+```sh
+maui doctor web
+maui build web --release
+maui run web
+```
 
 ## Run the gallery {#run-the-gallery}
 
-Install [rustup](https://rustup.rs/) and [Trunk](https://trunk-rs.github.io/trunk/), then run
-these commands from the GPUI repository root:
+The gallery is a separate [Trunk](https://trunk-rs.github.io/trunk/) project. Run `trunk serve` in `crates/platforms/maui_platform_web/examples/hello_web` in the MAUI checkout.
 
-```sh
-script/sync-lockfile crates/gpui_platform_web/examples/hello_web
-cd crates/gpui_platform_web/examples/hello_web
-trunk serve
-```
-
-The gallery is its own Cargo workspace. Its `rust-toolchain.toml` selects
-nightly Rust, the WebAssembly target, and `rust-src`. `script/sync-lockfile`
-gives it the dependency versions pinned in the repository's `Cargo.lock`.
+On the first run, rustup installs the nightly toolchain the examples require.
 
 Open the [local gallery](http://localhost:8080/) and choose **Hello world**.
 Trunk rebuilds the example and reloads the page when you edit its source.

@@ -1,16 +1,17 @@
 ---
 title: Windows
-description: Set up MSVC and the Windows SDK to build and run a GPUI app on Windows.
+description: Set up MSVC and the Windows SDK to build and run a MAUI app on Windows.
 ---
 
 # Windows
 
-Install the MSVC C++ build tools and Windows SDK to build your GPUI app.
+English · [简体中文](../../zh/platforms/windows.md)
+
+Install the MSVC C++ build tools and Windows SDK to build your MAUI app.
 
 ## Supported versions {#supported-versions}
 
-Test your app on the oldest Windows version you plan to support. The Windows
-SDK version you build with is not a minimum runtime version.
+Use [Windows 10 or later](https://doc.rust-lang.org/rustc/platform-support.html) with MSVC and a GPU that supports Direct3D 11.
 
 ## System dependencies {#system-dependencies}
 
@@ -29,7 +30,7 @@ SDK version you build with is not a minimum runtime version.
 
 2. Open the matching **Developer PowerShell** or **Native Tools Command Prompt**
    from the Start menu so the MSVC tools are available.
-3. [Install or update stable Rust](../installation.md#requirements), then check
+3. [Install or update stable Rust](../quick-start.md#create-a-project), then check
    the active toolchain and linker in your developer shell:
 
    ```sh
@@ -42,23 +43,17 @@ SDK version you build with is not a minimum runtime version.
    result is under your Visual Studio or Build Tools installation, not a Git or
    MSYS folder. These steps don't cover the GNU toolchain.
 
-## `gpui_platform` features {#gpui-platform-features}
+## `maui_platform` features {#maui-platform-features}
 
-Use `gpui_platform` without extra features for Win32 windows, Direct3D 11
+Use `maui_platform` without extra features for Win32 windows, Direct3D 11
 graphics, and DirectWrite text. `font-kit` has no effect on Windows.
 
 ## Platform notes {#platform-notes}
 
 Use a GPU and driver that support Direct3D 11. For a native `--release` build,
-GPUI uses the Windows SDK's `fxc.exe` to compile and embed shaders. A default
+MAUI uses the Windows SDK's `fxc.exe` to compile and embed shaders. A default
 debug build does not use `fxc.exe` at build time.
 
-## Troubleshooting {#troubleshooting}
+## Build and package {#package}
 
-- If Cargo can't find `link.exe`, check that you've installed the C++ workload
-  and reopen your developer shell.
-- If a release build can't run `fxc.exe`, check that your Windows SDK includes
-  it. GPUI can find it in an installed SDK even if it isn't on `PATH`. If GPUI
-  still can't find it, set `GPUI_FXC_PATH` to the full path to `fxc.exe`.
-
-For general build errors, see [Troubleshooting](../troubleshooting.md).
+Run `maui build windows --release` to build an EXE. For MSIX, customize `platforms/windows/AppxManifest.xml`, put Windows SDK MakeAppx and SignTool on PATH, set `MAUI_WINDOWS_CERT_SHA1` to a matching certificate thumbprint and add `--format msix`.
