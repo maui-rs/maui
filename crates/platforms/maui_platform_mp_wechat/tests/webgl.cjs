@@ -148,6 +148,9 @@ async function exercise() {
   page.onMauiStart({ touches: [touch(160, 240)] })
   page.onMauiMove({ touches: [touch(160, 210)] })
   page.onMauiEnd({ changedTouches: [touch(160, 240)] })
+  // The drag can start a fling, depending on how far apart the samples were.
+  // Stop any momentum outside the button before testing a fresh tap.
+  tap(1, 1)
   check(uploads === first, 'miss or drag triggered an action')
   tap(160, 240)
   check(uploads === first + 1 && !patches.length, 'missing new glyph after tap')
