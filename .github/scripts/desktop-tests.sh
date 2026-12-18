@@ -13,6 +13,9 @@ if [[ "$selection" == *"--workspace"* || "$selection" == *"-p maui_cli"* ]]; the
     # Generated projects run cargo metadata offline across all targets.
     rustup target add wasm32-wasip1 wasm32-unknown-unknown
     cargo fetch --locked
+    # Reuse intermediate dependencies across the generated apps. Each app still
+    # owns its final binaries, target directory and export directory.
+    export CARGO_BUILD_BUILD_DIR="${RUNNER_TEMP:-$PWD/target}/maui-test-build"
 fi
 
 export MAUI_LEAK_DETECTION=1 RUST_LOG=info

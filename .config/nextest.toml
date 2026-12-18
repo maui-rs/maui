@@ -7,6 +7,8 @@ slow-timeout = { period = "60s", terminate-after = 1 }
 windows-desktop = { max-threads = 1 }
 # Covered AppKit windows can stop receiving frame requests.
 macos-frames = { max-threads = 1 }
+# Nested Cargo invocations share a build lock on CI runners.
+cli-projects = { max-threads = 1 }
 
 [[profile.default.overrides]]
 platform = "cfg(windows)"
@@ -18,7 +20,8 @@ platform = "cfg(target_os = \"macos\")"
 filter = "package(=maui_platform) & (binary(=lifecycle) | binary(=native))"
 test-group = "macos-frames"
 
-# CLI integration tests compile generated projects, including Wasm, on cold runners.
+# Only generated-project tests can spend minutes compiling native or Wasm dependencies.
 [[profile.default.overrides]]
-filter = "package(=maui_cli)"
-slow-timeout = { period = "120s", terminate-after = 5 }
+filter = "package(=maui_cli) & kind(test)"
+test-group = "cli-projects"
+slow-timeout = { period = "120s", terminate-after = 10 }
