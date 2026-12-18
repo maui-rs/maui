@@ -5,5 +5,5 @@ disallowed-methods = [
     { path = "std::process::Command::stdin", reason = "`async_process::Command::from()` does not preserve stdio configuration", replacement = "async_process::Command::stdin" },
     { path = "std::process::Command::stdout", reason = "`async_process::Command::from()` does not preserve stdio configuration", replacement = "async_process::Command::stdout" },
     { path = "std::process::Command::stderr", reason = "`async_process::Command::from()` does not preserve stdio configuration", replacement = "async_process::Command::stderr" },
-    { path = "async_io::Timer::after", reason = "async_io::Timer introduces non-determinism in tests", replacement = "gpui::BackgroundExecutor::timer" },
+    { path = "async_io::Timer::after", reason = "async_io::Timer introduces non-determinism in tests", replacement = "maui::BackgroundExecutor::timer" },
 ]
