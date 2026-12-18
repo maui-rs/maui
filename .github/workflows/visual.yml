@@ -1,28 +1,17 @@
-name: Visual
+name: MAUI visual tests
 
-# Renders the scenes of `maui_visual_tests` on Linux, macOS and Windows once a
-# day and compares them with a baseline in two ways:
-#
-# - Each platform's images with the same platform's baseline images. Any pixel
-#   that changed fails.
-# - The platforms with each other. Platforms antialias text differently, so
-#   this fails only when two platforms' images differ in more pixels than they
-#   did in the baseline.
-#
-# The baseline changes only when someone promotes a run's images: start this
-# workflow by hand with `promote_run` set to that run's ID. A failing run's
-# summary names its ID. Every run uploads the baseline it compared against as
-# its own `visual-baseline` artifact. Those only need to last until the next
-# run, so they're kept a week. If they all expire, the images of the newest
-# run that passed, kept 30 days, become the baseline: they matched the baseline
-# of their day.
-#
-# After each run on main, the `publish` job rebuilds the GitHub Pages site that
-# shows the newest images, the baseline, and the reports of the runs whose
-# artifacts are still kept. See `.github/scripts/visual-site.sh`.
 on:
-  schedule:
-    - cron: '0 6 * * *'
+  push:
+    branches: [main]
+    paths: &paths
+      - "crates/core/maui/src/**"
+      - "crates/renderers/**"
+      - "crates/platforms/maui_platform_*/src/**"
+      - "tools/maui_visual_tests/**"
+      - ".github/scripts/*visual*"
+      - ".github/workflows/visual.yml"
+  pull_request:
+    paths: *paths
   workflow_dispatch:
     inputs:
       promote_run:
@@ -36,8 +25,8 @@ permissions:
 # Runs wait for each other, so that a promotion and a comparison never race
 # for the baseline.
 concurrency:
-  group: ${{ github.workflow }}
-  cancel-in-progress: false
+  group: maui-visual-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -46,7 +35,7 @@ env:
 
 jobs:
   render:
-    if: github.repository == 'zed-industries/gpui' && !inputs.promote_run
+    if: ${{ !inputs.promote_run }}
     name: Render (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -57,17 +46,12 @@ jobs:
     steps:
       - &checkout
         name: Check out repository
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - &setup
         name: Set up CI
         uses: ./.github/actions/ci-setup
-        with:
-          r2-account-id: ${{ vars.ENABLE_R2_SCCACHE == 'true' && secrets.R2_ACCOUNT_ID || '' }}
-          r2-access-key-id: ${{ vars.ENABLE_R2_SCCACHE == 'true' && secrets.R2_ACCESS_KEY_ID || '' }}
-          r2-secret-access-key: ${{ vars.ENABLE_R2_SCCACHE == 'true' && secrets.R2_SECRET_ACCESS_KEY || '' }}
-          bucket: ${{ vars.ENABLE_R2_SCCACHE == 'true' && vars.SCCACHE_BUCKET || '' }}
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         uses: ./.github/actions/linux-deps
@@ -80,7 +64,7 @@ jobs:
         run: cargo test --locked --release -p maui_visual_tests
       - name: Upload invariant failures
         if: failure() && !cancelled()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: visual-invariants-${{ runner.os }}
           retention-days: 30
@@ -92,20 +76,16 @@ jobs:
         run: cargo run --locked --release -p maui_visual_tests --features test-support --bin render_scenes -- --out "target/visual-scenes/${{ runner.os }}"
       - name: Upload the images
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: visual-scenes-${{ runner.os }}
           retention-days: 30
           path: target/visual-scenes/${{ runner.os }}
           if-no-files-found: error
-      - name: Show sccache statistics
-        if: always() && env.RUSTC_WRAPPER != ''
-        run: sccache --show-stats
-        continue-on-error: true
 
   compare:
     needs: render
-    if: ${{ !cancelled() && github.repository == 'zed-industries/gpui' && !inputs.promote_run }}
+    if: ${{ !cancelled() && !inputs.promote_run }}
     name: Compare with the baseline
     runs-on: ubuntu-22.04
     timeout-minutes: 30
@@ -115,7 +95,7 @@ jobs:
     steps:
       - *checkout
       - *setup
-      - name: Download today's images
+      - name: Download the rendered scenes
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: visual-scenes-*
@@ -131,7 +111,7 @@ jobs:
             --baseline visual/baseline --current visual/current --out visual/report
       # Only seed a baseline when every platform passed its tests and rendered.
       - name: Start the baseline
-        if: ${{ !cancelled() && needs.render.result == 'success' }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.render.result == 'success' }}
         shell: bash
         run: |
           if [[ -z "$(ls -A visual/baseline)" ]]; then
@@ -139,11 +119,11 @@ jobs:
           fi
       - name: Carry the baseline forward
         id: baseline
-        if: ${{ !cancelled() && hashFiles('visual/baseline/**') != '' }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && hashFiles('visual/baseline/**') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: visual-baseline
-          retention-days: 7
+          retention-days: 90
           path: visual/baseline
           if-no-files-found: error
       - name: Summarize the comparison
@@ -156,6 +136,8 @@ jobs:
           if jq -e '.baseline == {}' visual/report/report.json > /dev/null; then
             if [[ "$BASELINE_UPLOAD" == success ]]; then
               note="Saved this run's images as the first baseline."
+            elif [[ "$GITHUB_REF" != refs/heads/main ]]; then
+              note="No baseline is available on main yet."
             elif [[ "$RENDER_RESULT" != success ]]; then
               note="No baseline was saved because not all platforms passed their tests and rendered."
             else
@@ -168,7 +150,7 @@ jobs:
           cat visual/report/report.md >> "$GITHUB_STEP_SUMMARY"
       - name: Upload the report
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: visual-report
           retention-days: 30
@@ -176,7 +158,7 @@ jobs:
           if-no-files-found: warn
 
   promote:
-    if: github.repository == 'zed-industries/gpui' && inputs.promote_run
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.promote_run
     name: Promote run ${{ inputs.promote_run }} to the baseline
     runs-on: ubuntu-22.04
     timeout-minutes: 15
@@ -191,36 +173,33 @@ jobs:
           RUN: ${{ inputs.promote_run }}
         run: bash .github/scripts/visual-baseline.sh promote "$RUN" visual/baseline
       - name: Upload them as the baseline
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: visual-baseline
-          retention-days: 7
+          retention-days: 90
           path: visual/baseline
           if-no-files-found: error
 
-  publish:
+  report:
+    name: Build a downloadable comparison viewer
     needs: [compare, promote]
-    if: ${{ !cancelled() && github.repository == 'zed-industries/gpui' && github.ref == 'refs/heads/main' && (needs.compare.result == 'success' || needs.compare.result == 'failure' || needs.promote.result == 'success') }}
-    name: Publish the site
-    runs-on: ubuntu-22.04
+    if: >-
+      ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      (needs.compare.result == 'success' || needs.compare.result == 'failure' || needs.promote.result == 'success') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
       actions: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - *checkout
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22.23.4"
+          node-version: "24"
       - name: Test image comparisons
         run: |
           python3 -m pip install -r .github/scripts/visual-site-requirements.txt
@@ -230,34 +209,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash .github/scripts/visual-site.sh visual/site
-      - name: Upload the site
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+      - name: Upload the viewer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          # Pages looks up artifacts across all attempts of the same run.
-          name: &pages-artifact github-pages-${{ github.run_attempt }}
-          path: visual/site
-      - name: Wait for the Pages artifact
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PAGES_ARTIFACT: *pages-artifact
-        run: |
-          source .github/scripts/visual-artifacts.sh
-          # deploy-pages lists artifacts only once, sometimes before the upload appears.
-          for delay in 0 1 2 4 8 16; do
-            sleep "$delay"
-            artifact=$(live_artifacts "$GITHUB_RUN_ID" "^${PAGES_ARTIFACT}$")
-            if [[ -n "$artifact" ]]; then
-              exit 0
-            fi
-          done
-          die "$PAGES_ARTIFACT did not appear in the artifacts for run $GITHUB_RUN_ID."
-      - name: Deploy the site
-        id: deploy
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
-        with:
-          artifact_name: *pages-artifact
-      - name: Link this run's page
-        if: ${{ !inputs.promote_run }}
-        env:
-          PAGE_URL: ${{ steps.deploy.outputs.page_url }}
-        run: echo "[Open this run on the site](${PAGE_URL}#/run/${GITHUB_RUN_ID})" >> "$GITHUB_STEP_SUMMARY"
+          name: maui-visual-viewer
+          path: visual/site/
+          retention-days: 7
+          if-no-files-found: error

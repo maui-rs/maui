@@ -4,7 +4,7 @@
 #   visual-baseline.sh latest DIR    Downloads the newest `visual-baseline` artifact of an earlier
 #                                    Visual run on main into DIR. If every one has expired, downloads
 #                                    the images of the newest run that passed instead: they matched
-#                                    the baseline of their day. Leaves DIR empty if there is neither.
+#                                    the baseline of that run. Leaves DIR empty if there is neither.
 #   visual-baseline.sh promote RUN DIR
 #                                    Downloads the images Visual run RUN rendered into DIR, after
 #                                    checking that RUN is a Visual run on main.
@@ -46,12 +46,12 @@ latest() {
 promote() {
   local run=$1 dir=$2
   [[ "$run" =~ ^[0-9]+$ ]] || die "promote_run must be a run ID, not '$run'."
-  is_trusted_run "$run" || die "Run $run is not a scheduled or manually started Visual run on main."
+  is_trusted_run "$run" || die "Run $run is not a push or manually started Visual run on main."
   mkdir -p "$dir"
   gh run download "$run" --repo "$GITHUB_REPOSITORY" --pattern 'visual-scenes-*' --dir "$dir"
   local count
   count=$(find "$dir" -name manifest.json | wc -l)
-  [[ "$count" -gt 0 ]] || die "Run $run has no rendered images; they may have expired."
+  [[ "$count" -eq 3 ]] || die "Run $run needs images from all three desktop platforms."
   echo "Promoting the images of run $run from $count platforms."
 }
 

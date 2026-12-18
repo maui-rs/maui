@@ -4,7 +4,7 @@
 #   visual-site.sh DIR
 #
 # Copies the pages in tools/maui_visual_tests/site into DIR and downloads what they show into
-# DIR/data, from the scheduled and manually started Visual runs on main:
+# DIR/data, from the push and manually started Visual runs on main:
 #
 #   data/latest/      the images of the newest run that has any
 #   data/baseline/    the newest `visual-baseline` artifact
@@ -21,7 +21,7 @@ scripts=$(dirname "${BASH_SOURCE[0]}")
 # shellcheck source=SCRIPTDIR/visual-artifacts.sh
 source "$scripts/visual-artifacts.sh"
 
-# GitHub Pages sites may be up to 1 GB.
+# Cap the size of the downloadable report.
 budget=$((${IMAGE_BUDGET_MB:-600} * 1024 * 1024))
 
 dir=${1:?usage: $0 DIR}

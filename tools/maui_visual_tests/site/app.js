@@ -1,4 +1,4 @@
-// The GPUI visual test site. `.github/scripts/visual-site.sh` writes `data/index.json` and the
+// The MAUI visual test site. `.github/scripts/visual-site.sh` writes `data/index.json` and the
 // images and reports it points to; everything here is drawn from those in the browser.
 
 import { comparisons, query } from "./suite.js";
@@ -392,7 +392,7 @@ function overview() {
   );
   return [
     h("h1", { text: "Runs" }),
-    h("p", { class: "muted", text: "Daily renders of the GPUI scene catalog on Linux, macOS and Windows, compared with a baseline and with each other." }),
+    h("p", { class: "muted", text: "Compare MAUI scenes on Linux, macOS and Windows." }),
     tiles,
     h("div", { class: "charts" }, failuresChart(chronological), sharesChart(chronological)),
     h("h2", { text: "History" }),
