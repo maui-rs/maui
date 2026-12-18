@@ -1,6 +1,4 @@
 use dispatch2::{DispatchQueue, DispatchQueueGlobalPriority, DispatchTime, GlobalQueueIdentifier};
-use gpui::{ActivityGuard, PlatformDispatcher, Priority, RunnableMeta, RunnableVariant};
-use gpui_util::ResultExt;
 use mach2::{
     kern_return::KERN_SUCCESS,
     mach_time::mach_timebase_info_data_t,
@@ -11,6 +9,8 @@ use mach2::{
         thread_precedence_policy_data_t, thread_time_constraint_policy_data_t,
     },
 };
+use maui::{ActivityGuard, PlatformDispatcher, Priority, RunnableMeta, RunnableVariant};
+use maui_foundation::ResultExt;
 
 use async_task::Runnable;
 use objc2::{rc::Retained, runtime::ProtocolObject};
@@ -195,7 +195,7 @@ extern "C" fn trampoline(context: *mut c_void) {
 
     let location = runnable.metadata().location;
     let spawned = runnable.metadata().spawned;
-    gpui::profiler::update_running_task(spawned, location);
+    maui::profiler::update_running_task(spawned, location);
     runnable.run();
-    gpui::profiler::save_task_timing();
+    maui::profiler::save_task_timing();
 }

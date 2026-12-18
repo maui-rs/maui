@@ -35,7 +35,7 @@ use font_kit::{
     source::SystemSource,
     sources::mem::MemSource,
 };
-use gpui::{
+use maui::{
     Bounds, ColorBitmapSupport, ColorGlyphSupport, ColrSupport, DevicePixels, FallbackFontClass,
     Font, FontData, FontFaceInfo, FontFallbacks, FontFeatures, FontId, FontMetrics, FontRun,
     FontStyle, FontWeight, GenericFontFamily, GlyphId, LineLayout, MissingGlyph, MissingGlyphSink,
@@ -43,8 +43,8 @@ use gpui::{
     ShapedGlyphs, ShapedRun, SharedString, Size, TextRenderingMode, point, px, size,
     swap_rgba_pa_to_bgra,
 };
-use gpui_util::collections::{FxHashMap, FxHashSet};
-use gpui_util::font_data_cache::FontDataCache;
+use maui_foundation::collections::{FxHashMap, FxHashSet};
+use maui_foundation::font_data_cache::FontDataCache;
 use objc2_core_text::{CTParagraphStyle, CTParagraphStyleSetting, CTParagraphStyleSpecifier};
 use parking_lot::{RwLock, RwLockUpgradableReadGuard};
 use pathfinder_geometry::{rect::RectF, vector::Vector2F};
@@ -53,7 +53,7 @@ use std::{borrow::Cow, char, convert::TryFrom, ptr::NonNull, sync::Arc};
 
 #[cfg(target_os = "macos")]
 use {
-    gpui::{Hsla, Rgba},
+    maui::{Hsla, Rgba},
     std::sync::OnceLock,
 };
 
@@ -441,7 +441,7 @@ impl AppleTextSystemState {
         features: &FontFeatures,
         fallbacks: Option<&FontFallbacks>,
     ) -> Result<SmallVec<[FontId; 4]>> {
-        let name = gpui::font_name_with_fallbacks(name, ".AppleSystemUIFont");
+        let name = maui::font_name_with_fallbacks(name, ".AppleSystemUIFont");
 
         let mut font_ids = SmallVec::new();
         let mut postscript_names_seen = FxHashSet::default();
@@ -1139,7 +1139,7 @@ mod tests {
     use crate::AppleTextSystem;
     use core_foundation::base::TCFType;
     use core_text::font::CTFontNameSpecifier;
-    use gpui::{
+    use maui::{
         DevicePixels, FontFallbacks, FontRun, FontWeight, PlatformTextSystem, RenderGlyphParams,
         font, point, px,
     };
@@ -1167,12 +1167,14 @@ mod tests {
         let fonts = AppleTextSystem::new();
         fonts
             .add_fonts(vec![
-                Cow::Borrowed(include_bytes!("../../gpui/test_fonts/GpuiTestColor.ttf")),
                 Cow::Borrowed(include_bytes!(
-                    "../../gpui/test_fonts/GpuiTestFallback-Regular.ttf"
+                    "../../../core/maui/test_fonts/GpuiTestColor.ttf"
                 )),
                 Cow::Borrowed(include_bytes!(
-                    "../../gpui/test_fonts/GpuiTestFallback-Bold.ttf"
+                    "../../../core/maui/test_fonts/GpuiTestFallback-Regular.ttf"
+                )),
+                Cow::Borrowed(include_bytes!(
+                    "../../../core/maui/test_fonts/GpuiTestFallback-Bold.ttf"
                 )),
             ])
             .unwrap();

@@ -1,6 +1,6 @@
 use block2::RcBlock;
 use futures::{StreamExt, channel::mpsc};
-use gpui::{ForegroundExecutor, PowerMode, Task, ThermalState};
+use maui::{ForegroundExecutor, PowerMode, Task, ThermalState};
 use objc2::{rc::Retained, runtime::ProtocolObject};
 use objc2_foundation::{
     NSNotification, NSNotificationCenter, NSNotificationName, NSObjectProtocol, NSProcessInfo,
@@ -125,8 +125,8 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn notifications_are_deferred_and_cancelled_on_drop(cx: &mut gpui::TestAppContext) {
+    #[maui::test]
+    fn notifications_are_deferred_and_cancelled_on_drop(cx: &mut maui::TestAppContext) {
         for name in unsafe {
             [
                 NSProcessInfoPowerStateDidChangeNotification,
@@ -138,7 +138,7 @@ mod tests {
     }
 
     fn check_notification_lifecycle(
-        cx: &mut gpui::TestAppContext,
+        cx: &mut maui::TestAppContext,
         name: &'static NSNotificationName,
     ) {
         // Tests cannot share the default center because they run concurrently.
