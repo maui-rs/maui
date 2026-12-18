@@ -1,11 +1,11 @@
-<!-- Title: see "Pull request titles" in CONTRIBUTING.md, e.g. `gpui_platform_macos: End IME composition on mouse down`. -->
+<!-- Title: name the affected crate, e.g. `maui_platform_macos: End IME composition on mouse down`. -->
 
 ## Summary
 
 What problem does this solve, how, and why does this change matter?
 Use "Closes #123" for each issue resolved.
 Include artifacts produced when testing: before/after screenshots, GIFs, videos, benchmarks.
-For public API changes, link the prior discussion and describe the impact on applications using GPUI.
+For public API changes, link the prior discussion and describe the impact on applications using maui.
 
 ## Testing
 
@@ -24,5 +24,4 @@ Leave an item unticked and say why rather than ticking it anyway.
 
 - [ ] I've reviewed my diff for quality, security, reliability, and performance.
 - [ ] Tests cover the new or changed behavior.
-- [ ] I've added a fragment under `release_notes/` for changes applications could notice, or none is needed.
 - [ ] The fragment includes migration steps for nontrivial upgrades, or none are needed.
