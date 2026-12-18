@@ -1,0 +1,14 @@
+[package]
+name = "maui_protocol"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license = "Apache-2.0"
+description = "Borrowed UI command batches for MAUI"
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[lib]
+path = "src/maui_protocol.rs"
