@@ -3,6 +3,8 @@ name = "maui_platform_ios"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+repository.workspace = true
+homepage.workspace = true
 license = "Apache-2.0"
 description = "The iOS platform backend for MAUI"
 keywords = ["maui", "ios", "uikit"]
@@ -33,7 +35,7 @@ runtime_shaders = ["maui_renderer_metal/runtime_shaders"]
 
 
 [target.'cfg(target_os = "ios")'.dev-dependencies]
-maui_platform.workspace = true
+maui_platform = { path = "../maui_platform", default-features = false }
 objc2-ui-kit = { workspace = true, features = ["UIConversationContext"] }
 slotmap.workspace = true
 

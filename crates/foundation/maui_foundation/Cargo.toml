@@ -2,6 +2,8 @@
 name = "maui_foundation"
 version.workspace = true
 publish.workspace = true
+repository.workspace = true
+homepage.workspace = true
 edition.workspace = true
 license = "Apache-2.0"
 description = "Common utilities and extension traits for MAUI"

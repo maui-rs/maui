@@ -5,6 +5,8 @@ edition.workspace = true
 rust-version.workspace = true
 description = "MAUI, a cross-platform UI library based on GPUI"
 publish.workspace = true
+repository.workspace = true
+homepage.workspace = true
 license = "Apache-2.0"
 readme = "README.md"
 keywords = ["gui", "ui", "desktop", "gpu", "cross-platform"]
@@ -180,7 +182,7 @@ env_logger.workspace = true
 futures-concurrency.workspace = true
 postage = { workspace = true, features = ["blocking"] }
 web-time.workspace = true
-maui_platform = { workspace = true, features = ["font-kit", "wayland", "x11", "http"] }
+maui_platform = { path = "../../platforms/maui_platform", default-features = false, features = ["font-kit", "wayland", "x11", "http"] }
 lyon_extra = "1.1.0"
 rand = { workspace = true, default-features = true }
 static_assertions = "1.1"
@@ -194,7 +196,7 @@ proptest.workspace = true
 objc2.workspace = true
 
 [target.'cfg(target_family = "wasm")'.dev-dependencies]
-maui_platform_web = { workspace = true, features = ["http"] }
+maui_platform_web = { path = "../../platforms/maui_platform_web", features = ["http"] }
 wasm-bindgen.workspace = true
 web-sys.workspace = true
 

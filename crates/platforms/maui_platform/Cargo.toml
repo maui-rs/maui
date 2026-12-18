@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+repository.workspace = true
+homepage.workspace = true
 license = "Apache-2.0"
 description = "Selects the MAUI platform backend for the current target"
 keywords = ["maui", "gui", "platform", "windowing"]
@@ -97,7 +99,7 @@ criterion.workspace = true
 # The integration tests use `current_text_system` and `current_headless_renderer`, and
 # `cargo test --workspace` doesn't enable features on its own. Not `test-support`: benchmarks
 # share dev-dependencies and must not build with it.
-maui_platform = { workspace = true, features = ["headless-renderer", "text-system"] }
+maui_platform = { path = ".", default-features = false, features = ["headless-renderer", "text-system"] }
 
 [target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux", target_os = "freebsd"))'.dev-dependencies]
 async-io.workspace = true

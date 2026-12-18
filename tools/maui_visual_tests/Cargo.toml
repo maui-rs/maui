@@ -3,7 +3,9 @@ name = "maui_visual_tests"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-publish = false
+publish.workspace = true
+repository.workspace = true
+homepage.workspace = true
 license = "Apache-2.0"
 description = "A catalog of scenes that MAUI renders to images, for comparing rendering across commits and platforms"
 readme = "README.md"
@@ -19,7 +21,7 @@ doctest = false
 [features]
 # Scenes render through `maui::HeadlessAppContext`, which needs `maui/test-support`. Without this
 # feature the crate only compares images, so that `cargo check --workspace` checks the other
-# crates without `test-support`, and `compare_scenes` builds without GPUI. Tests turn it on
+# crates without `test-support`, and `compare_scenes` builds without MAUI. Tests turn it on
 # through the dev-dependency below.
 test-support = ["dep:maui", "dep:maui_platform", "maui/test-support"]
 
@@ -49,4 +51,4 @@ serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 
 [dev-dependencies]
-maui_visual_tests = { path = ".", version = ">=0.9.1", features = ["test-support"] }
+maui_visual_tests = { path = ".", features = ["test-support"] }
