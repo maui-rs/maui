@@ -8,7 +8,9 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use gpui_util::{ResultExt, collections::FxHashMap, defer, font_data_cache::FontDataCache, maybe};
+use maui_foundation::{
+    ResultExt, collections::FxHashMap, defer, font_data_cache::FontDataCache, maybe,
+};
 use parking_lot::{RwLock, RwLockUpgradableReadGuard};
 use smallvec::SmallVec;
 use windows::{
@@ -23,7 +25,7 @@ use windows::{
 };
 use windows_numerics::Vector2;
 
-use gpui::*;
+use maui::*;
 
 pub(crate) struct FontRenderingParams {
     gamma_ratios: [f32; 4],
@@ -35,7 +37,7 @@ pub(crate) struct FontRenderingParams {
 }
 
 #[cfg(feature = "d3d11")]
-impl From<&FontRenderingParams> for gpui_renderer_d3d11::FontRenderingParams {
+impl From<&FontRenderingParams> for maui_renderer_d3d11::FontRenderingParams {
     fn from(params: &FontRenderingParams) -> Self {
         let FontRenderingParams {
             gamma_ratios,
@@ -60,7 +62,7 @@ pub(crate) fn system_font_rendering_params() -> &'static FontRenderingParams {
         let params: IDWriteRenderingParams1 =
             factory.CreateRenderingParams().unwrap().cast().unwrap();
         FontRenderingParams {
-            gamma_ratios: gpui::get_gamma_correction_ratios(params.GetGamma()),
+            gamma_ratios: maui::get_gamma_correction_ratios(params.GetGamma()),
             grayscale_enhanced_contrast: params.GetGrayscaleEnhancedContrast(),
             #[cfg(feature = "d3d11")]
             subpixel_enhanced_contrast: params.GetEnhancedContrast(),
@@ -614,7 +616,7 @@ impl DirectWriteState {
         custom_font_collection: &IDWriteFontCollection1,
         system_ui_font_name: &SharedString,
     ) -> Option<FontInfo> {
-        let family = gpui::font_name_with_fallbacks_shared(family, system_ui_font_name);
+        let family = maui::font_name_with_fallbacks_shared(family, system_ui_font_name);
         let fontset = unsafe { collection.GetFontSet().log_err()? };
         let font_family_h = HSTRING::from(family.as_str());
         let matching_fonts = |family: &HSTRING| unsafe {
@@ -963,7 +965,7 @@ impl DirectWriteState {
         };
         let baseline_origin = Vector2::new(
             params.subpixel_variant.x as f32 / SUBPIXEL_VARIANTS_X as f32,
-            params.subpixel_variant.y as f32 / gpui::SUBPIXEL_VARIANTS_Y as f32,
+            params.subpixel_variant.y as f32 / maui::SUBPIXEL_VARIANTS_Y as f32,
         );
         f(&glyph_run, baseline_origin)
     }
@@ -1471,7 +1473,7 @@ fn to_unorm8(value: f32) -> u8 {
     (value.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
 }
 
-// These mirror the functions of the same names in `gpui_renderer_d3d11`'s `shaders.hlsl`.
+// These mirror the functions of the same names in `maui_renderer_d3d11`'s `shaders.hlsl`.
 
 fn color_brightness([red, green, blue]: [f32; 3]) -> f32 {
     red * 0.30 + green * 0.59 + blue * 0.11
@@ -2406,7 +2408,7 @@ mod tests {
 
     use crate::direct_write::{StringIndexConverter, glyph_utf16_start_indices};
     use anyhow::{Context, Result};
-    use gpui::{
+    use maui::{
         Font, FontFallbacks, FontRun, FontWeight, GlyphId, PlatformTextSystem, RenderGlyphParams,
         px,
     };
@@ -2417,11 +2419,11 @@ mod tests {
     #[test]
     fn unshaped_lines_preserve_cursor_boundaries() -> Result<()> {
         let system = Arc::new(DirectWriteTextSystem::new()?);
-        let window = gpui::WindowTextSystem::new(Arc::new(gpui::TextSystem::new(system)));
+        let window = maui::WindowTextSystem::new(Arc::new(maui::TextSystem::new(system)));
         let text = "éabc";
-        let runs = [gpui::TextRun {
+        let runs = [maui::TextRun {
             len: text.len(),
-            font: gpui::font("Segoe UI"),
+            font: maui::font("Segoe UI"),
             ..Default::default()
         }];
         // A zero font size makes DirectWrite reject the text format.
@@ -2440,9 +2442,9 @@ mod tests {
     #[test]
     fn font_data_owns_custom_font_stream_bytes() -> Result<()> {
         let system = DirectWriteTextSystem::new()?;
-        let font = include_bytes!("../../../assets/fonts/lilex/Lilex-Regular.ttf");
+        let font = include_bytes!("../../../../assets/fonts/lilex/Lilex-Regular.ttf");
         system.add_fonts(vec![Cow::Owned(font.to_vec())])?;
-        let id = system.font_id(&gpui::font("Lilex"))?;
+        let id = system.font_id(&maui::font("Lilex"))?;
         let data = system.font_data(id).context("missing custom font data")?;
         let cached = system.font_data(id).context("missing cached font data")?;
         assert!(Arc::ptr_eq(&data.data, &cached.data));
@@ -2456,13 +2458,13 @@ mod tests {
     #[test]
     fn font_data_preserves_collection_face_index() -> Result<()> {
         let collection = test_font_collection([
-            include_bytes!("../../gpui/test_fonts/GpuiTestFeatures.ttf"),
-            include_bytes!("../../gpui/test_fonts/GpuiTestWithoutM.ttf"),
+            include_bytes!("../../../core/maui/test_fonts/GpuiTestFeatures.ttf"),
+            include_bytes!("../../../core/maui/test_fonts/GpuiTestWithoutM.ttf"),
         ]);
         let system = DirectWriteTextSystem::new()?;
         system.add_fonts(vec![Cow::Owned(collection.clone())])?;
         let load = |family| {
-            let id = system.font_id(&gpui::font(family))?;
+            let id = system.font_id(&maui::font(family))?;
             system
                 .font_data(id)
                 .with_context(|| format!("missing {family} data"))
@@ -2502,7 +2504,7 @@ mod tests {
     #[test]
     fn fallback_font_uses_configured_font_and_respects_exclusions() -> Result<()> {
         let system = DirectWriteTextSystem::new()?;
-        let font = include_bytes!("../../../assets/fonts/lilex/Lilex-Regular.ttf");
+        let font = include_bytes!("../../../../assets/fonts/lilex/Lilex-Regular.ttf");
         system.add_fonts(vec![Cow::Borrowed(font)])?;
         let base = system.font_id(&Font {
             family: "Consolas".into(),
@@ -2529,7 +2531,7 @@ mod tests {
     #[test]
     fn fallback_font_maps_supplementary_character() -> Result<()> {
         let system = DirectWriteTextSystem::new()?;
-        let base = system.font_id(&gpui::font("Consolas"))?;
+        let base = system.font_id(&maui::font("Consolas"))?;
         let character = '\u{1f600}';
         let fallback = system
             .fallback_font(base, character, &[])

@@ -1,13 +1,11 @@
 [package]
-name = "gpui_platform_windows"
+name = "maui_platform_windows"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 license = "Apache-2.0"
-description = "The Windows platform backend for GPUI"
-repository.workspace = true
-homepage.workspace = true
-keywords = ["gpui", "windows", "win32"]
+description = "The Windows platform backend for MAUI"
+keywords = ["maui", "windows", "win32"]
 categories = ["gui", "os::windows-apis"]
 readme = "README.md"
 
@@ -15,17 +13,17 @@ readme = "README.md"
 workspace = true
 
 [lib]
-path = "src/gpui_platform_windows.rs"
+path = "src/maui_platform_windows.rs"
 doctest = false
 
 [features]
-default = ["gpui/default", "d3d11", "windows-manifest"]
+default = ["maui/default", "d3d11", "windows-manifest"]
 windows-manifest = ["dep:embed-resource"]
 # Without a renderer, the Windows platform can run headless but cannot open windows.
-d3d11 = ["dep:gpui_renderer_d3d11"]
-bench-support = ["gpui/bench-support", "headless-renderer", "gpui_renderer_d3d11?/bench-support"]
-test-support = ["gpui/test-support", "headless-renderer", "gpui_renderer_d3d11?/test-support"]
-headless-renderer = ["gpui/headless-renderer", "gpui_renderer_d3d11?/headless-renderer"]
+d3d11 = ["dep:maui_renderer_d3d11"]
+bench-support = ["maui/bench-support", "headless-renderer", "maui_renderer_d3d11?/bench-support"]
+test-support = ["maui/test-support", "headless-renderer", "maui_renderer_d3d11?/test-support"]
+headless-renderer = ["maui/headless-renderer", "maui_renderer_d3d11?/headless-renderer"]
 
 [build-dependencies]
 embed-resource = { version = "3.0", optional = true }
@@ -36,15 +34,16 @@ accesskit_windows.workspace = true
 anyhow.workspace = true
 dunce.workspace = true
 futures.workspace = true
-gpui.workspace = true
-gpui_renderer_d3d11 = { workspace = true, optional = true }
-gpui_util.workspace = true
+maui.workspace = true
+maui_renderer_d3d11 = { workspace = true, optional = true }
+which.workspace = true
+maui_foundation = { workspace = true, features = ["collections", "diagnostics"] }
 itertools.workspace = true
 log.workspace = true
 parking_lot.workspace = true
 rand.workspace = true
 raw-window-handle.workspace = true
-gpui_scheduler.workspace = true
+maui_scheduler.workspace = true
 smallvec.workspace = true
 unicode-bidi.workspace = true
 uuid = { workspace = true, features = ["v5"] }
@@ -78,7 +77,7 @@ windows-registry.workspace = true
 
 [target.'cfg(target_os = "windows")'.dev-dependencies]
 # The native window tests link TaskDialogIndirect, which requires Common Controls v6.
-gpui_platform_windows = { path = ".", default-features = false, features = ["windows-manifest"] }
+maui_platform_windows = { path = ".", version = ">=0.9.1", default-features = false, features = ["windows-manifest"] }
 image = { workspace = true, features = ["png"] }
 # For a UI Automation client in tests, which sees what a screen reader sees.
 windows = { workspace = true, features = ["Win32_UI_Accessibility"] }

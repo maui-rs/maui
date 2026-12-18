@@ -1,6 +1,6 @@
 use crate::util::HiLoWord;
 use anyhow::Result;
-use gpui_util::collections::FxHashMap;
+use maui_foundation::collections::FxHashMap;
 use std::rc::Rc;
 use windows::Win32::Foundation::LPARAM;
 use windows::Win32::UI::{
@@ -19,7 +19,7 @@ use windows::Win32::UI::{
     WindowsAndMessaging::KL_NAMELENGTH,
 };
 
-use gpui::{
+use maui::{
     Capslock, KeybindingKeystroke, Keystroke, Modifiers, PlatformKeyboardLayout,
     PlatformKeyboardMapper,
 };
@@ -502,7 +502,7 @@ const CANDIDATE_VKEYS: &[VIRTUAL_KEY] = &[
 #[cfg(test)]
 mod tests {
     use super::WindowsKeyboardMapper;
-    use gpui::{Keystroke, Modifiers, PlatformKeyboardMapper};
+    use maui::{Keystroke, Modifiers, PlatformKeyboardMapper};
 
     #[test]
     fn test_keyboard_mapper() {

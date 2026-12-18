@@ -11,10 +11,11 @@ use std::{
     time::Duration,
 };
 
+use crate::shell::{get_powershell, new_std_command};
 use anyhow::{Context as _, Result, anyhow};
 use futures::channel::oneshot::Receiver;
-use gpui_util::{ResultExt, get_powershell, new_std_command};
 use itertools::Itertools;
+use maui_foundation::ResultExt;
 use parking_lot::Mutex;
 use smallvec::SmallVec;
 use windows::{
@@ -56,7 +57,7 @@ use crate::util::{
 use crate::vsync::VSyncProvider;
 use crate::window::{WindowRegistry, WindowResources, WindowsWindowInner};
 use crate::wrapper::SafeHwnd;
-use gpui::*;
+use maui::*;
 
 pub struct WindowsPlatform {
     inner: Rc<WindowsPlatformInner>,
@@ -215,7 +216,7 @@ impl WindowsPlatform {
         let text_system: Arc<dyn PlatformTextSystem> = if !headless {
             Arc::new(DirectWriteTextSystem::new().context("Error creating DirectWriteTextSystem")?)
         } else {
-            Arc::new(gpui::NoopTextSystem::new())
+            Arc::new(maui::NoopTextSystem::new())
         };
 
         let validation_number = if usize::BITS == 64 {
@@ -414,7 +415,7 @@ impl WindowsPlatform {
                 let vsync_provider = VSyncProvider::new();
                 loop {
                     let signal_source = vsync_provider.wait_for_vsync();
-                    let signal_at = PlatformFrameSignal::capture(gpui_scheduler::Instant::now);
+                    let signal_at = PlatformFrameSignal::capture(maui_scheduler::Instant::now);
                     if stop.load(Ordering::Acquire) {
                         break;
                     }
@@ -465,10 +466,10 @@ fn encode_restart_arguments(arguments: &[OsString]) -> OsString {
 }
 
 impl Platform for WindowsPlatform {
-    fn platform_info(&self) -> gpui::PlatformInfo {
-        gpui::PlatformInfo {
-            os: gpui::OperatingSystem::Windows,
-            target: gpui::PlatformTarget::Native,
+    fn platform_info(&self) -> maui::PlatformInfo {
+        maui::PlatformInfo {
+            os: maui::OperatingSystem::Windows,
+            target: maui::PlatformTarget::Native,
         }
     }
 
@@ -801,7 +802,7 @@ impl Platform for WindowsPlatform {
         *self.app_identity.borrow_mut() = Some((identifier.to_string(), name.to_string()));
     }
 
-    fn show_system_notification(&self, notification: gpui::SystemNotification) {
+    fn show_system_notification(&self, notification: maui::SystemNotification) {
         let app_identity = self.app_identity.borrow().clone();
         self.system_notifications.borrow_mut().show(
             self.has_package_identity,
@@ -818,7 +819,7 @@ impl Platform for WindowsPlatform {
 
     fn on_system_notification_response(
         &self,
-        callback: Box<dyn FnMut(gpui::SystemNotificationResponse)>,
+        callback: Box<dyn FnMut(maui::SystemNotificationResponse)>,
     ) {
         self.system_notifications
             .borrow_mut()
@@ -1731,7 +1732,7 @@ mod tests {
         use std::{cell::RefCell, rc::Rc};
 
         use anyhow::Context as _;
-        use gpui::{AppContext, Application, Empty, WindowOptions};
+        use maui::{AppContext, Application, Empty, WindowOptions};
         use windows::Win32::UI::WindowsAndMessaging::IsWindow;
 
         use super::WindowsPlatform;
@@ -1823,7 +1824,7 @@ mod tests {
 
     async fn hold_dialog_until_quit(
         owner: std::rc::Rc<crate::dialog::DialogOwner>,
-        cx: &mut gpui::AsyncApp,
+        cx: &mut maui::AsyncApp,
     ) -> anyhow::Result<futures::channel::oneshot::Receiver<anyhow::Result<()>>> {
         use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_NULL};
 
@@ -1857,7 +1858,7 @@ mod tests {
         use std::{cell::RefCell, rc::Rc};
 
         use anyhow::Context as _;
-        use gpui::{Application, Empty, WindowOptions, prelude::*};
+        use maui::{Application, Empty, WindowOptions, prelude::*};
         use raw_window_handle::{HasWindowHandle as _, RawWindowHandle};
         use windows::Win32::{
             Foundation::{HWND, LPARAM, WPARAM},
@@ -1956,7 +1957,7 @@ mod tests {
                     // last window ends the app.
                     match window {
                         Ok(window) => {
-                            gpui_util::ResultExt::log_err(
+                            maui_foundation::ResultExt::log_err(
                                 window.update(cx, |_, window, _| window.remove_window()),
                             );
                         }
@@ -2029,7 +2030,7 @@ mod tests {
     #[test]
     fn test_broadcasts_run_callbacks_from_message_loop() {
         use super::WindowsPlatform;
-        use gpui::{Platform as _, PowerMode};
+        use maui::{Platform as _, PowerMode};
         use std::{cell::RefCell, rc::Rc};
         use windows::{
             Win32::{

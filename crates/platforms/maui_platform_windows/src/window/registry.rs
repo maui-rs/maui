@@ -7,8 +7,8 @@ use std::{
     },
 };
 
-use gpui::{FrameRequestSource, PlatformFrameSignal};
-use gpui_util::ResultExt;
+use maui::{FrameRequestSource, PlatformFrameSignal};
+use maui_foundation::ResultExt;
 use parking_lot::RwLock;
 use smallvec::SmallVec;
 use windows::Win32::{
@@ -122,7 +122,7 @@ impl VsyncWindows {
 
     pub(crate) fn request_frames(
         &self,
-        signal_at: Option<gpui_scheduler::Instant>,
+        signal_at: Option<maui_scheduler::Instant>,
         signal_source: FrameRequestSource,
     ) {
         for window in self.windows.read().iter() {

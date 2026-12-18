@@ -4,8 +4,8 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use gpui::FrameRequestSource;
-use gpui_util::ResultExt;
+use maui::FrameRequestSource;
+use maui_foundation::ResultExt;
 use windows::Win32::{
     Foundation::HWND,
     Graphics::Dwm::{DWM_TIMING_INFO, DwmFlush, DwmGetCompositionTimingInfo},

@@ -19,8 +19,8 @@ use windows::{
     core::{GUID, HSTRING, Interface},
 };
 
-use gpui::{Action, BackgroundExecutor, MenuItem, SharedString, Task};
-use gpui_util::ResultExt;
+use maui::{Action, BackgroundExecutor, MenuItem, SharedString, Task};
+use maui_foundation::ResultExt;
 
 #[derive(Default)]
 pub(crate) struct JumpList {

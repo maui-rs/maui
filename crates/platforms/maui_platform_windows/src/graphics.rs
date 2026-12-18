@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
 use anyhow::Result;
-use gpui::{DevicePixels, GpuSpecs, PlatformAtlas, Scene, Size, WindowBackgroundAppearance};
+use maui::{DevicePixels, GpuSpecs, PlatformAtlas, Scene, Size, WindowBackgroundAppearance};
 use windows::Win32::Foundation::HWND;
 
 pub(crate) const WINDOWING_REQUIRES_D3D11: &str = "Windows windowing requires the `d3d11` feature";
 
 #[cfg(feature = "d3d11")]
-pub(crate) use gpui_renderer_d3d11::D3D11Session as GraphicsSession;
+pub(crate) use maui_renderer_d3d11::D3D11Session as GraphicsSession;
 
 #[cfg(not(feature = "d3d11"))]
 #[derive(Clone)]
@@ -67,7 +67,7 @@ impl WindowGraphics {
 
 pub(crate) enum GraphicsRenderer {
     #[cfg(feature = "d3d11")]
-    D3D11(gpui_renderer_d3d11::D3D11Renderer),
+    D3D11(maui_renderer_d3d11::D3D11Renderer),
     #[cfg(test)]
     Unrendered,
 }
@@ -118,7 +118,7 @@ impl GraphicsRenderer {
         &mut self,
         _scene: &Scene,
         _background: WindowBackgroundAppearance,
-    ) -> Result<gpui::BgraImage> {
+    ) -> Result<maui::BgraImage> {
         match *self {
             #[cfg(feature = "d3d11")]
             Self::D3D11(ref mut renderer) => renderer.render_to_image(_scene, _background),
@@ -132,14 +132,14 @@ impl GraphicsRenderer {
             #[cfg(feature = "d3d11")]
             Self::D3D11(ref renderer) => renderer.sprite_atlas(),
             #[cfg(test)]
-            Self::Unrendered => Arc::new(gpui::HeadlessAtlas::default()),
+            Self::Unrendered => Arc::new(maui::HeadlessAtlas::default()),
         }
     }
 
     pub(crate) fn gpu_specs(&self) -> Option<GpuSpecs> {
         match *self {
             #[cfg(feature = "d3d11")]
-            Self::D3D11(ref renderer) => gpui_util::ResultExt::log_err(renderer.gpu_specs()),
+            Self::D3D11(ref renderer) => maui_foundation::ResultExt::log_err(renderer.gpu_specs()),
             #[cfg(test)]
             Self::Unrendered => None,
         }

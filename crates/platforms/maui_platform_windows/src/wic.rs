@@ -1,5 +1,5 @@
 use anyhow::{Context as _, Result, ensure};
-use gpui::ImageDecodeLimits;
+use maui::ImageDecodeLimits;
 use std::ptr;
 use windows::{
     Win32::{

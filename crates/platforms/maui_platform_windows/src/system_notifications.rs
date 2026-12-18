@@ -7,7 +7,7 @@
 //! handles commands in order, so a dismissal never overtakes the toast it
 //! dismisses.
 
-use gpui_util::collections::FxHashMap;
+use maui_foundation::collections::FxHashMap;
 use std::cell::RefCell;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash as _, Hasher as _};
@@ -15,11 +15,11 @@ use std::rc::Rc;
 
 use futures::StreamExt as _;
 use futures::channel::{mpsc, oneshot};
-use gpui::{
+use maui::{
     BackgroundExecutor, ForegroundExecutor, SharedString, SystemNotification,
     SystemNotificationResponse, Task,
 };
-use gpui_util::ResultExt as _;
+use maui_foundation::ResultExt as _;
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::TypedEventHandler;
 use windows::UI::Notifications::{

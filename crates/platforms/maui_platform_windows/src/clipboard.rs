@@ -17,7 +17,7 @@ use windows::Win32::{
 };
 use windows::core::{Owned, PCWSTR};
 
-use gpui::{
+use maui::{
     ClipboardEntry, ClipboardImagePreferences, ClipboardItem, ClipboardString, ExternalPaths,
     Image, ImageDecodeLimits, ImageFormat,
 };

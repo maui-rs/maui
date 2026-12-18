@@ -1,6 +1,6 @@
 use std::marker::PhantomData;
 
-use gpui_util::ResultExt;
+use maui_foundation::ResultExt;
 use windows::{
     UI::{
         Color,
@@ -18,7 +18,7 @@ use windows::{
     core::BOOL,
 };
 
-use gpui::*;
+use maui::*;
 
 pub(crate) trait HiLoWord {
     fn hiword(&self) -> u16;

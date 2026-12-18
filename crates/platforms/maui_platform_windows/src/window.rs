@@ -16,7 +16,7 @@ use std::{
 
 use anyhow::{Context as _, Result};
 use futures::channel::oneshot::Receiver;
-use gpui_util::ResultExt;
+use maui_foundation::ResultExt;
 use raw_window_handle as rwh;
 use smallvec::SmallVec;
 use windows::{
@@ -47,7 +47,7 @@ use crate::util::{
     windows_build_number,
 };
 use crate::window::direct_manipulation::DirectManipulationHandler;
-use gpui::*;
+use maui::*;
 
 pub(crate) use registry::WindowRegistry;
 
@@ -490,7 +490,7 @@ impl WindowsWindowInner {
     pub(crate) fn hold_accessibility_adapter(&self) -> impl Drop + '_ {
         let a11y = &self.state.a11y;
         let adapter = a11y.adapter.borrow_mut();
-        gpui_util::defer(move || {
+        maui_foundation::defer(move || {
             drop(adapter);
             a11y.flush_pending_focus();
         })
@@ -728,7 +728,7 @@ impl WindowResources {
         graphics: WindowGraphics,
     ) -> Result<Box<dyn PlatformWindow>> {
         // Native popups are not implemented on Windows yet. Rejecting lets callers fall back to
-        // gpui's in-window popovers.
+        // maui's in-window popovers.
         if let WindowKind::AnchoredPopup(_) = params.kind {
             return Err(popup::PopupNotSupportedError.into());
         }
@@ -1302,7 +1302,7 @@ impl PlatformWindow for WindowsWindow {
     }
 
     #[cfg(feature = "test-support")]
-    fn render_to_image(&self, scene: &Scene) -> anyhow::Result<gpui::BgraImage> {
+    fn render_to_image(&self, scene: &Scene) -> anyhow::Result<maui::BgraImage> {
         self.state
             .renderer
             .borrow_mut()
@@ -1384,7 +1384,7 @@ impl PlatformWindow for WindowsWindow {
         let _ = unsafe { MessageBeep(MB_OK) };
     }
 
-    fn a11y_init(&self, callbacks: gpui::A11yCallbacks) {
+    fn a11y_init(&self, callbacks: maui::A11yCallbacks) {
         let action_handler = A11yActionHandler(callbacks.action);
         let is_focused = unsafe { GetForegroundWindow() } == self.inner.hwnd;
 
@@ -2330,14 +2330,14 @@ mod tests {
         CaptionButton, ClickState, WindowBorderOffset, drop_files_global, system_backdrop,
     };
     use anyhow::Context as _;
-    use gpui::{Bounds, DevicePixels, FileDragPaths, MouseButton, point, px, size};
+    use maui::{Bounds, DevicePixels, FileDragPaths, MouseButton, point, px, size};
     use std::{cell::Cell, path::PathBuf, time::Duration};
     use windows::Win32::UI::Shell::HDROP;
     use windows::Win32::UI::WindowsAndMessaging::{HTCAPTION, HTCLOSE, HTMAXBUTTON, HTMINBUTTON};
 
     #[test]
     fn registry_skips_a_window_destroyed_during_dispatch() -> anyhow::Result<()> {
-        use gpui::{AppContext, Empty, WindowBounds, WindowOptions};
+        use maui::{AppContext, Empty, WindowBounds, WindowOptions};
         use std::rc::Rc;
         use windows::Win32::{System::Ole::RevokeDragDrop, UI::WindowsAndMessaging::DestroyWindow};
 
@@ -2389,7 +2389,7 @@ mod tests {
 
     #[test]
     fn destruction_during_creation_does_not_register_a_dead_window() -> anyhow::Result<()> {
-        use gpui::{AppContext, Empty, WindowBounds, WindowOptions};
+        use maui::{AppContext, Empty, WindowBounds, WindowOptions};
         use std::rc::Rc;
         use windows::Win32::{System::Ole::RevokeDragDrop, UI::WindowsAndMessaging::DestroyWindow};
 
@@ -2444,7 +2444,7 @@ mod tests {
 
     #[test]
     fn caption_capture_loss_balances_mouse_down() -> anyhow::Result<()> {
-        use gpui::{DispatchEventResult, PlatformInput};
+        use maui::{DispatchEventResult, PlatformInput};
         use std::rc::Rc;
         use windows::Win32::{
             Foundation::WPARAM,
@@ -2503,7 +2503,7 @@ mod tests {
 
     #[test]
     fn captured_caption_release_respects_resize_border() -> anyhow::Result<()> {
-        use gpui::{DispatchEventResult, PlatformInput, WindowControlArea};
+        use maui::{DispatchEventResult, PlatformInput, WindowControlArea};
         use std::rc::Rc;
         use windows::Win32::{
             Foundation::{LPARAM, POINT, RECT, WPARAM},
@@ -2621,7 +2621,7 @@ mod tests {
     #[test]
     fn cursor_selection_reads_the_latest_style_before_dispatch() -> anyhow::Result<()> {
         use crate::util::load_cursor;
-        use gpui::{CursorStyle, Platform};
+        use maui::{CursorStyle, Platform};
         use windows::Win32::{
             Foundation::{LPARAM, WPARAM},
             UI::WindowsAndMessaging::{HTCLIENT, SendMessageW, SetCursor, WM_SETCURSOR},
@@ -2651,7 +2651,7 @@ mod tests {
     #[test]
     fn restoring_the_cursor_leaves_resize_borders_to_windows() -> anyhow::Result<()> {
         use crate::util::load_cursor;
-        use gpui::{CursorStyle, Platform};
+        use maui::{CursorStyle, Platform};
         use windows::Win32::{
             Foundation::{LPARAM, WPARAM},
             UI::WindowsAndMessaging::{
@@ -2680,7 +2680,7 @@ mod tests {
 
     #[test]
     fn synthetic_mouse_move_keeps_the_cursor_hidden() -> anyhow::Result<()> {
-        use gpui::Platform;
+        use maui::Platform;
         use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_MOUSEMOVE};
 
         let (stationary, moved) = with_custom_title_bar(|_, hwnd, _, platform| {
@@ -2727,7 +2727,7 @@ mod tests {
     #[test]
     fn typing_defers_cursor_refresh_until_after_input_dispatch() -> anyhow::Result<()> {
         use crate::util::load_cursor;
-        use gpui::{CursorStyle, Keystroke, Platform};
+        use maui::{CursorStyle, Keystroke, Platform};
         use windows::Win32::UI::{
             Input::KeyboardAndMouse::{ReleaseCapture, SetCapture},
             WindowsAndMessaging::{SendMessageW, SetCursor, WM_MOUSEMOVE},
@@ -2737,7 +2737,7 @@ mod tests {
         let arrow = load_cursor(CursorStyle::Arrow)?;
         let (visible, immediate, hidden, restored) = inspect_window_on(
             platform.clone(),
-            gpui::WindowBounds::Windowed,
+            maui::WindowBounds::Windowed,
             None,
             async move |cx, hwnd, _| {
                 let inner = platform.window_for_test(hwnd).unwrap();
@@ -2777,7 +2777,7 @@ mod tests {
     #[test]
     fn cursor_refresh_respects_capture_but_not_stale_hover() -> anyhow::Result<()> {
         use crate::util::load_cursor;
-        use gpui::{CursorStyle, Platform};
+        use maui::{CursorStyle, Platform};
         use windows::Win32::UI::{
             Input::KeyboardAndMouse::{ReleaseCapture, SetCapture},
             WindowsAndMessaging::SetCursor,
@@ -2839,7 +2839,7 @@ mod tests {
     #[test]
     fn set_bounds_places_the_visible_frame_and_ignores_disconnected_display() -> anyhow::Result<()>
     {
-        use gpui::{DisplayId, WindowBounds};
+        use maui::{DisplayId, WindowBounds};
 
         let (frame, reported, requested) =
             inspect_window(WindowBounds::Windowed, None, async |cx, hwnd, initial| {
@@ -2873,18 +2873,18 @@ mod tests {
 
     #[test]
     fn windowed_bounds_round_trip_through_the_visible_frame() -> anyhow::Result<()> {
-        check_reopen(gpui::WindowBounds::Windowed)
+        check_reopen(maui::WindowBounds::Windowed)
     }
 
     #[test]
     fn maximized_bounds_round_trip_through_the_visible_frame() -> anyhow::Result<()> {
-        check_reopen(gpui::WindowBounds::Maximized)
+        check_reopen(maui::WindowBounds::Maximized)
     }
 
     #[test]
     fn bounds_observers_see_consistent_placement_during_maximize_and_restore() -> anyhow::Result<()>
     {
-        use gpui::WindowBounds;
+        use maui::WindowBounds;
 
         let (frame, maximized, restored) =
             inspect_window(WindowBounds::Windowed, None, async |cx, hwnd, _| {
@@ -2910,7 +2910,7 @@ mod tests {
 
     #[test]
     fn maximize_keeps_the_windowed_frame_when_the_hwnd_dpi_differs() -> anyhow::Result<()> {
-        use gpui::WindowBounds;
+        use maui::WindowBounds;
 
         let platform = std::rc::Rc::new(crate::WindowsPlatform::for_window_tests()?);
         let (frame, saved) = inspect_window_on(
@@ -2935,9 +2935,9 @@ mod tests {
     #[test]
     fn resize_changes_the_client_size_without_moving_the_frame() -> anyhow::Result<()> {
         let requested = size(px(520.), px(360.));
-        for titlebar in [None, Some(gpui::TitlebarOptions::default())] {
+        for titlebar in [None, Some(maui::TitlebarOptions::default())] {
             let (before, after, viewport, scale) = inspect_window(
-                gpui::WindowBounds::Windowed,
+                maui::WindowBounds::Windowed,
                 titlebar,
                 async move |cx, hwnd, _| {
                     let before = visible_frame(hwnd);
@@ -2965,7 +2965,7 @@ mod tests {
     #[test]
     fn maximized_window_restores_on_its_normal_display() -> anyhow::Result<()> {
         use super::WindowsDisplay;
-        use gpui::{PlatformDisplay, WindowBounds};
+        use maui::{PlatformDisplay, WindowBounds};
 
         let Some(primary) = WindowsDisplay::primary_monitor() else {
             return Ok(());
@@ -3012,7 +3012,7 @@ mod tests {
 
     #[test]
     fn small_native_frame_uses_the_actual_client_size() -> anyhow::Result<()> {
-        use gpui::{TitlebarOptions, WindowBounds};
+        use maui::{TitlebarOptions, WindowBounds};
 
         let (viewport, client, reported, frame) = inspect_window(
             |mut initial| {
@@ -3049,7 +3049,7 @@ mod tests {
         let platform = std::rc::Rc::new(crate::WindowsPlatform::for_window_tests()?);
         let (monitor, requested, before, fullscreen, restored, notifications) = inspect_window_on(
             platform.clone(),
-            gpui::WindowBounds::Windowed,
+            maui::WindowBounds::Windowed,
             None,
             async move |cx, hwnd, _| {
                 let monitor = platform
@@ -3065,7 +3065,7 @@ mod tests {
                     window.set_bounds(requested.to_pixels(window.scale_factor()), None)
                 })
                 .await;
-                let snapshot = |window: &mut gpui::Window, _: &mut gpui::App| {
+                let snapshot = |window: &mut maui::Window, _: &mut maui::App| {
                     let scale = window.scale_factor();
                     (
                         window.viewport_size().to_device_pixels(scale),
@@ -3101,7 +3101,7 @@ mod tests {
 
     #[test]
     fn settings_change_in_fullscreen_preserves_native_restore_frame() -> anyhow::Result<()> {
-        use gpui::{TitlebarOptions, WindowBounds};
+        use maui::{TitlebarOptions, WindowBounds};
         use windows::Win32::UI::WindowsAndMessaging::{
             SPI_SETNONCLIENTMETRICS, SendMessageW, WM_SETTINGCHANGE,
         };
@@ -3188,7 +3188,7 @@ mod tests {
     fn custom_caption_requests_the_window_menu_at_the_release_point() -> anyhow::Result<()> {
         use crate::messages::WM_GPUI_SHOW_WINDOW_MENU;
         use crate::util::HiLoWord;
-        use gpui::DispatchEventResult;
+        use maui::DispatchEventResult;
         use windows::Win32::{
             Foundation::{LPARAM, WPARAM},
             UI::WindowsAndMessaging::{
@@ -3262,7 +3262,7 @@ mod tests {
 
     #[test]
     fn dark_mode_follows_system_theme_without_an_appearance_callback() -> anyhow::Result<()> {
-        use gpui::{TitlebarOptions, WindowAppearance, WindowBounds};
+        use maui::{TitlebarOptions, WindowAppearance, WindowBounds};
         use std::rc::Rc;
         use windows::Win32::{
             Foundation::LPARAM,
@@ -3328,7 +3328,7 @@ mod tests {
 
     #[test]
     fn leaving_mica_clears_the_window_backdrop() -> anyhow::Result<()> {
-        use gpui::WindowBackgroundAppearance::{MicaBackdrop, Opaque};
+        use maui::WindowBackgroundAppearance::{MicaBackdrop, Opaque};
         use windows::Win32::Graphics::Dwm::{
             DWM_SYSTEMBACKDROP_TYPE, DWMSBT_MAINWINDOW, DWMSBT_NONE, DWMWA_SYSTEMBACKDROP_TYPE,
             DwmGetWindowAttribute,
@@ -3363,7 +3363,7 @@ mod tests {
 
     #[test]
     fn failed_backdrop_clear_keeps_mica_for_retry() {
-        use gpui::WindowBackgroundAppearance::{MicaBackdrop, Transparent};
+        use maui::WindowBackgroundAppearance::{MicaBackdrop, Transparent};
         use windows::Win32::Foundation::HWND;
 
         let current = Cell::new(MicaBackdrop);
@@ -3375,7 +3375,7 @@ mod tests {
 
     #[test]
     fn test_system_backdrop_transitions() {
-        use gpui::WindowBackgroundAppearance::*;
+        use maui::WindowBackgroundAppearance::*;
         use windows::Win32::Graphics::Dwm::{DWMSBT_MAINWINDOW, DWMSBT_NONE, DWMSBT_TABBEDWINDOW};
 
         let ordinary = [Opaque, Transparent, Blurred];
@@ -3610,8 +3610,8 @@ mod tests {
         );
     }
 
-    fn check_reopen(state: fn(Bounds<gpui::Pixels>) -> gpui::WindowBounds) -> anyhow::Result<()> {
-        use gpui::{TitlebarOptions, WindowBounds};
+    fn check_reopen(state: fn(Bounds<maui::Pixels>) -> maui::WindowBounds) -> anyhow::Result<()> {
+        use maui::{TitlebarOptions, WindowBounds};
 
         for titlebar in [None, Some(TitlebarOptions::default())] {
             let next_titlebar = titlebar.as_ref().map(|_| TitlebarOptions::default());
@@ -3649,16 +3649,16 @@ mod tests {
         Ok(())
     }
 
-    fn save(cx: &mut gpui::AsyncWindowContext) -> (gpui::WindowBounds, gpui::DisplayId) {
+    fn save(cx: &mut maui::AsyncWindowContext) -> (maui::WindowBounds, maui::DisplayId) {
         cx.update(|window, cx| (window.window_bounds(), window.display(cx).unwrap().id()))
             .unwrap()
     }
 
     fn observe_bounds<T: 'static>(
-        cx: &mut gpui::AsyncWindowContext,
-        sample: impl Fn(&gpui::Window) -> T + 'static,
-    ) -> gpui::Entity<Vec<T>> {
-        use gpui::AppContext;
+        cx: &mut maui::AsyncWindowContext,
+        sample: impl Fn(&maui::Window) -> T + 'static,
+    ) -> maui::Entity<Vec<T>> {
+        use maui::AppContext;
         cx.update(|window, cx| {
             cx.new(|cx| {
                 cx.observe_window_bounds(window, move |events: &mut Vec<T>, window, _| {
@@ -3706,11 +3706,11 @@ mod tests {
     }
 
     async fn reopen(
-        cx: &mut gpui::AsyncWindowContext,
-        (bounds, display): (gpui::WindowBounds, gpui::DisplayId),
-        titlebar: Option<gpui::TitlebarOptions>,
+        cx: &mut maui::AsyncWindowContext,
+        (bounds, display): (maui::WindowBounds, maui::DisplayId),
+        titlebar: Option<maui::TitlebarOptions>,
     ) -> super::HWND {
-        use gpui::{AppContext, Empty, WindowOptions};
+        use maui::{AppContext, Empty, WindowOptions};
         cx.update(|window, _| window.remove_window()).unwrap();
         cx.foreground_executor().spawn(async {}).await;
         let handle = cx
@@ -3735,7 +3735,7 @@ mod tests {
         hwnd
     }
 
-    fn window_hwnd(window: &gpui::Window) -> super::HWND {
+    fn window_hwnd(window: &maui::Window) -> super::HWND {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
         let RawWindowHandle::Win32(raw) = HasWindowHandle::window_handle(window).unwrap().as_raw()
         else {
@@ -3746,7 +3746,7 @@ mod tests {
 
     fn with_custom_title_bar<T: 'static>(
         inspect: impl FnOnce(
-            &gpui::Window,
+            &maui::Window,
             super::HWND,
             Bounds<DevicePixels>,
             &crate::WindowsPlatform,
@@ -3756,7 +3756,7 @@ mod tests {
         let platform = std::rc::Rc::new(crate::WindowsPlatform::for_window_tests()?);
         inspect_window_on(
             platform.clone(),
-            gpui::WindowBounds::Windowed,
+            maui::WindowBounds::Windowed,
             None,
             async move |cx, hwnd, requested| {
                 cx.update(|window, _| {
@@ -3773,9 +3773,9 @@ mod tests {
     }
 
     fn inspect_window<T: 'static>(
-        window_bounds: impl FnOnce(Bounds<gpui::Pixels>) -> gpui::WindowBounds + 'static,
-        titlebar: Option<gpui::TitlebarOptions>,
-        inspect: impl AsyncFnOnce(&mut gpui::AsyncWindowContext, super::HWND, Bounds<gpui::Pixels>) -> T
+        window_bounds: impl FnOnce(Bounds<maui::Pixels>) -> maui::WindowBounds + 'static,
+        titlebar: Option<maui::TitlebarOptions>,
+        inspect: impl AsyncFnOnce(&mut maui::AsyncWindowContext, super::HWND, Bounds<maui::Pixels>) -> T
         + 'static,
     ) -> anyhow::Result<T> {
         let platform = std::rc::Rc::new(crate::WindowsPlatform::for_window_tests()?);
@@ -3784,12 +3784,12 @@ mod tests {
 
     fn inspect_window_on<T: 'static>(
         platform: std::rc::Rc<crate::WindowsPlatform>,
-        window_bounds: impl FnOnce(Bounds<gpui::Pixels>) -> gpui::WindowBounds + 'static,
-        titlebar: Option<gpui::TitlebarOptions>,
-        inspect: impl AsyncFnOnce(&mut gpui::AsyncWindowContext, super::HWND, Bounds<gpui::Pixels>) -> T
+        window_bounds: impl FnOnce(Bounds<maui::Pixels>) -> maui::WindowBounds + 'static,
+        titlebar: Option<maui::TitlebarOptions>,
+        inspect: impl AsyncFnOnce(&mut maui::AsyncWindowContext, super::HWND, Bounds<maui::Pixels>) -> T
         + 'static,
     ) -> anyhow::Result<T> {
-        use gpui::{AppContext, Application, Empty, WindowOptions};
+        use maui::{AppContext, Application, Empty, WindowOptions};
         use std::rc::Rc;
         use windows::Win32::UI::WindowsAndMessaging::PostQuitMessage;
 
@@ -3798,7 +3798,7 @@ mod tests {
         Application::with_platform(platform).run({
             let result = result.clone();
             move |cx| {
-                cx.set_quit_mode(gpui::QuitMode::Explicit);
+                cx.set_quit_mode(maui::QuitMode::Explicit);
                 let initial = window_bounds(Bounds::centered(None, size(px(400.), px(300.)), cx));
                 let options = WindowOptions {
                     window_bounds: Some(initial),
@@ -3827,8 +3827,8 @@ mod tests {
     }
 
     async fn update_and_wait(
-        cx: &mut gpui::AsyncWindowContext,
-        update: impl FnOnce(&mut gpui::Window),
+        cx: &mut maui::AsyncWindowContext,
+        update: impl FnOnce(&mut maui::Window),
     ) {
         cx.update(|window, _| update(window)).unwrap();
         // Window operations run on the foreground queue after the GPUI update.

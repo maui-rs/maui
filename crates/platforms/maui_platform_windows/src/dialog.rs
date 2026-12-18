@@ -14,8 +14,8 @@ use futures::{
     future::{Either, select},
     lock::Mutex,
 };
-use gpui::{ForegroundExecutor, PathPromptOptions, PromptButton, PromptLevel};
-use gpui_util::ResultExt;
+use maui::{ForegroundExecutor, PathPromptOptions, PromptButton, PromptLevel};
+use maui_foundation::ResultExt;
 use windows::{
     Win32::{
         Foundation::*,

@@ -3,8 +3,8 @@
 use std::{cell::RefCell, rc::Rc};
 
 use anyhow::Context as _;
-use gpui::{AppContext, Application, Empty, GraphicalEnvironment, WindowOptions, WindowingRequest};
-use gpui_platform_windows::WindowsPlatform;
+use maui::{AppContext, Application, Empty, GraphicalEnvironment, WindowOptions, WindowingRequest};
+use maui_platform_windows::WindowsPlatform;
 use windows::Win32::UI::WindowsAndMessaging::PostQuitMessage;
 
 #[test]

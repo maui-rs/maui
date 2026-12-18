@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use anyhow::Context as _;
-use gpui_util::ResultExt;
+use maui_foundation::ResultExt;
 use windows::{
     Win32::{
         Foundation::*,
@@ -32,7 +32,7 @@ use crate::window::{
     CaptionButton, CaptionButtonPress, WindowsWindowInner, WindowsWindowState,
     is_window_presentable, start_file_drag,
 };
-use gpui::*;
+use maui::*;
 
 const SIZE_MOVE_LOOP_TIMER_ID: usize = 1;
 
@@ -1231,7 +1231,7 @@ impl WindowsWindowInner {
             let Some(window) = window.upgrade() else {
                 return;
             };
-            // An off-window release can still click a captured hitbox (gpui#615).
+            // An off-window release can still click a captured hitbox (maui#615).
             window.dispatch_mouse_up(
                 MouseButton::Left,
                 point(px(-1.), px(-1.)),

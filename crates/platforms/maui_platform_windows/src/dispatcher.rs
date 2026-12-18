@@ -10,7 +10,7 @@ use std::{
 };
 
 use anyhow::Context;
-use gpui_util::ResultExt;
+use maui_foundation::ResultExt;
 use windows::Win32::{
     Foundation::{FILETIME, HWND, LPARAM, WPARAM},
     Media::{timeBeginPeriod, timeEndPeriod},
@@ -25,7 +25,7 @@ use windows::Win32::{
 
 use crate::messages::WM_GPUI_TASK_DISPATCHED_ON_MAIN_THREAD;
 use crate::wrapper::SafeHwnd;
-use gpui::{
+use maui::{
     ForegroundExecutor, PlatformDispatcher, Priority, PriorityQueueReceiver, PriorityQueueSender,
     RunnableVariant, TimerResolutionGuard,
 };
@@ -170,9 +170,9 @@ impl WindowsDispatcher {
     fn execute_runnable(runnable: RunnableVariant) {
         let location = runnable.metadata().location;
         let spawned = runnable.metadata().spawned;
-        gpui::profiler::update_running_task(spawned, location);
+        maui::profiler::update_running_task(spawned, location);
         runnable.run();
-        gpui::profiler::save_task_timing();
+        maui::profiler::save_task_timing();
     }
 }
 
@@ -236,7 +236,7 @@ impl PlatformDispatcher for WindowsDispatcher {
         unsafe {
             timeBeginPeriod(1);
         }
-        gpui_util::defer(Box::new(|| unsafe {
+        maui_foundation::defer(Box::new(|| unsafe {
             timeEndPeriod(1);
         }))
     }
