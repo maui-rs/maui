@@ -1,0 +1,24 @@
+[package]
+name = "maui_plugin"
+# The plugin API evolves independently of the framework and CLI.
+version = "0.9.1"
+edition.workspace = true
+rust-version = "1.85"
+publish.workspace = true
+license = "Apache-2.0"
+description = "Typed application services for MAUI"
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[lib]
+path = "src/maui_plugin.rs"
+
+[features]
+host = ["dep:serde", "dep:serde_json"]
+
+[dependencies]
+async-channel.workspace = true
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
