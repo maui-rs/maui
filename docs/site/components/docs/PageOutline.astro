@@ -1,0 +1,18 @@
+---
+import type { MarkdownHeading } from "astro";
+import { isChinese } from "@/lib/locale";
+interface Props {
+  headings: MarkdownHeading[];
+}
+const { headings } = Astro.props;
+const label = isChinese(Astro.url.pathname) ? "本页目录" : "On this page";
+---
+
+<nav aria-label={label} class="page-outline">
+  <strong>{label}</strong>
+  {headings.map(({ slug, depth, text }) => (
+    <a class:list={[depth === 3 && "minor"]} href={`#${slug}`}>
+      {text}
+    </a>
+  ))}
+</nav>

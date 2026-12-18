@@ -1,0 +1,32 @@
+---
+import { render } from "astro:content";
+import ExampleGallery from "@/components/docs/ExampleGallery.astro";
+import DocsChapterLayout from "@/layouts/DocsChapterLayout.astro";
+import { docsChapters } from "@/lib/docs-chapters";
+import { chapterSegment } from "@/lib/maui-docs.mjs";
+
+export async function getStaticPaths() {
+  return (await docsChapters()).map((entry) => ({
+    params: { chapter: chapterSegment(entry.id) },
+    props: { entry },
+  }));
+}
+
+const { entry } = Astro.props;
+const { Content, headings } = await render(entry);
+const title = entry.data.title;
+---
+
+<DocsChapterLayout
+  {title}
+  description={entry.data.description}
+  headings={headings}
+>
+  {["examples", "zh/examples"].includes(entry.id) ? (
+    <ExampleGallery {headings}>
+      <Content />
+    </ExampleGallery>
+  ) : (
+    <Content />
+  )}
+</DocsChapterLayout>

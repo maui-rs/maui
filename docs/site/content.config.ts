@@ -8,16 +8,22 @@ import {
   chapterId,
   chaptersDirectory,
   examplesRoot,
-  releaseEntries,
-} from "./lib/gpui-docs.mjs";
+} from "./lib/maui-docs.mjs";
 
 const chapters = glob({
   base: chaptersDirectory,
-  pattern: ["**/*.md", "!SUMMARY.md"],
+  pattern: [
+    "src/**/*.md",
+    "zh/**/*.md",
+    "!**/SUMMARY.md",
+    "!zh/README.md",
+    "!zh/AGENTS.md",
+    "!zh/feature-process.md",
+  ],
   generateId: ({ entry }) => chapterId(entry),
 });
 
-const gpuiDocs = defineCollection({
+const mauiDocs = defineCollection({
   loader: {
     name: chapters.name,
     async load(context) {
@@ -30,13 +36,11 @@ const gpuiDocs = defineCollection({
         const source = await readFile(join(examplesRoot, example), "utf8");
         hash.update(JSON.stringify([example, source]));
       }
-      const { notes, guide } = releaseEntries();
-      hash.update(notes).update(guide);
       const inputsDigest = hash.digest("hex");
       await chapters.load({
         ...context,
         generateDigest: (content) =>
-          context.generateDigest([inputsDigest, content]),
+          context.generateDigest({ inputsDigest, content }),
       });
     },
   },
@@ -46,4 +50,4 @@ const gpuiDocs = defineCollection({
   }),
 });
 
-export const collections = { gpuiDocs };
+export const collections = { mauiDocs };

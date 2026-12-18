@@ -1,0 +1,68 @@
+---
+import type { MarkdownHeading } from "astro";
+import { ArrowLeft, ArrowRight, ChevronRight } from "@lucide/astro";
+import ChapterList from "@/components/docs/ChapterList.astro";
+import PageOutline from "@/components/docs/PageOutline.astro";
+import BaseLayout from "./BaseLayout.astro";
+import { docsNavigationGroups } from "@/lib/docs-navigation";
+import { isChinese } from "@/lib/locale";
+
+interface Props {
+  title: string;
+  description: string;
+  outline?: MarkdownHeading[];
+}
+
+const { title, description, outline = [] } = Astro.props;
+const path = Astro.url.pathname;
+const zh = isChinese(path);
+const groups = docsNavigationGroups(zh);
+const group = groups.find((g) => g.links.some(({ href }) => href === path));
+const links = groups.flatMap((g) => g.links);
+const index = links.findIndex((l) => l.href === path);
+const previous = links[index - 1];
+const next = links[index + 1];
+---
+
+<BaseLayout {title} {description}>
+  <div class="reading-grid reading-width">
+    <aside class="sidebar">
+      <ChapterList />
+    </aside>
+    <div class="reading-column">
+      <div class="crumbs">
+        <a href={zh ? "/docs/zh/" : "/docs/"}>{zh ? "文档" : "Docs"}</a>
+        <ChevronRight size={13} />
+        {group?.title}
+      </div>
+      <slot />
+      <nav class="pager" aria-label={zh ? "翻页" : "Pagination"}>
+        {previous && (
+          <a href={previous.href}>
+            <>
+              <ArrowLeft size={18} />
+              <span>
+                <small>{zh ? "上一页" : "Previous"}</small>
+                {previous.label}
+              </span>
+            </>
+          </a>
+        )}
+        {next && (
+          <a href={next.href} class="next">
+            <>
+              <span>
+                <small>{zh ? "下一页" : "Next"}</small>
+                {next.label}
+              </span>
+              <ArrowRight size={18} />
+            </>
+          </a>
+        )}
+      </nav>
+    </div>
+    <aside class="toc">
+      {outline.length > 0 && <PageOutline headings={outline} />}
+    </aside>
+  </div>
+</BaseLayout>
