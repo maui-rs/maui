@@ -11,6 +11,7 @@ readme = "README.md"
 workspace = true
 
 [lib]
+doctest = false
 path = "src/maui_platform_mp_wechat.rs"
 
 [features]
@@ -32,3 +33,7 @@ futures = { workspace = true, optional = true }
 raw-window-handle = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
+
+[package.metadata.cargo-shear]
+# The platform workflow compiles these in a generated Mini Program.
+ignored-paths = ["tests/form/page.rs", "tests/form/ui.rs"]

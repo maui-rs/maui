@@ -10,6 +10,9 @@ description = "Build and package MAUI applications"
 [lints]
 workspace = true
 
+[lib]
+doctest = false
+
 [dependencies]
 anyhow.workspace = true
 clap = { version = "4.6", features = ["derive"] }
@@ -24,3 +27,7 @@ tempfile = "3.27"
 maui_platform_mp_wechat.workspace = true
 wasmparser = { version = "0.245.1", default-features = false, features = ["std"] }
 wasm-encoder = { version = "0.245.1", default-features = false }
+
+[package.metadata.cargo-shear]
+# build.rs embeds this entry point into generated applications.
+ignored-paths = ["templates/mp-wechat/wasm/lib.rs"]
