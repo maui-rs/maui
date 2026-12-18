@@ -1,0 +1,64 @@
+---
+title: External Languages and FFI
+description: Submit a MAUI interface from Python or C, receive button events and release the window.
+---
+
+# External Languages and FFI
+
+English · [简体中文](../zh/ffi.md)
+
+Control a MAUI interface from another language using the C API. You can create columns, text and buttons, set dimensions and backgrounds, and handle button activation.
+
+## Run the Python counter {#counter}
+
+Install the [desktop build tools](./quick-start.md#create-a-project) and Python 3. From the [MAUI repository](https://github.com/rust-maui/maui) root, build the library and run the example.
+
+```sh
+cargo build -p maui_ffi --features native
+python3 crates/interop/maui_ffi/examples/counter.py target/debug/libmaui_ffi.dylib
+```
+
+The example uses macOS. Use `libmaui_ffi.so` on Linux and FreeBSD or `maui_ffi.dll` on Windows. Click the button to increment the counter. The default build manages UI state. The `native` feature enables desktop windows.
+
+## Submit a view {#submit}
+
+1. Create an independent UI state with `maui_window_create`. Its initial revision is 0.
+2. Use [`maui.h`](https://github.com/rust-maui/maui/blob/main/crates/interop/maui_ffi/include/maui.h) to construct a batch with a window ID, request ID, expected revision, commands and UTF-8 data.
+3. Call `maui_submit`. A successful batch advances the revision once. Failed batches leave the view unchanged. Reuse the input buffer after the call returns.
+4. Run `maui_window_run` on the process main thread to open a desktop window. Call it once per process.
+
+Keep input bytes readable and unchanged until the call returns. Output buffers must be writable, aligned and disjoint.
+
+## Receive events {#events}
+
+Use `maui_wait_event` on a foreign worker thread or `maui_poll_event` to read without blocking. Use polling on WebAssembly. Button events carry the node, binding, request and revision.
+
+Once the window closes, the wait returns `MAUI_CLOSED`. Release the handle with `maui_window_destroy`.
+
+## Limits and recovery {#limits}
+
+| Resource    | Limit                                                  |
+| ----------- | ------------------------------------------------------ |
+| Submission  | 24 MiB and up to 262,144 commands                      |
+| View tree   | 65,536 nodes and a maximum depth of 64                 |
+| UTF-8 text  | 16 MiB retained per window and 16 MiB copied per batch |
+| Event queue | 256 events per window                                  |
+
+- On `MAUI_REVISION_CONFLICT`, read the current state with `maui_window_revision` and `maui_read_text` and rebuild the command batch.
+- If `maui_activate` returns `MAUI_QUEUE_FULL`, drain pending events before retrying. Resync your state after `MAUI_OVERFLOW` because native events may have been lost.
+
+## iOS / iPadOS {#ios}
+
+The `native` feature also supports the iOS application entry point. Link `maui_ffi` statically, use the MAUI scene configuration and start UIKit with `maui_window_run` on the main thread. Call it only at launch. Do not start a second UIKit loop inside a running app.
+
+## Embed a view in a MAUI app {#embed}
+
+Enable the `view` feature of the Rust application's `maui_ffi` dependency to display external UI on desktop, iOS, Android, HarmonyOS and Web. Create a handle with `maui_window_create` and bind it once on the application's UI thread.
+
+```rust
+fn external_ui(id: u64, cx: &mut maui::App) -> maui::Entity<maui_ffi::ForeignView> {
+    maui_ffi::bind_view(id, cx).expect("bind MAUI view")
+}
+```
+
+Keep the returned entity as the window root or a child. Call `maui_submit` on the same library instance, or the same Wasm instance on Web. Pending submissions share one redraw notification. `MAUI_READY` signals that the view is bound. Dropping the view closes the event queue. The owner still calls `maui_window_destroy`.
