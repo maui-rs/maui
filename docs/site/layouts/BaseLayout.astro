@@ -1,5 +1,7 @@
 ---
 import "@/styles/globals.css";
+import Header from "@/components/Header.astro";
+import { isChinese, alternatePath } from "@/lib/locale";
 
 interface Props {
   title?: string;
@@ -7,23 +9,38 @@ interface Props {
 }
 
 const {
-  title = "GPUI",
-  description = "A fast, hybrid immediate and retained mode, GPU-accelerated UI framework for Rust from the creators of Zed and Delta.",
+  title = "MAUI",
+  description = "Build native user interfaces in Rust with MAUI.",
 } = Astro.props;
 
 const pageUrl = new URL(Astro.url.pathname, Astro.site);
 const socialImage = new URL("/og.png", pageUrl).href;
-const socialImageAlt =
-  "GPUI: Fast, lightweight apps in Rust, rendered on the GPU";
+const zh = isChinese(Astro.url.pathname);
+const socialImageAlt = "MAUI • Native UI in Rust";
+const other = alternatePath(Astro.url.pathname);
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang={zh ? "zh" : "en"}>
   <head>
+    <!-- Opt in before the browser starts waiting for the external stylesheet. -->
+    <style is:inline>
+      @media (prefers-reduced-motion: no-preference) {
+        @view-transition {
+          navigation: auto;
+        }
+      }
+    </style>
+    <link
+      rel="alternate"
+      hreflang={zh ? "en" : "zh"}
+      href={new URL(other, Astro.site)}
+    />
+    <link rel="canonical" href={pageUrl} />
     <meta charset="utf-8" />
     <script is:inline>
       try {
-        const theme = localStorage.getItem("gpui-theme");
+        const theme = localStorage.getItem("maui-theme");
         if (theme === "light" || theme === "dark") {
           document.documentElement.dataset.theme = theme;
         }
@@ -33,11 +50,11 @@ const socialImageAlt =
     </script>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="generator" content={Astro.generator} />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/favicon.png" />
     <title>{title}</title>
     <meta name="description" content={description} />
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="GPUI" />
+    <meta property="og:site_name" content="MAUI" />
     <meta property="og:url" content={pageUrl.href} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
@@ -50,17 +67,14 @@ const socialImageAlt =
     <meta name="twitter:image" content={socialImage} />
     <meta name="twitter:image:alt" content={socialImageAlt} />
   </head>
-  <body
-    class:list={[
-      "bg-neutral-100 font-prose text-neutral-900",
-      "dark:bg-[color-mix(in_oklab,var(--color-neutral-900)_70%,var(--color-neutral-950))] dark:text-neutral-100",
-    ]}
-  >
-    <a
-      href="#main-content"
-      class="sr-only z-20 bg-white px-4 py-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2 dark:bg-neutral-900"
-      >Skip to content</a
-    >
+  <body>
+    <a href="#main-content" class="skip-link">
+      {zh ? "跳到正文" : "Skip to content"}
+    </a>
+    <Header />
     <slot />
+    <script>
+      import "@/lib/interactions";
+    </script>
   </body>
 </html>

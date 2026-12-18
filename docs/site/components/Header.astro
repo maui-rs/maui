@@ -1,0 +1,124 @@
+---
+import {
+  Check,
+  ChevronDown,
+  Languages,
+  Moon,
+  Sun,
+  Menu,
+  X,
+} from "@lucide/astro";
+import ChapterList from "./docs/ChapterList.astro";
+import SiteSearch from "./SiteSearch.astro";
+import { alternatePath, isChinese } from "@/lib/locale";
+
+const path = Astro.url.pathname;
+const zh = isChinese(path);
+const docs = zh ? "/docs/zh/" : "/docs/";
+const home = zh ? "/zh/" : "/";
+const onGuide = path.startsWith("/docs/");
+const onPlugins = path.startsWith(home + "plugins/");
+const languages = [
+  { lang: "en", label: "English", current: !zh },
+  { lang: "zh", label: "简体中文", current: zh },
+];
+const links = [
+  { href: home, label: zh ? "首页" : "Home", active: path === home },
+  {
+    href: docs,
+    label: zh ? "文档" : "Documentation",
+    active: onGuide && !/\/(examples|patterns)\//.test(path),
+  },
+  {
+    href: docs + "examples/",
+    label: zh ? "示例" : "Examples",
+    active: onGuide && /\/(examples|patterns)\//.test(path),
+  },
+  {
+    href: home + "plugins/",
+    label: zh ? "插件" : "Plugins",
+    active: onPlugins,
+  },
+];
+---
+
+<header class="topbar">
+  <div class:list={["bar-inner", onGuide && "reading-width"]}>
+    <a class="wordmark" href={home} aria-label="MAUI">
+      <img src="/favicon.png" width="32" height="32" alt="" />
+      MAUI
+    </a>
+    <nav class="primary" aria-label={zh ? "主导航" : "Main"}>
+      {links.map(({ href, label, active }, index) => (
+        <a href={href} aria-current={active ? "page" : undefined}>
+          {active && <span class="nav-indicator" aria-hidden="true"></span>}
+          <span
+            class="nav-label"
+            style={`view-transition-name: nav-label-${index}`}
+          >
+            {label}
+          </span>
+        </a>
+      ))}
+    </nav>
+    <div class="tools">
+      <SiteSearch />
+      <details id="language">
+        <summary class="tool" aria-label={zh ? "切换语言" : "Change language"}>
+          <Languages size={19} />
+          <ChevronDown size={13} />
+        </summary>
+        <ul class="language-options">
+          {languages.map(({ lang, label, current }) => (
+            <li>
+              <a
+                href={current ? path : alternatePath(path)}
+                lang={lang}
+                hreflang={lang}
+                aria-current={current ? "page" : undefined}
+              >
+                {label}
+                {current && <Check size={16} />}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </details>
+      <button
+        id="theme"
+        class="tool"
+        aria-label={zh ? "切换外观" : "Toggle appearance"}
+      >
+        <Moon class="night" size={18} />
+        <Sun class="day" size={19} />
+      </button>
+      <button
+        id="open-menu"
+        class="tool"
+        aria-label={zh ? "展开菜单" : "Open menu"}
+        aria-haspopup="dialog"
+        aria-controls="drawer"
+      >
+        <Menu size={21} />
+      </button>
+    </div>
+  </div>
+</header>
+<dialog id="drawer" aria-label={zh ? "导航" : "Navigation"}>
+  <div class="drawer-heading">
+    <span>{zh ? "导航" : "Navigation"}</span>
+    <form method="dialog">
+      <button class="tool" aria-label={zh ? "关闭菜单" : "Close menu"}>
+        <X size={20} />
+      </button>
+    </form>
+  </div>
+  <div class="drawer-main">
+    {links.map(({ href, label, active }) => (
+      <a href={href} aria-current={active ? "page" : undefined}>
+        {label}
+      </a>
+    ))}
+  </div>
+  <ChapterList />
+</dialog>
