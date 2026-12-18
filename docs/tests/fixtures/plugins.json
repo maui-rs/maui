@@ -1,0 +1,42 @@
+{
+  "updated": "2026-10-01T12:00:00Z",
+  "plugins": [
+    {
+      "platforms": [
+        "ios",
+        "android",
+        "ohos",
+        "web",
+        "mp-wechat"
+      ],
+      "sdk": ">=0.9.1",
+      "implements": null,
+      "providers": {},
+      "keywords": [
+        "sample",
+        "demonstration"
+      ],
+      "readme": "# Phone info\n\nDevice information for MAUI.",
+      "versions": [
+        {
+          "number": "1.0.0",
+          "date": "2026-10-01"
+        },
+        {
+          "number": "0.9.1",
+          "date": "2026-06-12"
+        }
+      ],
+      "name": "phone_info",
+      "version": "1.0.0",
+      "downloads": 34012,
+      "published": "2026-10-01",
+      "description": "Device information",
+      "license": "MIT",
+      "rust": "1.95",
+      "repository": "https://example.org",
+      "homepage": null,
+      "documentation": null
+    }
+  ]
+}

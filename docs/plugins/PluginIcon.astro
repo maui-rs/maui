@@ -1,0 +1,12 @@
+---
+import { Puzzle } from "@lucide/astro";
+const { name } = Astro.props;
+const hue = Array.from(name as string).reduce(
+  (seed, c) => (seed * 31 + c.charCodeAt(0)) % 360,
+  0,
+);
+---
+
+<span class="plugin-icon" style={`--hue:${hue}`} aria-hidden="true">
+  <Puzzle size={24} />
+</span>

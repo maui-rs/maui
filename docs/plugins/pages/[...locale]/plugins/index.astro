@@ -1,0 +1,180 @@
+---
+import { ArrowRight, Download, Package } from "@lucide/astro";
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import PluginIcon from "@plugins/PluginIcon.astro";
+import {
+  catalog,
+  formatDate,
+  platformLabel,
+  platforms,
+} from "@plugins/plugins";
+import "@plugins/plugins.css";
+
+export function getStaticPaths() {
+  return [undefined, "zh"].map((locale) => ({ params: { locale } }));
+}
+
+const zh = Astro.params.locale === "zh";
+const t = (en: string, cn: string) => (zh ? cn : en);
+const { plugins, updated } = catalog;
+const base = zh ? "/zh/plugins/" : "/plugins/";
+const docs = zh ? "/docs/zh/" : "/docs/";
+const title = t("Plugins", "插件");
+const description = t("MAUI plugins on crates.io", "crates.io 上的 MAUI 插件");
+const number = new Intl.NumberFormat(zh ? "zh-CN" : "en");
+const supported = new Set(plugins.flatMap((p) => p.platforms));
+const ids = [...new Set([...Object.keys(platforms), ...supported])].filter(
+  (id) => supported.has(id),
+);
+---
+
+<BaseLayout title={title + " — MAUI"} {description}>
+  <main id="main-content" class="plugins wrap" tabindex="-1">
+    <h1
+      class="sr-only"
+      data-pagefind-body
+      data-pagefind-filter="section:plugins"
+      data-pagefind-meta="title"
+    >
+      {title}
+    </h1>
+    {plugins.length ? (
+      <section
+        id="plugin-browser"
+        aria-label={t("Plugin directory", "插件目录")}
+      >
+        <div class="plugin-controls" hidden>
+          <select id="plugin-platform" aria-label={t("Platform", "平台")}>
+            <option value="">{t("All platforms", "全部平台")}</option>
+            {ids.map((id) => (
+              <option value={id}>{platformLabel(id, zh)}</option>
+            ))}
+          </select>
+          <select id="plugin-sort" aria-label={t("Sort", "排序")}>
+            <option value="downloads">{t("Most downloads", "下载最多")}</option>
+            <option value="published">
+              {t("Recently updated", "最近更新")}
+            </option>
+            <option value="name">{t("Name", "按名称")}</option>
+          </select>
+        </div>
+        <div class="catalog-meta">
+          <span role="status">
+            {t(`${plugins.length} plugins`, `共 ${plugins.length} 个插件`)}
+          </span>
+          {updated && (
+            <span>
+              {t("Updated ", "更新于 ")}
+              <time datetime={updated}>{formatDate(updated, zh)}</time>
+            </span>
+          )}
+        </div>
+        <ul class="plugin-grid">
+          {plugins.map((plugin) => (
+            <li
+              data-platforms={plugin.platforms.join(" ")}
+              data-name={plugin.name}
+              data-published={plugin.published}
+              data-downloads={plugin.downloads}
+            >
+              <a class="plugin-card" href={base + plugin.name + "/"}>
+                <div class="card-title">
+                  <PluginIcon name={plugin.name} />
+                  <div>
+                    <h2>{plugin.name}</h2>
+                    <span>{plugin.version}</span>
+                  </div>
+                  <ArrowRight size={17} />
+                </div>
+                <p>{plugin.description}</p>
+                <div class="plugin-tags">
+                  {plugin.platforms.map((id) => (
+                    <span>{platformLabel(id, zh)}</span>
+                  ))}
+                </div>
+                <div class="card-stats">
+                  <span>
+                    <Download size={14} />
+                    {number.format(plugin.downloads)}
+                  </span>
+                  <time datetime={plugin.published}>
+                    {formatDate(plugin.published, zh)}
+                  </time>
+                </div>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
+    ) : (
+      <section class="empty-plugins">
+        <Package size={34} />
+        <h2>{t("No plugins yet", "暂无插件")}</h2>
+        <div class="install-command code-frame">
+          <pre>maui new -t plugin device_info</pre>
+          <button class="copy">{t("Copy", "复制")}</button>
+        </div>
+        <a href={docs + "extensions/#create-plugin"} class="plugin-link">
+          {t("Create your first plugin", "创建第一个插件")}{" "}
+          <ArrowRight size={16} />
+        </a>
+      </section>
+    )}
+  </main>
+</BaseLayout>
+
+<script>
+  const browser = document.querySelector<HTMLElement>("#plugin-browser");
+  if (browser) {
+    const platform =
+      browser.querySelector<HTMLSelectElement>("#plugin-platform")!;
+    const sort = browser.querySelector<HTMLSelectElement>("#plugin-sort")!;
+    const status = browser.querySelector("[role=status]")!;
+    const grid = browser.querySelector("ul")!;
+    const cards = Array.from(grid.querySelectorAll("li"), (el) => ({
+      el,
+      platforms: el.dataset.platforms!.split(" "),
+    }));
+    const params = new URLSearchParams(location.search);
+    platform.value = params.get("platform") || "";
+    sort.value = params.get("sort") || "downloads";
+    if (!sort.value) sort.selectedIndex = 0;
+    if (!platform.value) platform.selectedIndex = 0;
+    function update() {
+      let n = 0;
+      for (const { el, platforms } of cards) {
+        el.hidden = !!platform.value && !platforms.includes(platform.value);
+        if (!el.hidden) n++;
+      }
+      status.textContent =
+        document.documentElement.lang === "zh"
+          ? `共 ${n} 个插件`
+          : n === 1
+            ? "1 plugin"
+            : `${n} plugins`;
+      const url = new URL(location.href);
+      for (const [key, value] of [
+        ["platform", platform.value],
+        ["sort", sort.value === "downloads" ? "" : sort.value],
+      ]) {
+        if (value) url.searchParams.set(key, value);
+        else url.searchParams.delete(key);
+      }
+      history.replaceState(null, "", url);
+    }
+    function reorder() {
+      cards.sort(({ el: { dataset: a } }, { el: { dataset: b } }) => {
+        if (sort.value === "published")
+          return b.published!.localeCompare(a.published!);
+        if (sort.value === "name") return a.name!.localeCompare(b.name!);
+        return Number(b.downloads) - Number(a.downloads);
+      });
+      grid.replaceChildren(...cards.map(({ el }) => el));
+      update();
+    }
+    platform.onchange = update;
+    sort.onchange = reorder;
+    browser.querySelector<HTMLElement>(".plugin-controls")!.hidden = false;
+    reorder();
+  }
+</script>

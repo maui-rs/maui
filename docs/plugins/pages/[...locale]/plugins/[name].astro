@@ -1,0 +1,224 @@
+---
+import { ArrowLeft, ArrowUpRight, Download, CalendarDays } from "@lucide/astro";
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import PluginIcon from "@plugins/PluginIcon.astro";
+import {
+  catalog,
+  externalLink,
+  formatDate,
+  platformLabel,
+  type Plugin,
+} from "@plugins/plugins";
+import { pluginReadme } from "@plugins/plugin-readme.mjs";
+import "@plugins/plugins.css";
+
+export function getStaticPaths() {
+  return catalog.plugins.flatMap((plugin) =>
+    [undefined, "zh"].map((locale) => ({
+      params: { locale, name: plugin.name },
+      props: { plugin },
+    })),
+  );
+}
+interface Props {
+  plugin: Plugin;
+}
+const { plugin } = Astro.props;
+const zh = Astro.params.locale === "zh";
+const t = (en: string, cn: string) => (zh ? cn : en);
+const base = zh ? "/zh/plugins/" : "/plugins/";
+const docs = zh ? "/docs/zh/" : "/docs/";
+const crate = "https://crates.io/crates/" + plugin.name;
+const resources = [
+  ["crates.io", crate],
+  [
+    t("API docs", "API 文档"),
+    externalLink(plugin.documentation) ??
+      "https://docs.rs/" + plugin.name + "/" + plugin.version + "/",
+  ],
+  [t("Repository", "源代码"), externalLink(plugin.repository)],
+  [t("Homepage", "主页"), externalLink(plugin.homepage)],
+];
+const providers = Object.entries(plugin.providers);
+const readme = pluginReadme(plugin.readme);
+const sections = [
+  ["readme", t("Readme", "介绍")],
+  ["install", t("Installation", "安装")],
+  ["versions", t("Versions", "版本")],
+];
+const downloads = new Intl.NumberFormat(zh ? "zh-CN" : "en").format(
+  plugin.downloads,
+);
+---
+
+<BaseLayout
+  title={plugin.name + " — MAUI " + t("Plugins", "插件")}
+  description={plugin.description || plugin.name}
+>
+  <main id="main-content" tabindex="-1" class="plugins wrap plugin-detail">
+    <a class="plugin-link" href={base}>
+      <ArrowLeft size={16} />
+      {t("All plugins", "全部插件")}
+    </a>
+    <header data-pagefind-body data-pagefind-filter="section:plugins">
+      <div class="package-title">
+        <PluginIcon name={plugin.name} />
+        <h1 data-pagefind-meta="title">{plugin.name}</h1>
+        <span>{plugin.version}</span>
+      </div>
+      {plugin.description && <p>{plugin.description}</p>}
+      <div class="plugin-tags">
+        {plugin.platforms.map((platform) => (
+          <span>{platformLabel(platform, zh)}</span>
+        ))}
+      </div>
+      {plugin.keywords.length > 0 && (
+        <span class="sr-only">{plugin.keywords.join(" ")}</span>
+      )}
+    </header>
+    <div class="plugin-columns">
+      <div>
+        <nav class="package-tabs" aria-label={t("Plugin details", "插件详情")}>
+          {sections.map(([key, label]) => (
+            <a href={"#" + key}>{label}</a>
+          ))}
+        </nav>
+        <section
+          id="readme"
+          class="article-body package-panel"
+          aria-label={sections[0][1]}
+        >
+          {readme ? (
+            <div set:html={readme} />
+          ) : (
+            <p>{t("This package has no README.", "此包未提供 README。")}</p>
+          )}
+        </section>
+        <section id="install" class="article-body package-panel">
+          <h2>{t("Add to your app", "添加到应用")}</h2>
+          <p>
+            {t(
+              "Run this command in your app directory.",
+              "在应用目录中执行以下命令。",
+            )}
+          </p>
+          <pre data-language="sh"><code>{"maui add "+plugin.name}</code></pre>
+          <p>
+            {t(
+              "Or add the dependency to your app’s Cargo.toml.",
+              "也可以在应用的 Cargo.toml 中添加依赖。",
+            )}
+          </p>
+          <pre data-language="toml"><code>{`[dependencies]\n${plugin.name} = "${plugin.version}"`}</code></pre>
+          <a href={docs + "extensions/#services"}>
+            {t("Use a plugin from Rust", "在 Rust 中调用插件")}
+          </a>
+        </section>
+        <section id="versions" class="article-body package-panel">
+          <h2>{t("Recent releases", "最近版本")}</h2>
+          <ul class="release-list">
+            {plugin.versions.map((release) => (
+              <li>
+                <a href={crate + "/" + release.number}>{release.number}</a>
+                <time datetime={release.date}>
+                  {formatDate(release.date, zh)}
+                </time>
+              </li>
+            ))}
+          </ul>
+          <a class="plugin-link" href={crate + "/versions"}>
+            {t("All versions on crates.io", "在 crates.io 查看全部版本")}{" "}
+            <ArrowUpRight size={15} />
+          </a>
+        </section>
+      </div>
+      <aside class="package-facts">
+        <div class="card-stats">
+          <span>
+            <Download size={15} />
+            {downloads} {t("downloads", "次下载")}
+          </span>
+          <span>
+            <CalendarDays size={15} />
+            <time datetime={plugin.published}>
+              {formatDate(plugin.published, zh)}
+            </time>
+          </span>
+        </div>
+        <div class="install-command code-frame">
+          <pre>{"maui add "+plugin.name}</pre>
+          <button class="copy">{t("Copy", "复制")}</button>
+        </div>
+        <dl>
+          <div>
+            <dt>maui_plugin</dt>
+            <dd>{plugin.sdk}</dd>
+          </div>
+          {plugin.rust && (
+            <div>
+              <dt>Rust</dt>
+              <dd>{plugin.rust}+</dd>
+            </div>
+          )}
+          {plugin.license && (
+            <div>
+              <dt>{t("License", "许可证")}</dt>
+              <dd>{plugin.license}</dd>
+            </div>
+          )}
+          {plugin.implements && (
+            <div>
+              <dt>{t("Implements", "实现接口")}</dt>
+              <dd>{plugin.implements}</dd>
+            </div>
+          )}
+        </dl>
+        {providers.length > 0 && (
+          <>
+            <h2>{t("Platform packages", "平台实现包")}</h2>
+            <dl>
+              {providers.map(([id, pkg]) => (
+                <div>
+                  <dt>{platformLabel(id, zh)}</dt>
+                  <dd>
+                    {catalog.plugins.some((p) => p.name === pkg) ? (
+                      <a href={base + pkg + "/"}>{pkg}</a>
+                    ) : (
+                      pkg
+                    )}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </>
+        )}
+        <div class="package-links">
+          {resources.map(
+            ([label, href]) =>
+              href && (
+                <a href={href} rel="nofollow ugc noreferrer">
+                  {label}
+                  <ArrowUpRight size={16} />
+                </a>
+              ),
+          )}
+        </div>
+      </aside>
+    </div>
+  </main>
+</BaseLayout>
+<script>
+  const tabs = Array.from(
+    document.querySelectorAll<HTMLAnchorElement>(".package-tabs a"),
+  );
+  function selectPanel() {
+    const selected = tabs.find((tab) => tab.hash === location.hash) ?? tabs[0];
+    for (const tab of tabs) {
+      if (tab === selected) tab.setAttribute("aria-current", "location");
+      else tab.removeAttribute("aria-current");
+      document.getElementById(tab.hash.slice(1))!.hidden = tab !== selected;
+    }
+  }
+  window.addEventListener("hashchange", selectPanel);
+  selectPanel();
+</script>
