@@ -10,9 +10,9 @@ fi
 read -r -a packages <<< "$selection"
 echo "Testing $selection"
 if [[ "$selection" == *"--workspace"* || "$selection" == *"-p maui_cli"* ]]; then
-    # Generated projects run offline in the CLI tests.
+    # Generated projects run cargo metadata offline across all targets.
     rustup target add wasm32-wasip1 wasm32-unknown-unknown
-    cargo fetch --locked --target wasm32-wasip1 --target wasm32-unknown-unknown
+    cargo fetch --locked
 fi
 
 export MAUI_LEAK_DETECTION=1 RUST_LOG=info
