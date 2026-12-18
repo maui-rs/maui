@@ -1,0 +1,192 @@
+<div class="art" aria-hidden="true">
+  <div class="sculpture">
+    <div class="layer violet"></div>
+    <div class="layer aqua"></div>
+    <div class="layer sapphire">
+      <svg viewBox="0 0 360 360" fill="none">
+        <defs>
+          <linearGradient
+            id="snow"
+            x1="126"
+            x2="172"
+            y1="80"
+            y2="278"
+            gradientUnits="userSpaceOnUse"
+          >
+            <stop stop-color="white"></stop>
+            <stop offset=".5" stop-color="#f4fcff"></stop>
+            <stop offset="1" stop-color="#c6e8ff"></stop>
+          </linearGradient>
+          <linearGradient
+            id="fold"
+            x1="222"
+            x2="158"
+            y1="130"
+            y2="168"
+            gradientUnits="userSpaceOnUse"
+          >
+            <stop stop-color="white"></stop>
+            <stop offset="1" stop-color="#abd4fd"></stop>
+          </linearGradient>
+        </defs>
+        <g stroke-width="42" stroke-linejoin="round" stroke-linecap="round">
+          <path
+            d="M180 173 204 120Q226 71 248 126L292 244"
+            stroke="url(#fold)"
+          ></path>
+          <path
+            d="M67 244 113 122Q136 71 159 128L205 241"
+            stroke="url(#snow)"
+          ></path>
+        </g>
+      </svg>
+    </div>
+    <div class="layer gloss"></div>
+  </div>
+</div>
+
+<style>
+  .art {
+    position: relative;
+    aspect-ratio: 1.18;
+    width: 100%;
+    display: grid;
+    place-items: center;
+    perspective: 1200px;
+    isolation: isolate;
+  }
+  .art::before {
+    content: "";
+    position: absolute;
+    inset: 81% 8% 1% 16%;
+    background: radial-gradient(
+      ellipse,
+      #3e52cb48,
+      #3975e325 36%,
+      transparent 68%
+    );
+    filter: blur(16px);
+    transform: rotate(-6deg);
+  }
+  .sculpture {
+    width: 62%;
+    aspect-ratio: 1;
+    position: relative;
+    transform-style: preserve-3d;
+    transform: translateX(-5%) rotateX(17deg) rotateY(-30deg) rotateZ(12deg);
+    transition: transform 0.8s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .layer {
+    position: absolute;
+    inset: 0;
+    border-radius: 25%;
+    border: 1px solid #ffffffed;
+    box-shadow:
+      inset 1px 2px 3px 1px #fff,
+      inset 0 -2px 4px #fff9,
+      inset 0 0 18px 4px #fff7,
+      0 1px 1px #3764d85c,
+      0 12px 24px -10px #1c47d958;
+    overflow: hidden;
+  }
+  .violet {
+    transform: translate3d(19%, -7%, -66px) rotate(13deg);
+    background: linear-gradient(
+      125deg,
+      #e8d7ff6e 18%,
+      #ae84fc88 62%,
+      #6641fe77
+    );
+    box-shadow:
+      inset 2px 3px 6px #fff,
+      inset -2px -1px 4px #fbfafece,
+      inset -14px -5px 25px #6f38fb5e,
+      2px 2px 1.5px #725de589;
+  }
+  .aqua {
+    transform: translate3d(10%, -4%, -29px) rotate(6deg);
+    background: linear-gradient(
+      160deg,
+      #fffe 0%,
+      #74e6ffe3 36%,
+      #2a86f9e0 72%,
+      #5349ffec
+    );
+    box-shadow:
+      inset -3px -1px 4px #dbefff,
+      inset 1px 4px 8px white,
+      7px 10px 24px #2739ba5c;
+  }
+  .sapphire {
+    background:
+      radial-gradient(
+        ellipse 80% 90% at 6% 0%,
+        #c0feff 0,
+        #43d6ff 37%,
+        transparent 85%
+      ),
+      linear-gradient(145deg, #0079fe 16%, #0252f7 52%, #3125dd 86%);
+    transform: translateZ(1px);
+    box-shadow:
+      inset 0 2px 4px 1px #fff,
+      inset 0 -3px 5px #85d9ffab,
+      inset -2px 0 12px #9fc9ff85,
+      2px 4px 0 #0556d7a8,
+      5px 18px 36px -9px #1247ced9;
+  }
+  .sapphire::before,
+  .sapphire::after {
+    content: "";
+    position: absolute;
+    inset: 43% -56% -80% -36%;
+    transform: rotate(-27deg);
+    border-radius: 44%;
+    background: linear-gradient(
+      174deg,
+      #96feff70,
+      #54d7ff25 23%,
+      transparent 47%
+    );
+    box-shadow: inset 0 1px 2px #d2ffff87;
+  }
+  .sapphire::after {
+    inset: 60% -20% -75% -35%;
+    transform: rotate(22deg);
+    background: linear-gradient(180deg, #8bcaff44, #0f61fdb0 26%, #ac67ff70);
+    box-shadow: inset 0 1px 4px #ffffff57;
+  }
+  .sapphire svg {
+    position: relative;
+    z-index: 1;
+    filter: drop-shadow(0 3px 1px #9ec6f7) drop-shadow(0 10px 9px #082aa766);
+  }
+  .gloss {
+    transform: translateZ(5px);
+    background: linear-gradient(
+      132deg,
+      #fff5 1%,
+      #fff0 35%,
+      #fff0 62%,
+      #ccdfff31 79%,
+      #fff1 96%
+    );
+    box-shadow:
+      inset 2px 2px 3px #fff,
+      inset 0 -2px 5px #d8ebffb0,
+      inset 0 -8px 22px #a4cdfe65;
+    border-color: #c1edffb8;
+  }
+  .gloss::after {
+    content: "";
+    position: absolute;
+    inset: -40% -50% 64% -42%;
+    transform: rotate(-26deg);
+    border-radius: 50%;
+    background: linear-gradient(135deg, #fffa, #fff1);
+  }
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .art:hover .sculpture {
+      transform: translateX(-5%) rotateX(10deg) rotateY(-21deg) rotateZ(7deg);
+    }
+  }
+</style>

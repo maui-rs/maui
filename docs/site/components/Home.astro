@@ -1,0 +1,239 @@
+---
+import { existsSync, readFileSync } from "node:fs";
+import {
+  ArrowRight,
+  ArrowUpRight,
+  ChevronRight,
+  CodeXml,
+  Terminal,
+  BookOpen,
+  Layers,
+  Puzzle,
+  Monitor,
+  Smartphone,
+  Globe,
+  MessageCircle,
+} from "@lucide/astro";
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import { isChinese } from "@/lib/locale";
+import Artwork from "./Artwork.astro";
+
+const zh = isChinese(Astro.url.pathname);
+const docs = zh ? "/docs/zh/" : "/docs/";
+const minOhosApi = readFileSync(
+  "../crates/platforms/maui_platform_ohos/Cargo.toml",
+  "utf8",
+).match(/^min-api-version = (\d+)$/m)?.[1];
+if (!minOhosApi) throw new Error("Missing HarmonyOS API level");
+const demo = existsSync("public/demos/counter/index.html");
+const text = (en: string, cn: string) => (zh ? cn : en);
+const description = text(
+  "One GPU-accelerated UI, nine targets. Run natively on desktop and mobile, and use WebAssembly in browsers and mini programs.",
+  "一套 GPU 加速的界面，覆盖九个目标平台。在桌面和移动端原生运行，通过 WebAssembly 直达浏览器和小程序。",
+);
+const guides = [
+  {
+    href: "concepts/overview/",
+    icon: Layers,
+    name: text("Core concepts", "核心概念"),
+    body: text(
+      "Keep state in Rust and update views as it changes.",
+      "用 Rust 管理状态，让视图随数据变化而更新。",
+    ),
+  },
+  {
+    href: "patterns/",
+    icon: CodeXml,
+    name: text("UI patterns", "界面示例"),
+    body: text(
+      "Compose layouts, style text and handle clicks.",
+      "组合弹性布局与网格，控制文字样式和点击交互。",
+    ),
+  },
+  {
+    href: "extensions/",
+    icon: Puzzle,
+    name: text("Plugins", "插件与服务"),
+    body: text(
+      "Call native APIs through a typed Rust interface.",
+      "用类型安全的 Rust 接口调用各平台原生 API。",
+    ),
+  },
+];
+const platforms = [
+  [Monitor, "macOS", "12.0+", "Metal", "macos/"],
+  [Monitor, "Windows", "10+", "Direct3D 11", "windows/"],
+  [Monitor, "Linux", "—", "X11 / Wayland", "linux/"],
+  [Monitor, "FreeBSD", "—", "X11 / Wayland", "freebsd/"],
+  [Globe, text("Web", "浏览器"), "—", "WebGPU / WebGL2", "web/"],
+  [Smartphone, "iOS / iPadOS", "15.0+", "Metal", "ios/"],
+  [Smartphone, "Android", "API 21+", "Vulkan / OpenGL ES 3.0", "android/"],
+  [
+    Smartphone,
+    "HarmonyOS",
+    `API ${minOhosApi}+`,
+    "Vulkan / OpenGL ES",
+    "harmonyos/",
+  ],
+  [
+    MessageCircle,
+    text("WeChat Mini Program", "微信小程序"),
+    "—",
+    text("Base library 3.7.1+", "基础库 3.7.1+"),
+    "mp-wechat/",
+  ],
+] as const;
+const commands = [
+  {
+    type: text("Application", "应用"),
+    body: "cargo install maui_cli\nmaui create hello_maui\ncd hello_maui\nmaui run",
+  },
+  {
+    type: text("Plugin", "插件"),
+    body: "cargo install maui_cli\nmaui create -t plugin device_info\ncd device_info\ncargo test",
+  },
+];
+---
+
+<BaseLayout
+  title={text(
+    "MAUI — Multi-platform App UI for Rust",
+    "MAUI — 用 Rust 构建跨平台应用",
+  )}
+  {description}
+>
+  <main id="main-content" tabindex="-1" class="home">
+    <section class="hero">
+      <div class="hero-inner wrap">
+        <div class="hero-copy">
+          <h1>
+            {zh ? "用 Rust 构建" : "Multi-platform"}
+            <br />
+            <span>{zh ? "跨平台应用" : "UI for Rust"}</span>
+          </h1>
+          <p>{description}</p>
+          <div class="actions">
+            <a class="action primary-action" href={docs}>
+              {text("Get started", "快速开始")}
+              <ArrowRight size={18} />
+            </a>
+            <a class="action secondary-action" href={docs + "examples/"}>
+              <BookOpen size={18} />
+              {text("Browse examples", "浏览示例")}
+            </a>
+          </div>
+        </div>
+        <Artwork />
+      </div>
+    </section>
+    <section class="setup wrap">
+      <div>
+        <h2>{text("Start a project", "创建项目")}</h2>
+        <p>
+          {text("Requires Rust 1.95 or later.", "需要 Rust 1.95 或更高版本。")}
+        </p>
+        <a class="inline-arrow" href={docs + "#create-a-project"}>
+          {text("Follow the tutorial", "查看快速入门")}
+          <ChevronRight size={16} />
+        </a>
+        {demo && (
+          <a class="inline-arrow" href="/demos/counter/">
+            {text("Try the Rust counter", "试用 Rust 计数器")}
+            <ArrowUpRight size={16} />
+          </a>
+        )}
+      </div>
+      <div class="terminal code-frame">
+        <div class="term-head">
+          <div>
+            <Terminal size={16} />
+            <span>{text("Terminal", "终端")}</span>
+          </div>
+          <div
+            role="group"
+            aria-label={text("Template", "选择模板")}
+            class="template-switch"
+          >
+            {commands.map(({ type }, i) => (
+              <button aria-pressed={i === 0 ? "true" : "false"}>{type}</button>
+            ))}
+          </div>
+        </div>
+        <div class="code-frame line">
+          {commands.map(({ body }, i) => <pre
+            data-commands={body}
+            hidden={i !== 0}
+          >
+                {body.split("\n").map((cmd) => (
+                  <code>{cmd}</code>
+                ))}
+              </pre>)}
+          <button class="copy">{text("Copy", "复制")}</button>
+        </div>
+      </div>
+    </section>
+    <section class="guide-cards wrap" aria-label={text("Guides", "开发指南")}>
+      {guides.map(({ href, icon: Icon, name, body }) => (
+        <a href={docs + href}>
+          <>
+            <Icon size={31} stroke-width={1.8} />
+            <h3>
+              {name}
+              <ChevronRight size={17} />
+            </h3>
+            <p>{body}</p>
+          </>
+        </a>
+      ))}
+    </section>
+    <section id="platforms" class="wrap platforms">
+      <h2 id="platforms-title">{text("Platform support", "平台支持")}</h2>
+      <div class="targets">
+        <table aria-labelledby="platforms-title">
+          <thead>
+            <tr>
+              <th scope="col">{text("Platform", "平台")}</th>
+              <th scope="col">{text("Minimum OS version", "最低系统版本")}</th>
+              <th scope="col">{text("Other requirements", "其他要求")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {platforms.map(([Icon, label, minimum, requirements, guide]) => (
+              <tr>
+                <th scope="row">
+                  <a href={docs + "platforms/" + guide}>
+                    <Icon size={19} />
+                    {label}
+                    <ChevronRight class="target-arrow" size={16} />
+                  </a>
+                </th>
+                <td>{minimum}</td>
+                <td>{requirements}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <footer class="wrap">
+      <span lang="en">Multi-platform App UI for Rust</span>
+      <a href="https://github.com/rust-maui/maui">GitHub</a>
+      <a href={docs + "community/"}>{text("Help", "帮助与反馈")}</a>
+    </footer>
+  </main>
+</BaseLayout>
+
+<script>
+  const choices = document.querySelectorAll(".template-switch button");
+  const snippets = document.querySelectorAll<HTMLElement>(
+    ".terminal .line:last-child pre",
+  );
+  choices.forEach((button, index) =>
+    button.addEventListener("click", () => {
+      choices.forEach((item, i) =>
+        item.setAttribute("aria-pressed", String(i === index)),
+      );
+      snippets.forEach((item, i) => (item.hidden = index !== i));
+    }),
+  );
+</script>
