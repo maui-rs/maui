@@ -57,8 +57,9 @@ impl Workspace {
             maui_build::validate_plugin_package(package)?;
         }
         let workspace: Self = serde_json::from_value(metadata)?;
+        // Cargo paths on Windows can lack the verbatim prefix returned by canonicalize.
         ensure!(
-            workspace.workspace_root == env::current_dir()?.canonicalize()?,
+            workspace.workspace_root.canonicalize()? == env::current_dir()?.canonicalize()?,
             "run in the root of the plugin workspace"
         );
         Ok(workspace)
@@ -166,9 +167,9 @@ pub(super) fn version(version: &Version) -> Result<()> {
                 workspace
                     .workspace_root
                     .join(dir)
-                    .canonicalize()?
                     .join("Cargo.toml")
-                    == package.manifest_path,
+                    .canonicalize()?
+                    == package.manifest_path.canonicalize()?,
                 "unexpected path for {}",
                 package.name
             );

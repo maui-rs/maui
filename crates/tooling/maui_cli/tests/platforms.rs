@@ -778,9 +778,16 @@ fn rejects_the_short_mini_program_id_and_packages_rust_and_typescript_together()
     };
     let files = list(&host);
     for path in ["index.ts", "mod.rs", "src/lib.rs"] {
-        assert!(files.lines().any(|line| line == path), "{files}");
+        assert!(
+            files.lines().any(|line| Path::new(line) == Path::new(path)),
+            "{files}"
+        );
     }
-    assert!(!list(&plugin).contains("platforms/mp-wechat/"));
+    assert!(
+        !list(&plugin)
+            .lines()
+            .any(|line| Path::new(line).starts_with("platforms/mp-wechat"))
+    );
 }
 
 #[test]
