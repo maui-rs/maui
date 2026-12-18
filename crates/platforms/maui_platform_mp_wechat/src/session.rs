@@ -47,8 +47,9 @@ impl TryFrom<u32> for Signal {
 }
 
 struct Running<P: Page> {
-    app: ApplicationHandle,
+    // Fields drop in declaration order. Release the page before its app checks for live handles.
     view: Entity<P>,
+    app: ApplicationHandle,
 }
 
 impl<P: Page> Running<P> {
@@ -161,7 +162,7 @@ impl<P: Page> Session<P> {
             );
             let view = app.update(|cx| cx.new(|_| P::default()));
             let root = view.clone();
-            let running = Running { app, view };
+            let running = Running { view, app };
             running.event(Event::Loaded {
                 query: data["query"].clone(),
                 width: a,
