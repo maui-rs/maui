@@ -2,12 +2,12 @@
 set -euo pipefail
 
 case "${1:-}" in
-    x11) export GPUI_TEST_COMPOSITOR=X11 ;;
-    wayland) export GPUI_TEST_COMPOSITOR=Wayland ;;
+    x11) export MAUI_TEST_COMPOSITOR=X11 ;;
+    wayland) export MAUI_TEST_COMPOSITOR=Wayland ;;
     *) echo "Usage: $0 x11|wayland" >&2; exit 2 ;;
 esac
 
-platform=(--locked -p gpui_platform --no-default-features --features "$1")
+platform=(--locked -p maui_platform --no-default-features --features "$1")
 cargo test "${platform[@]}" --test native --test lifecycle --no-run
 
 run_tests() {
@@ -46,9 +46,9 @@ if [[ "$1" == x11 ]]; then
     compositor_pid=$COPROC_PID
     read -r -t 15 display <&"${COPROC[0]}"
     export DISPLAY=":$display"
-    export GPUI_TEST_ISOLATED_DISPLAY="$DISPLAY"
+    export MAUI_TEST_ISOLATED_DISPLAY="$DISPLAY"
     # Keep exercising unmanaged X11 before testing EWMH requests.
-    unset GPUI_TEST_WINDOW_MANAGER
+    unset MAUI_TEST_WINDOW_MANAGER
     run_tests
     # Openbox runs its startup command after it takes over the display.
     openbox --sm-disable --startup "touch '$XDG_RUNTIME_DIR/openbox-ready'" &
@@ -65,9 +65,9 @@ if [[ "$1" == x11 ]]; then
     exit 1
 fi
 
-# GPUI needs a wl_seat even without input; Sway provides one under its headless backend.
+# MAUI needs a wl_seat even without input; Sway provides one under its headless backend.
 # Let the test windows request their own sizes instead of tiling them.
-printf 'xwayland disable\noutput HEADLESS-1 resolution 1024x768\nfor_window [app_id="^gpui-native-test$"] floating enable\n' > "$XDG_RUNTIME_DIR/sway.conf"
+printf 'xwayland disable\noutput HEADLESS-1 resolution 1024x768\nfor_window [app_id="^maui-native-test$"] floating enable\n' > "$XDG_RUNTIME_DIR/sway.conf"
 WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 WLR_RENDERER=pixman \
     sway -c "$XDG_RUNTIME_DIR/sway.conf" > "$XDG_RUNTIME_DIR/sway.log" 2>&1 &
 compositor_pid=$!
@@ -75,8 +75,8 @@ for attempt in {1..100}; do
     for socket in "$XDG_RUNTIME_DIR"/wayland-*; do
         if [[ -S "$socket" ]]; then
             export WAYLAND_DISPLAY="${socket##*/}"
-            export GPUI_TEST_ISOLATED_DISPLAY="$WAYLAND_DISPLAY"
-            export GPUI_TEST_WINDOW_MANAGER=1
+            export MAUI_TEST_ISOLATED_DISPLAY="$WAYLAND_DISPLAY"
+            export MAUI_TEST_WINDOW_MANAGER=1
             run_tests
             exit
         fi

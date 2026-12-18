@@ -12,7 +12,7 @@ if [[ "$target_dir" != /* ]]; then
     target_dir="$workspace/$target_dir"
 fi
 
-scratch="$(mktemp -d "${TMPDIR:-/tmp}/gpui-ios-smoke.XXXXXXXX")"
+scratch="$(mktemp -d "${TMPDIR:-/tmp}/maui-ios-smoke.XXXXXXXX")"
 device=''
 app_executable=''
 cleanup() {
@@ -62,8 +62,8 @@ print(runtime["identifier"], device_type["identifier"])
 PY
 read -r runtime device_type < "$scratch/selection"
 
-bash crates/gpui_platform_ios/examples/ios/build-simulator.sh --locked
-app="$target_dir/gpui-ios-example/GPUIIosExample.app"
+bash crates/platforms/maui_platform_ios/examples/ios/build-simulator.sh --locked
+app="$target_dir/maui-ios-example/MAUIIosExample.app"
 bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")"
 app_executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")"
 export IPHONEOS_DEPLOYMENT_TARGET
@@ -90,6 +90,6 @@ ps -ww -p "$pid" -o stat= -o comm= | awk -v executable="$app_executable" '
 xcrun simctl io "$device" screenshot "$diagnostics/example.png" || echo 'Could not capture screenshot' >&2
 
 export CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUNNER="xcrun simctl spawn $device"
-cargo test --locked -p gpui_platform_ios --target "$target" --lib --test text_input \
+cargo test --locked -p maui_platform_ios --target "$target" --lib --test text_input \
     --no-fail-fast | tee "$diagnostics/tests.log"
 grep -Fxq 'UIKit text input native protocol smoke test passed' "$diagnostics/tests.log"

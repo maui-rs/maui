@@ -67,11 +67,16 @@ jobs:
           packages=$(.github/scripts/test-packages.sh "${crates[@]}")
           echo "Testing $packages"
           echo "PACKAGES=$packages" >> "$GITHUB_ENV"
+          if [[ "$packages" == *"--workspace"* || "$packages" == *"-p maui_cli"* ]]; then
+            # CLI tests build generated projects offline, including the Mini Program.
+            rustup target add wasm32-wasip1
+            cargo fetch --locked --target wasm32-wasip1
+          fi
       - &workspace_tests
         name: Run tests
         # `test-support` doesn't compile in entity leak tracking, so without
-        # this, leak assertions outside gpui's own unit tests check nothing.
-        # `#[gpui::test]` installs a logger filtered by `RUST_LOG`, and nextest
+        # this, leak assertions outside maui's own unit tests check nothing.
+        # `#[maui::test]` installs a logger filtered by `RUST_LOG`, and nextest
         # prints a test's captured output only when it fails.
         #
         # Like `cargo test`, nextest also builds every example, and sccache
@@ -84,7 +89,7 @@ jobs:
         run: |
           read -r -a packages <<< "$PACKAGES"
           cargo nextest run --locked "${packages[@]}" --no-fail-fast --no-tests=warn ${{ runner.os != 'Linux' && '--lib --bins --tests' || '' }}
-      # Changing leak detection reruns gpui's build script and rebuilds dependents.
+      # Changing leak detection reruns maui's build script and rebuilds dependents.
       - name: Run doctests
         if: ${{ !cancelled() }}
         env:
@@ -102,29 +107,29 @@ jobs:
     if: inputs.macos
     name: Tests (macOS)
     runs-on: macos-15
-    env: { GPUI_TEST_WINDOW_MANAGER: '1' }
+    env: { MAUI_TEST_WINDOW_MANAGER: '1' }
     timeout-minutes: 60
     steps: &desktop_test_steps
       - *checkout
       - *setup
       - name: Check the Windows backend without default features
         if: runner.os == 'Windows'
-        run: cargo check --locked -p gpui_platform --no-default-features
+        run: cargo check --locked -p maui_platform --no-default-features
       - *install_nextest
       - *test_packages
       - *workspace_tests
       - name: Test isolated clipboard round trips
         env:
           GPUI_LEAK_DETECTION: *leak_detection
-          GPUI_TEST_RUNNER: ${{ runner.environment }}
-        run: 'cargo test --locked -p gpui_platform --features test-support --test native clipboard::'
+          MAUI_TEST_RUNNER: ${{ runner.environment }}
+        run: 'cargo test --locked -p maui_platform --features test-support --test native clipboard::'
       - *cache_stats
 
   windows_tests:
     if: inputs.windows
     name: Tests (Windows)
     runs-on: windows-2022
-    env: { GPUI_TEST_WINDOW_MANAGER: '1' }
+    env: { MAUI_TEST_WINDOW_MANAGER: '1' }
     timeout-minutes: 60
     steps: *desktop_test_steps
 
@@ -148,13 +153,13 @@ jobs:
     steps:
       - *checkout
       - *setup
-      # Benchmarks measure GPUI as applications build it, so `bench-support`
+      # Benchmarks measure MAUI as applications build it, so `bench-support`
       # must not turn on `test-support`.
       - name: Check that bench-support doesn't enable test-support
         run: |
-          feature_tree=$(cargo tree --locked -p gpui_platform --features bench-support -e normal,build,dev,features)
+          feature_tree=$(cargo tree --locked -p maui_platform --features bench-support -e normal,build,dev,features)
           if grep -F 'feature "test-support"' <<< "$feature_tree"; then
-            echo 'gpui_platform/bench-support must not enable test-support.' >&2
+            echo 'maui_platform/bench-support must not enable test-support.' >&2
             exit 1
           fi
       - run: cargo clippy --locked --workspace --release --all-targets --all-features -- --deny warnings

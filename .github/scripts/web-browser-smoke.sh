@@ -4,8 +4,8 @@ set -euo pipefail
 workspace="$(pwd -P)"
 diagnostics="$workspace/target/ci-web"
 mkdir -p "$diagnostics"
-"$workspace/script/sync-lockfile" "$workspace/crates/gpui_platform_web/examples/hello_web"
-cd "$workspace/crates/gpui_platform_web/examples/hello_web"
+"$workspace/script/sync-lockfile" "$workspace/crates/platforms/maui_platform_web/examples/hello_web"
+cd "$workspace/crates/platforms/maui_platform_web/examples/hello_web"
 : "${CHROME_BINARY:?Set CHROME_BINARY to the Chromium executable path}"
 export CHROME_BINARY
 export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_INCREMENTAL=false
@@ -25,7 +25,7 @@ cargo build --locked --target wasm32-unknown-unknown --bins --message-format=jso
     jq -rs '[.[] | select(.reason == "compiler-artifact")] |
         "Gallery Cargo artifacts: \(map(select(.fresh)) | length) fresh, \(map(select(.fresh | not)) | length) rebuilt"'
 
-scratch="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/gpui-web-smoke.XXXXXXXX")"
+scratch="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/maui-web-smoke.XXXXXXXX")"
 index="$(mktemp "$PWD/.smoke-index.XXXXXXXX")"
 trunk_pid=''
 cleanup() {
@@ -97,5 +97,5 @@ if (( attempt == 900 )); then
 fi
 
 for test in test_queue.mjs test_http_client.mjs test_canvas_fallback.mjs; do
-    GPUI_BROWSER_OUTPUT="$scratch/${test%.mjs}" timeout 180s node "$test" "$origin"
+    MAUI_BROWSER_OUTPUT="$scratch/${test%.mjs}" timeout 180s node "$test" "$origin"
 done

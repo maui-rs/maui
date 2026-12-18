@@ -61,7 +61,7 @@ jobs:
       - name: Check the backend in isolation
         env:
           BACKEND: ${{ matrix.backend }}
-        run: cargo check --locked -p gpui_platform --no-default-features --features "$BACKEND"
+        run: cargo check --locked -p maui_platform --no-default-features --features "$BACKEND"
       - name: Run native window and lifecycle tests
         env:
           BACKEND: ${{ matrix.backend }}
@@ -100,10 +100,10 @@ jobs:
             export CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 RUST_BACKTRACE=1
             cat .cargo/ci-config.toml >> .cargo/config.toml
             freebsd-version -ku
-            cargo build --locked -p gpui_platform --no-default-features
-            cargo test --locked -p gpui_platform_linux --no-default-features --features x11 --lib
+            cargo build --locked -p maui_platform --no-default-features
+            cargo test --locked -p maui_platform_linux --no-default-features --features x11 --lib
             bash .github/scripts/linux-window-tests.sh x11
-            cargo test --locked -p gpui_platform_linux --no-default-features --features wayland --lib
+            cargo test --locked -p maui_platform_linux --no-default-features --features wayland --lib
             bash .github/scripts/linux-window-tests.sh wayland
 
   wasm:
@@ -124,7 +124,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: &gallery_cache
           path: |
-            crates/gpui_platform_web/examples/hello_web/target
+            crates/platforms/maui_platform_web/examples/hello_web/target
             ~/.cache/trunk
           key: wasm-gallery-v2-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
           restore-keys: wasm-gallery-v2-
@@ -135,11 +135,35 @@ jobs:
       - name: Check single-threaded Wasm on the workspace toolchain
         run: |
           rustup target add wasm32-unknown-unknown
-          cargo check --locked -p gpui_platform_web --no-default-features --target wasm32-unknown-unknown
+          cargo check --locked -p maui_platform_web --no-default-features --target wasm32-unknown-unknown
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
         with:
           node-version: '24.23.0'
           package-manager-cache: false
+      - name: Render the generated WeChat counter and exercise WXML taps
+        run: |
+          export RUSTUP_TOOLCHAIN="$(rustup show active-toolchain | cut -d' ' -f1)"
+          rustup target add wasm32-wasip1
+          cargo build --locked -p maui_cli
+          export PATH="${CARGO_TARGET_DIR:-$PWD/target}/debug:$PATH"
+          tools="$RUNNER_TEMP/mp-wechat-tools"
+          npm install --prefix "$tools" --ignore-scripts --no-audit --no-fund \
+            typescript@5.9.3 miniprogram-compiler@0.2.3 miniprogram-simulate@1.7.0 jsdom@31.3.0
+          app="$RUNNER_TEMP/mp_wechat_counter"
+          maui create "$app" --platforms=mp-wechat
+          (cd "$app" && maui build mp-wechat --release)
+          NODE_PATH="$tools/node_modules" node crates/platforms/maui_platform_mp_wechat/tests/render.cjs \
+            "$app/build/mp-wechat"
+          fixture="$PWD/crates/platforms/maui_platform_mp_wechat/tests/form"
+          form="$RUNNER_TEMP/mp_wechat_form"
+          maui create "$form" --platforms=mp-wechat
+          cp "$fixture/ui.rs" "$form/src/ui.rs"
+          cp "$fixture/page.rs" "$form/platforms/mp-wechat/wasm/lib.rs"
+          cp "$fixture"/{app.json,logo.svg} "$form/platforms/mp-wechat/"
+          (cd "$form" && maui build mp-wechat --release)
+          NODE_PATH="$tools/node_modules" node crates/platforms/maui_platform_mp_wechat/tests/render.cjs \
+            "$form/build/mp-wechat" form
+          PATH="$tools/node_modules/.bin:$PATH" cargo test --locked -p maui_cli --test platforms rust_page_receives_async_plugin_replies_and_ignores_late_completion -- --ignored --exact
       - name: Install Trunk and Chromium
         env:
           TRUNK_VERSION: '0.21.14'
@@ -166,6 +190,10 @@ jobs:
           ./chrome-linux64/chrome --version
           echo "$tools" >> "$GITHUB_PATH"
           echo "CHROME_BINARY=$tools/chrome-linux64/chrome" >> "$GITHUB_ENV"
+      - name: Check MAUI WebGL 2 pixels, input and fallback in Chromium
+        run: |
+          node crates/platforms/maui_platform_mp_wechat/tests/webgl.cjs "$RUNNER_TEMP/mp_wechat_counter/build/mp-wechat"
+          node crates/platforms/maui_platform_mp_wechat/tests/webgl.cjs "$RUNNER_TEMP/mp_wechat_form/build/mp-wechat" form
       - name: Build atomic Wasm and run browser tests
         run: bash .github/scripts/web-browser-smoke.sh
       - name: Upload browser diagnostics
