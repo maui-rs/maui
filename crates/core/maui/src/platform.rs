@@ -1459,8 +1459,11 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     }
     fn restore_native_window_state(&self, _state: &[u8]) {}
 
+    /// Returns a null handle for virtual windows without a native Win32 window.
     #[cfg(target_os = "windows")]
-    fn get_raw_handle(&self) -> windows::Win32::Foundation::HWND;
+    fn get_raw_handle(&self) -> windows::Win32::Foundation::HWND {
+        windows::Win32::Foundation::HWND::default()
+    }
 
     fn show_window_menu(&self, _position: Point<Pixels>) {}
 

@@ -534,3 +534,26 @@ impl PlatformWindow for PageWindow {
     }
     fn update_ime_position(&self, _: Bounds<Pixels>) {}
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{PagePlatform, PageWindow};
+    #[cfg(target_os = "windows")]
+    use maui::PlatformWindow;
+    use raw_window_handle::{HandleError, HasDisplayHandle, HasWindowHandle};
+
+    #[test]
+    fn canvas_has_no_native_window_handle() {
+        let window = PageWindow(PagePlatform::new());
+        assert!(matches!(
+            window.window_handle(),
+            Err(HandleError::Unavailable)
+        ));
+        assert!(matches!(
+            window.display_handle(),
+            Err(HandleError::Unavailable)
+        ));
+        #[cfg(target_os = "windows")]
+        assert!(window.get_raw_handle().0.is_null());
+    }
+}
