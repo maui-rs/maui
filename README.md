@@ -1,97 +1,64 @@
-# GPUI
+# MAUI
 
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](https://github.com/zed-industries/gpui/blob/main/LICENSE-APACHE)
-[![Crates.io](https://img.shields.io/crates/v/gpui.svg)](https://crates.io/crates/gpui)
-[![Downloads](https://img.shields.io/crates/d/gpui.svg)](https://crates.io/crates/gpui)
-[![Docs](https://docs.rs/gpui/badge.svg)](https://docs.rs/gpui)
-[![Discord](https://img.shields.io/badge/discord-%23gpui-7389D8.svg?logo=discord&logoColor=ffffff)](https://discord.com/invite/zedindustries)
+English · [简体中文](https://github.com/rust-maui/maui/blob/main/README-ZH.md)
 
-## What is GPUI?
+**Multi-platform App UI for Rust, built on GPUI**
 
-GPUI is a GPU-accelerated UI framework for Rust from the creators of [Zed](https://zed.dev) and [Delta](https://delta.dev). It runs natively on macOS, Windows, Linux, and FreeBSD, and in the browser via WebAssembly. iOS support is experimental. GPUI is free and open source under Apache-2.0.
+- **High performance** — MAUI draws text, images and vector paths in batches on the GPU.
+- **On-demand rendering** — MAUI redraws only when needed to reduce resource use at idle.
+- **Native extensions** — Call native APIs through type-safe Rust plugins.
+- **Cross-platform support** — One set of Rust views runs on desktop, mobile, the web and Mini Programs.
 
-## Pre-1.0 Status
+## Platform support
 
-GPUI is pre-1.0 and evolves actively alongside Zed and Delta, so releases can include breaking API changes.
+| Platform | Minimum OS version | Other requirements |
+| --- | --- | --- |
+| [macOS](https://github.com/rust-maui/maui/blob/main/docs/src/platforms/macos.md) | 12.0+ | Metal |
+| [Windows](https://github.com/rust-maui/maui/blob/main/docs/src/platforms/windows.md) | 10+ | Direct3D 11 |
+| [Linux](https://github.com/rust-maui/maui/blob/main/docs/src/platforms/linux.md) | — | Wayland or X11 |
+| [FreeBSD](https://github.com/rust-maui/maui/blob/main/docs/src/platforms/freebsd.md) | — | Wayland or X11 |
+| [iOS / iPadOS](https://github.com/rust-maui/maui/blob/main/docs/src/platforms/ios.md) | 15.0+ | Metal |
+| [Android](https://github.com/rust-maui/maui/blob/main/docs/src/platforms/android.md) | API 21+ | Vulkan or OpenGL ES 3.0 |
+| [HarmonyOS](https://github.com/rust-maui/maui/blob/main/docs/src/platforms/harmonyos.md) | API 22+ | Vulkan or OpenGL ES |
+| [Web](https://github.com/rust-maui/maui/blob/main/docs/src/platforms/web.md) | — | WebGPU or WebGL2 |
+| [WeChat Mini Program](https://github.com/rust-maui/maui/blob/main/docs/src/platforms/mp-wechat.md) | — | Base library 3.7.1+ |
 
-**Rust version:** GPUI makes no guarantees about a minimum supported Rust version (MSRV) and tracks the latest stable release (`rustup update stable`). [Multithreaded web builds](https://gpui.rs/docs/platforms/web/), the default on web, require nightly Rust.
+## Quick start
 
-## Design Goals
-
-* **Fast:** Draws directly on each platform's graphics API (`Metal`, `DirectX 11`, `wgpu`, WebAssembly) at 120fps.
-* **Familiar layout & styling:** Flexbox layout alongside spacing, colors, borders, and hover states written as Rust method calls that read like Tailwind classes.
-* **Declarative views, explicit state:** Views build element trees from state like React, without a Virtual DOM or hooks: update a plain Rust struct, call `cx.notify()`, and GPUI draws the next frame.
-* **Proven in production:** Powers [Zed](https://zed.dev) and [Delta](https://delta.dev) every millisecond across desktop and the web.
-
-## Start a desktop app
-
-Install the [system dependencies](https://gpui.rs/docs/installation/#system-dependencies) for your OS, then run:
+Install [Rust 1.95+](https://rustup.rs/) and the [build tools for your OS](https://github.com/rust-maui/maui/blob/main/docs/src/quick-start.md).
 
 ```sh
-cargo new my-app
-cd my-app
-cargo add gpui gpui_platform --features gpui_platform/font-kit,gpui_platform/wayland,gpui_platform/x11
+cargo install maui_cli
+maui create hello_maui
+cd hello_maui
+maui run
 ```
 
-`gpui` provides the UI types. [`gpui_platform`](https://crates.io/crates/gpui_platform) connects them to your OS. Upgrade both crates together.
+## A view in Rust
 
-To open a window, replace `src/main.rs` with the [quick start example](https://gpui.rs/docs/#write-main) and run `cargo run`.
+Try this simplified version of the counter in `src/ui.rs`.
 
-## Docs
+```rust
+use maui::{Window, div, prelude::*};
 
-* **[Get Started Guide](https://gpui.rs/get-started):** Set up your platform toolchain and open your first interactive window.
-* **[Documentation](https://gpui.rs/docs/):** Guides on entities, contexts, views and elements, actions, async, accessibility, and testing.
-* **[GPUI Rust API Docs (`docs.rs`)](https://docs.rs/gpui):** Searchable reference for every GPUI type, trait, and styling method.
-* **[Official Examples](https://github.com/zed-industries/gpui/tree/main/crates/gpui/examples):** Runnable examples covering layout, text input, virtualized lists, custom shaders, menus, and AccessKit (`cargo run -p gpui --example hello_world`).
+#[derive(Default)]
+pub struct Counter(u32);
 
-## Optional Dependency Patches
-
-Some of GPUI's transitive dependencies have bugs that are fixed in forks but not in any release GPUI can use yet. GPUI doesn't apply these fixes itself, because Cargo ignores `[patch]` sections from dependencies. If you need a fix, add the matching entry to your application's root `Cargo.toml`:
-
-```toml
-[patch.crates-io]
-# Linux: limits idle callbacks to about 10 ms per event-loop dispatch, so a flood
-# of them can't starve input and display events. Not in any calloop release.
-calloop = { git = "https://github.com/zed-industries/calloop", rev = "3759371fee14c40066d64777e2a36b6ffcc22590" }
-
-# Linux and other EGL users: returns an error instead of panicking when an EGL call
-# fails but eglGetError reports EGL_SUCCESS, which some drivers do. Not upstream.
-khronos-egl = { git = "https://github.com/zed-industries/khronos-egl", rev = "42214b36347b108fd9630ca6254b96dde59e04fe" }
-
-# Windows with the `screen-capture` feature, GPUI 0.3.0 and earlier only: fixes
-# monitor names in the screen capture source list. Upstream fixed this in
-# windows-capture 2.x (NiiightmareXD/windows-capture#148), but scap still depends
-# on 1.x. Later GPUI versions don't include screen capture.
-windows-capture = { git = "https://github.com/zed-industries/windows-capture.git", rev = "f0d6c1b6691db75461b732f6d5ff56eed002eeb9" }
-
-# Web with the `multithreaded` feature, GPUI 0.3.0 and earlier only: silences
-# wasm-bindgen's "using deprecated parameters for the initialization function"
-# warning that each worker thread logs at startup. Threads work the same without
-# it. Later GPUI versions depend on the fork directly.
-wasm_thread = { git = "https://github.com/zed-industries/wasm_thread", rev = "0cf96c7708dfb97ccf3da50347e25edcf75d6937" }
+impl Render for Counter {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .id("counter")
+            .cursor_pointer()
+            .child(format!("Count {}", self.0))
+            .on_click(cx.listener(|counter, _, _, cx| {
+                counter.0 += 1;
+                cx.notify();
+            }))
+    }
+}
 ```
 
-## Community
+## Plugins and language bindings
 
-Before contributing or participating in community spaces, please read the **[Zed Code of Conduct](https://zed.dev/code-of-conduct)**.
-
-* **[Discord (`#gpui`)](https://discord.com/invite/zedindustries):** Chat with other builders and the Zed team, ask questions, and share screenshots.
-* **[GitHub Discussions](https://github.com/zed-industries/gpui/discussions):** Suggest ideas, ask architectural questions, and share projects.
-* **[Showcase & Ecosystem (`gpui.rs`)](https://gpui.rs/community):** Explore apps, libraries, and tools built with or for GPUI in [Awesome GPUI](https://zed-industries.github.io/awesome-gpui/) or [add your own project](https://github.com/zed-industries/awesome-gpui/blob/main/CONTRIBUTING.md).
-
-### Contributing
-
-If you'd like to help improve GPUI, read the **[Contributing Guide](https://github.com/zed-industries/gpui/blob/main/CONTRIBUTING.md)**:
-
-* For bug fixes, docs, and examples, [open an issue](https://github.com/zed-industries/gpui/issues) and link your pull request to it.
-* For new core features or architectural changes, start a [GitHub Discussion](https://github.com/zed-industries/gpui/discussions) first to align with maintainers.
-
-## Thanks
-
-GPUI is the work of the team at Zed alongside everyone in the community who has contributed code, platform fixes, bug reports, docs, and ecosystem crates.
-
-## License
-
-GPUI is free, open source, and licensed under **[Apache-2.0](https://github.com/zed-industries/gpui/blob/main/LICENSE-APACHE)**.
-
-Bundled fonts have their own licenses in [assets/fonts](https://github.com/zed-industries/gpui/tree/main/assets/fonts). The [SVG example artwork](https://github.com/zed-industries/gpui/blob/main/crates/gpui/examples/svg/dragon.svg) is from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Dragon_clip_art.svg) and is licensed under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). The color-channel fixture is adapted from [Lucide Grip](https://lucide.dev/icons/grip); see its [license notice](https://github.com/zed-industries/gpui/blob/main/crates/gpui/examples/image/color.svg.LICENSE).
+- [Build a platform plugin](https://github.com/rust-maui/maui/blob/main/docs/src/extensions.md)
+- [Use MAUI from Python through the C API](https://github.com/rust-maui/maui/blob/main/docs/src/ffi.md)
