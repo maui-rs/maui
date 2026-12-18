@@ -23,13 +23,13 @@ const VARIABLE_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/GpuiT
 const WEIGHT_AXIS_FONT: &[u8] =
     include_bytes!("../../../core/maui/test_fonts/GpuiTestWeightAxis.ttf");
 const IBM_PLEX: &[u8] =
-    include_bytes!("../../../../assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf");
+    include_bytes!("../../../core/maui/assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf");
 const NOTO_ARABIC: &[u8] =
     include_bytes!("../../../../tools/maui_visual_tests/fonts/noto/NotoSansArabic-Regular.ttf");
 const NOTO_HEBREW: &[u8] =
     include_bytes!("../../../../tools/maui_visual_tests/fonts/noto/NotoSansHebrew-Regular.ttf");
-const LILEX: &[u8] = include_bytes!("../../../../assets/fonts/lilex/Lilex-Regular.ttf");
-const LILEX_BOLD: &[u8] = include_bytes!("../../../../assets/fonts/lilex/Lilex-Bold.ttf");
+const LILEX: &[u8] = include_bytes!("../../../core/maui/assets/fonts/lilex/Lilex-Regular.ttf");
+const LILEX_BOLD: &[u8] = include_bytes!("../../../core/maui/assets/fonts/lilex/Lilex-Bold.ttf");
 const FEATURES_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/GpuiTestFeatures.ttf");
 /// Covers "A" and "m" but not "b", with ascent 800 and descent 200 at 1000 units per em.
 const COLOR_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/GpuiTestColor.ttf");

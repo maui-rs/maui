@@ -18,6 +18,6 @@ cargo run -p maui --example hello_world
 
 ## 资源许可
 
-- [IBM Plex Sans](https://github.com/maui-rs/maui/blob/main/assets/fonts/ibm-plex-sans/license.txt) 和 [Lilex](https://github.com/maui-rs/maui/blob/main/assets/fonts/lilex/OFL.txt) 均附有字体许可。
+- [IBM Plex Sans](https://github.com/maui-rs/maui/blob/main/crates/core/maui/assets/fonts/ibm-plex-sans/license.txt) 和 [Lilex](https://github.com/maui-rs/maui/blob/main/crates/core/maui/assets/fonts/lilex/OFL.txt) 均附有字体许可。
 - [龙形图案](https://github.com/maui-rs/maui/blob/main/crates/core/maui/examples/svg/dragon.svg)来自 [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Dragon_clip_art.svg)，采用 [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)。
 - [颜色示例](https://github.com/maui-rs/maui/blob/main/crates/core/maui/examples/image/color.svg)改编自 [Lucide Grip](https://lucide.dev/icons/grip)，保留[许可说明](https://github.com/maui-rs/maui/blob/main/crates/core/maui/examples/image/color.svg.LICENSE)。

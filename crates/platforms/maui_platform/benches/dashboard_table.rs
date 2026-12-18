@@ -16,8 +16,8 @@ const HEADER_HEIGHT: f32 = 40.;
 const ROW_HEIGHT: f32 = 44.;
 
 static FONTS: &[&[u8]] = &[
-    include_bytes!("../../../../assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf"),
-    include_bytes!("../../../../assets/fonts/ibm-plex-sans/IBMPlexSans-SemiBold.ttf"),
+    include_bytes!("../../../core/maui/assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf"),
+    include_bytes!("../../../core/maui/assets/fonts/ibm-plex-sans/IBMPlexSans-SemiBold.ttf"),
 ];
 
 struct Row {

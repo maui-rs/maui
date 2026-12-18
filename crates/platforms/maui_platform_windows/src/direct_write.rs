@@ -2442,7 +2442,7 @@ mod tests {
     #[test]
     fn font_data_owns_custom_font_stream_bytes() -> Result<()> {
         let system = DirectWriteTextSystem::new()?;
-        let font = include_bytes!("../../../../assets/fonts/lilex/Lilex-Regular.ttf");
+        let font = include_bytes!("../../../core/maui/assets/fonts/lilex/Lilex-Regular.ttf");
         system.add_fonts(vec![Cow::Owned(font.to_vec())])?;
         let id = system.font_id(&maui::font("Lilex"))?;
         let data = system.font_data(id).context("missing custom font data")?;
@@ -2504,7 +2504,7 @@ mod tests {
     #[test]
     fn fallback_font_uses_configured_font_and_respects_exclusions() -> Result<()> {
         let system = DirectWriteTextSystem::new()?;
-        let font = include_bytes!("../../../../assets/fonts/lilex/Lilex-Regular.ttf");
+        let font = include_bytes!("../../../core/maui/assets/fonts/lilex/Lilex-Regular.ttf");
         system.add_fonts(vec![Cow::Borrowed(font)])?;
         let base = system.font_id(&Font {
             family: "Consolas".into(),

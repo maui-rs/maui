@@ -3,9 +3,9 @@ use maui::{FontFallbacks, FontRun, PlatformTextSystem, font, px};
 use maui_renderer_wgpu::CosmicTextSystem;
 use std::borrow::Cow;
 
-const LILEX: &[u8] = include_bytes!("../../../../assets/fonts/lilex/Lilex-Regular.ttf");
+const LILEX: &[u8] = include_bytes!("../../../core/maui/assets/fonts/lilex/Lilex-Regular.ttf");
 const IBM_PLEX: &[u8] =
-    include_bytes!("../../../../assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf");
+    include_bytes!("../../../core/maui/assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf");
 
 // ~4 000 chars of typical ASCII code text, as a single display line.
 //

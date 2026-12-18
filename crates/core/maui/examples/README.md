@@ -20,6 +20,6 @@ Browse the [example gallery](https://maui.rs/docs/examples/) or run the
 
 ## Asset credits
 
-- [IBM Plex Sans](https://github.com/maui-rs/maui/blob/main/assets/fonts/ibm-plex-sans/license.txt) and [Lilex](https://github.com/maui-rs/maui/blob/main/assets/fonts/lilex/OFL.txt) include their font licenses.
+- [IBM Plex Sans](https://github.com/maui-rs/maui/blob/main/crates/core/maui/assets/fonts/ibm-plex-sans/license.txt) and [Lilex](https://github.com/maui-rs/maui/blob/main/crates/core/maui/assets/fonts/lilex/OFL.txt) include their font licenses.
 - The [dragon](https://github.com/maui-rs/maui/blob/main/crates/core/maui/examples/svg/dragon.svg) comes from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Dragon_clip_art.svg) under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).
 - The [color sample](https://github.com/maui-rs/maui/blob/main/crates/core/maui/examples/image/color.svg) adapts [Lucide Grip](https://lucide.dev/icons/grip). See the [license notice](https://github.com/maui-rs/maui/blob/main/crates/core/maui/examples/image/color.svg.LICENSE).

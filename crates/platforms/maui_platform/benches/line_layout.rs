@@ -298,7 +298,7 @@ fn glyph_bounds(case: &&str, cx: &mut BenchAppContext) {
     let system = maui_platform::current_text_system();
     system
         .add_fonts(vec![std::borrow::Cow::Borrowed(include_bytes!(
-            "../../../../assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf"
+            "../../../core/maui/assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf"
         ))])
         .unwrap();
     let font_id = system.font_id(&font("IBM Plex Sans")).unwrap();

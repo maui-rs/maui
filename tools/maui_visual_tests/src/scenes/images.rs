@@ -8,11 +8,9 @@ use image::{ImageBuffer, Rgba, RgbaImage};
 use maui::{ImageFrame, RenderImage};
 
 /// A monochrome icon drawn with strokes.
-pub(crate) const ARROW_SVG: &[u8] =
-    include_bytes!("../../../../crates/core/maui/examples/image/arrow_circle.svg");
+pub(crate) const ARROW_SVG: &[u8] = maui_asset!("examples/image/arrow_circle.svg");
 /// A multi-colored SVG.
-pub(crate) const COLOR_SVG: &[u8] =
-    include_bytes!("../../../../crates/core/maui/examples/image/color.svg");
+pub(crate) const COLOR_SVG: &[u8] = maui_asset!("examples/image/color.svg");
 /// The bottom-right pair draws U+2502 by fallback and by explicit font selection.
 pub(crate) const TEXT_SVG: &[u8] = r#"<svg xmlns="http://www.w3.org/2000/svg" width="344" height="40"
     font-family="IBM Plex Sans, Lilex" font-size="16" text-anchor="middle">
@@ -27,8 +25,7 @@ pub(crate) const TEXT_SVG: &[u8] = r#"<svg xmlns="http://www.w3.org/2000/svg" wi
 </svg>"#.as_bytes();
 /// An arrow pointing right, which looks different at every angle it is turned to.
 pub(crate) const POINTER_SVG: &[u8] = br#"<svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path d="M2 6.5H9V3L14 8L9 13V9.5H2Z" fill="black"/></svg>"#;
-const APP_ICON_PNG: &[u8] =
-    include_bytes!("../../../../crates/core/maui/examples/image/app-icon.png");
+const APP_ICON_PNG: &[u8] = maui_asset!("examples/image/app-icon.png");
 
 /// Eight vertical bars of saturated colors, 8 by 8 pixels, for checking how images are
 /// magnified.
