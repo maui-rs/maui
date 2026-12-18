@@ -1,12 +1,12 @@
 # Summary
 
-[Introduction](./introduction.md)
+English · [简体中文](../zh/SUMMARY.md)
 
 # Getting Started
 
 - [Quick Start](./quick-start.md)
-- [Installation](./installation.md)
-- [Troubleshooting](./troubleshooting.md)
+- [About MAUI](./introduction.md)
+- [Help and feedback](./community.md)
 
 # Core Concepts
 
@@ -19,27 +19,27 @@
 - [Async and Background Work](./concepts/async.md)
 - [Testing](./concepts/testing.md)
 
-# App Features
+# Advanced Guides
 
+- [Basic Configuration](./app/platform-projects.md)
 - [Accessibility](./app/accessibility.md)
+- [Platform Plugins](./extensions.md)
+- [Native Plugin Integration](./native-plugins.md)
+- [External Languages and FFI](./ffi.md)
 
-# Platform Support
+# Platform support
 
 - [macOS](./platforms/macos.md)
 - [Windows](./platforms/windows.md)
-- [Linux and FreeBSD](./platforms/linux.md)
+- [Linux](./platforms/linux.md)
+- [FreeBSD](./platforms/freebsd.md)
 - [Web](./platforms/web.md)
+- [iOS / iPadOS](./platforms/ios.md)
+- [Android](./platforms/android.md)
+- [HarmonyOS](./platforms/harmonyos.md)
+- [WeChat Mini Programs](./platforms/mp-wechat.md)
 
 # Examples
 
-- [Example Gallery](./examples.md)
-
-# Reference
-
-- [Versioning and Releases](./reference/versioning.md)
-- [Release Notes](./reference/release-notes.md)
-- [Migration Guide](./reference/migrations.md)
-
-# Contributing
-
-- [Contributing to GPUI](./contributing.md)
+- [Code Examples](./examples.md)
+- [MAUI basics](./patterns.md)
