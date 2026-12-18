@@ -4,8 +4,8 @@
 //! and possibly an external display via AirPlay or USB-C.
 
 use anyhow::Result;
-use gpui::{Bounds, DisplayId, Pixels, PlatformDisplay, px, size};
-use gpui_platform_apple::main_thread_marker;
+use maui::{Bounds, DisplayId, Pixels, PlatformDisplay, px, size};
+use maui_platform_apple::main_thread_marker;
 use objc2::rc::Retained;
 use objc2_core_foundation::CGRect;
 use objc2_ui_kit::UIScreen;
@@ -61,7 +61,7 @@ impl IosDisplay {
 
 impl PlatformDisplay for IosDisplay {
     fn refresh_interval(&self) -> Option<Duration> {
-        gpui::refresh_interval_from_hz(self.screen.maximumFramesPerSecond() as f64)
+        maui::refresh_interval_from_hz(self.screen.maximumFramesPerSecond() as f64)
     }
 
     fn id(&self) -> DisplayId {

@@ -1,13 +1,11 @@
 [package]
-name = "gpui_platform_ios"
+name = "maui_platform_ios"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 license = "Apache-2.0"
-description = "The iOS platform backend for GPUI"
-repository.workspace = true
-homepage.workspace = true
-keywords = ["gpui", "ios", "uikit"]
+description = "The iOS platform backend for MAUI"
+keywords = ["maui", "ios", "uikit"]
 categories = ["gui"]
 readme = "README.md"
 
@@ -15,7 +13,7 @@ readme = "README.md"
 workspace = true
 
 [lib]
-path = "src/gpui_platform_ios.rs"
+path = "src/maui_platform_ios.rs"
 crate-type = ["staticlib", "rlib"]
 doctest = false
 
@@ -31,11 +29,11 @@ path = "tests/text_input.rs"
 harness = false
 
 [features]
-runtime_shaders = ["gpui_renderer_metal/runtime_shaders"]
+runtime_shaders = ["maui_renderer_metal/runtime_shaders"]
 
 
 [target.'cfg(target_os = "ios")'.dev-dependencies]
-gpui_platform.workspace = true
+maui_platform.workspace = true
 objc2-ui-kit = { workspace = true, features = ["UIConversationContext"] }
 slotmap.workspace = true
 
@@ -43,9 +41,9 @@ slotmap.workspace = true
 anyhow.workspace = true
 block2.workspace = true
 futures.workspace = true
-gpui.workspace = true
-gpui_platform_apple = { workspace = true, features = ["font-kit"] }
-gpui_renderer_metal.workspace = true
+maui.workspace = true
+maui_platform_apple = { workspace = true, features = ["font-kit"] }
+maui_renderer_metal.workspace = true
 log.workspace = true
 objc2.workspace = true
 objc2-foundation = { workspace = true, features = ["NSThread", "NSOperation", "NSUserActivity", "block2"] }

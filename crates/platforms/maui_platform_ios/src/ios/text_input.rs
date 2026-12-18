@@ -1,5 +1,5 @@
 use super::window::{IosWindowState, WindowReference};
-use gpui::{
+use maui::{
     Autocapitalize, PlatformInputHandler, TextInputAction, TextInputConfiguration,
     TextInputStateChange, px,
 };
@@ -111,7 +111,7 @@ define_class!(
 
 pub(super) struct TextInputIvars {
     window: WindowReference,
-    input_field: Cell<Option<gpui::FocusId>>,
+    input_field: Cell<Option<maui::FocusId>>,
     session: RefCell<Rc<()>>,
     configuration: RefCell<TextInputConfiguration>,
     delegate: RefCell<Weak<ProtocolObject<dyn UITextInputDelegate>>>,
@@ -447,7 +447,7 @@ define_class!(
         #[unsafe(method_id(closestPositionToPoint:))]
         fn closest_position(&self, point: CGPoint) -> Option<Retained<UITextPosition>> {
             self.with_handler(|handler| {
-                let offset = handler.character_index_for_point(gpui::point(px(point.x as f32), px(point.y as f32)))?;
+                let offset = handler.character_index_for_point(maui::point(px(point.x as f32), px(point.y as f32)))?;
                 allowed_range(handler, &(offset..offset)).then_some(offset)
             }).flatten()
                 .map(|offset| self.new_position(offset))
@@ -587,7 +587,7 @@ impl TextInputView {
         self.refresh_keyboard();
     }
 
-    pub(super) fn set_input_field(&self, field: Option<gpui::FocusId>) {
+    pub(super) fn set_input_field(&self, field: Option<maui::FocusId>) {
         // Taking the handler during draw must not clear this identity: the
         // replacement adapter can still represent the same focused document.
         if self.ivars().input_field.replace(field) != field {
@@ -647,7 +647,7 @@ impl TextInputView {
     }
 }
 
-fn native_rect(bounds: gpui::Bounds<gpui::Pixels>) -> CGRect {
+fn native_rect(bounds: maui::Bounds<maui::Pixels>) -> CGRect {
     CGRect::new(
         CGPoint::new(f64::from(bounds.origin.x), f64::from(bounds.origin.y)),
         CGSize::new(f64::from(bounds.size.width), f64::from(bounds.size.height)),
@@ -836,7 +836,7 @@ pub(super) mod tests {
 
         // Delegate queries may leave autoreleased references on the native pool.
         objc2::rc::autoreleasepool(|_| {
-            let mut fields = slotmap::SlotMap::<gpui::FocusId, ()>::with_key();
+            let mut fields = slotmap::SlotMap::<maui::FocusId, ()>::with_key();
             let first_field = fields.insert(());
             let second_field = fields.insert(());
             delegate.ivars().borrow_mut().clear();
@@ -951,7 +951,7 @@ pub(super) mod tests {
 
     fn stale_native_objects_test(main_thread: MainThreadMarker) {
         let view = TextInputView::new(CGRect::ZERO, main_thread);
-        let mut fields = slotmap::SlotMap::<gpui::FocusId, ()>::with_key();
+        let mut fields = slotmap::SlotMap::<maui::FocusId, ()>::with_key();
         let first = fields.insert(());
         let second = fields.insert(());
         view.set_input_field(Some(first));
@@ -1048,7 +1048,7 @@ pub(super) mod tests {
         handler_queries: impl Fn() -> usize,
     ) {
         let view = TextInputView::new(CGRect::ZERO, main_thread);
-        let mut fields = slotmap::SlotMap::<gpui::FocusId, ()>::with_key();
+        let mut fields = slotmap::SlotMap::<maui::FocusId, ()>::with_key();
         view.set_input_field(Some(fields.insert(())));
         let old_range = view.new_range(1..3);
         let old_position = old_range.start();

@@ -6,7 +6,7 @@ mod text_input;
 // second text model. This fixture deliberately has no registered input handler.
 #[cfg(target_os = "ios")]
 mod window {
-    use gpui::PlatformInputHandler;
+    use maui::PlatformInputHandler;
     use std::{
         cell::{Cell, RefCell},
         rc::Weak,

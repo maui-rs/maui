@@ -53,6 +53,6 @@ pub use window::set_status_bar_style;
 pub(crate) use window::*;
 
 /// Returns the native platform implementation for iOS.
-pub fn current_platform(_headless: bool) -> std::rc::Rc<dyn gpui::Platform> {
+pub fn current_platform(_headless: bool) -> std::rc::Rc<dyn maui::Platform> {
     std::rc::Rc::new(IosPlatform::new())
 }

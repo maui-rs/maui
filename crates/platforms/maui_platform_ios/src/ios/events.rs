@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use gpui::{
+use maui::{
     BackGestureEvent, BackGesturePhase, Instant, Modifiers, Pixels, Point, ScrollDelta,
     ScrollEvent, ScrollSource, TouchId, TouchPhase, px,
 };

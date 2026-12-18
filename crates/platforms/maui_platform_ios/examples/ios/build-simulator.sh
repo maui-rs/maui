@@ -3,21 +3,21 @@
 set -euo pipefail
 
 repository_root="$(git rev-parse --show-toplevel)"
-example_directory="$repository_root/crates/gpui_platform_ios/examples/ios"
+example_directory="$repository_root/crates/platforms/maui_platform_ios/examples/ios"
 target_directory="${CARGO_TARGET_DIR:-"$repository_root/target"}"
 if [[ "$target_directory" != /* ]]; then
     target_directory="$repository_root/$target_directory"
 fi
-app_directory="$target_directory/gpui-ios-example/GPUIIosExample.app"
+app_directory="$target_directory/maui-ios-example/MAUIIosExample.app"
 
 cd "$repository_root"
 mkdir -p "$target_directory"
-build_output="$(mktemp "$target_directory/gpui-ios-build.XXXXXX")"
+build_output="$(mktemp "$target_directory/maui-ios-build.XXXXXX")"
 trap 'rm -f "$build_output"' EXIT
 
 # Corgi does not currently support iOS targets. Extra arguments are passed to Cargo.
 IPHONEOS_DEPLOYMENT_TARGET=15.0 \
-    cargo build -p gpui_platform_ios --example ios --target aarch64-apple-ios-sim \
+    cargo build -p maui_platform_ios --example ios --target aarch64-apple-ios-sim \
     --message-format=json-render-diagnostics "$@" > "$build_output"
 
 executable="$(python3 - "$build_output" <<'PY'
@@ -39,7 +39,7 @@ print(executables[0])
 PY
 )"
 mkdir -p "$app_directory"
-cp "$executable" "$app_directory/gpui_ios_example"
+cp "$executable" "$app_directory/maui_ios_example"
 cp "$example_directory/app/Info.plist" "$app_directory/Info.plist"
 codesign --force --sign - "$app_directory"
 printf 'Built simulator app: %s\n' "$app_directory"

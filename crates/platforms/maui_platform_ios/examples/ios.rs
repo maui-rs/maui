@@ -1,9 +1,9 @@
-//! Native iOS smoke application for GPUI.
+//! Native iOS smoke application for MAUI.
 //!
-//! This uses the same platform-neutral application entry point as desktop GPUI apps.
+//! This uses the same platform-neutral application entry point as desktop MAUI apps.
 
 #[cfg(target_os = "ios")]
-use gpui::{Context, Window, WindowOptions, div, prelude::*, px, rgb};
+use maui::{Context, Window, WindowOptions, div, prelude::*, px, rgb};
 
 #[cfg(target_os = "ios")]
 struct IosExample {
@@ -22,7 +22,7 @@ impl Render for IosExample {
             .gap_6()
             .bg(rgb(0x101622))
             .text_color(rgb(0xf5f7ff))
-            .child(div().text_3xl().child("GPUI on iOS"))
+            .child(div().text_3xl().child("MAUI on iOS"))
             .child(
                 div()
                     .id("tap-counter")
@@ -41,16 +41,16 @@ impl Render for IosExample {
                 div()
                     .max_w(px(320.))
                     .text_center()
-                    .child("Rust app, native UIKit loop, GPUI rendering"),
+                    .child("Tap the button to increase the count."),
             )
     }
 }
 
 #[cfg(target_os = "ios")]
 fn main() {
-    gpui_platform::application().run(|cx| {
-        gpui_platform_ios::ios::set_status_bar_style(
-            gpui_platform_ios::StatusBarContentStyle::Light,
+    maui_platform::application().run(|cx| {
+        maui_platform_ios::ios::set_status_bar_style(
+            maui_platform_ios::StatusBarContentStyle::Light,
         );
         cx.open_window(WindowOptions::default(), |_, cx| {
             cx.new(|_| IosExample { tap_count: 0 })

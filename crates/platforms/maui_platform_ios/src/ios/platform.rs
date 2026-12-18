@@ -16,12 +16,12 @@ use futures::{
     StreamExt,
     channel::{mpsc, oneshot},
 };
-use gpui::{
+use maui::{
     AnyWindowHandle, AppLifecyclePhase, ClipboardItem, CursorStyle, ForegroundExecutor,
     PathPromptOptions, Platform, PlatformDisplay, PlatformKeyboardLayout, PlatformTextSystem,
     PlatformWindow, PowerMode, Result, Task, ThermalState, WindowAppearance, WindowParams,
 };
-use gpui_platform_apple::{
+use maui_platform_apple::{
     AppleDispatcher, keychain, main_thread_marker,
     process_info::{self, ProcessInfoObserver},
 };
@@ -67,7 +67,7 @@ impl IosPlatform {
         let foreground_executor = ForegroundExecutor::new(Arc::new(AppleDispatcher::new()));
 
         let text_system: Arc<dyn PlatformTextSystem> =
-            Arc::new(gpui_platform_apple::AppleTextSystem::new());
+            Arc::new(maui_platform_apple::AppleTextSystem::new());
 
         let state = Rc::new(IosPlatformState {
             application: IosApplicationState::default(),
@@ -181,10 +181,10 @@ impl PlatformKeyboardLayout for IosKeyboardLayout {
 }
 
 impl Platform for IosPlatform {
-    fn platform_info(&self) -> gpui::PlatformInfo {
-        gpui::PlatformInfo {
-            os: gpui::OperatingSystem::Ios,
-            target: gpui::PlatformTarget::Native,
+    fn platform_info(&self) -> maui::PlatformInfo {
+        maui::PlatformInfo {
+            os: maui::OperatingSystem::Ios,
+            target: maui::PlatformTarget::Native,
         }
     }
 
@@ -248,9 +248,9 @@ impl Platform for IosPlatform {
         let window = Box::new(IosWindow::new(handle, options, &self.0)?);
         window.register();
         match window_bounds {
-            gpui::WindowBounds::Maximized(_) => window.zoom(),
-            gpui::WindowBounds::Fullscreen(_) => window.toggle_fullscreen(),
-            gpui::WindowBounds::Windowed(_) => {}
+            maui::WindowBounds::Maximized(_) => window.zoom(),
+            maui::WindowBounds::Fullscreen(_) => window.toggle_fullscreen(),
+            maui::WindowBounds::Windowed(_) => {}
         }
         Ok(window)
     }
@@ -346,7 +346,7 @@ impl Platform for IosPlatform {
         // iOS handles app reopening through scene lifecycle
     }
 
-    fn prevent_idle_sleep(&self, _reason: &str) -> Task<Result<gpui::ActivityGuard>> {
+    fn prevent_idle_sleep(&self, _reason: &str) -> Task<Result<maui::ActivityGuard>> {
         Task::ready(Err(anyhow!(
             "Idle sleep prevention is not implemented for iOS"
         )))
