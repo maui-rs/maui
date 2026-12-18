@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>GPUI counter demo</title>
+    <title>MAUI counter demo</title>
     <script>
       if (window.frameElement) {
         const theme = window.parent.document.documentElement.dataset.theme;
@@ -13,7 +13,7 @@
     <link
       data-trunk
       rel="rust"
-      data-bin="gpui-site-counter"
+      data-bin="maui_site_counter"
       data-wasm-opt="s"
     />
     <link data-trunk rel="copy-file" href="fonts/OFL.txt" />
@@ -53,21 +53,21 @@
         pointer-events: none;
       }
 
-      /* The GPUI web backend adds its own message if graphics are unavailable. */
+      /* The MAUI web backend adds its own message if graphics are unavailable. */
       body:has(> p:not(#status)) #status {
         display: none;
       }
     </style>
   </head>
   <body>
-    <p id="status" role="status">Starting GPUI…</p>
+    <p id="status" role="status">Starting MAUI…</p>
     <noscript
       >This demo needs JavaScript to load its WebAssembly module.</noscript
     >
     <script>
       const status = document.querySelector("#status");
       addEventListener("unhandledrejection", () => {
-        status.textContent = "Could not start the GPUI demo.";
+        status.textContent = "Could not start the MAUI demo.";
       });
     </script>
   </body>

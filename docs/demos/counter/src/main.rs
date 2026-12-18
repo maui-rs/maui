@@ -5,14 +5,14 @@ mod counter;
 use std::borrow::Cow;
 
 use counter::Counter;
-use gpui::{AppContext, WindowOptions};
+use maui::{AppContext, WindowOptions};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen(start)]
 pub fn start() {
-    gpui_platform::web_init();
-    gpui_platform::single_threaded_web().run(|cx| {
-        // GPUI's canvas cannot use CSS or system fonts directly.
+    maui_platform::web_init();
+    maui_platform::single_threaded_web().run(|cx| {
+        // MAUI's canvas cannot use CSS or system fonts directly.
         cx.text_system()
             .add_fonts(vec![Cow::Borrowed(include_bytes!(
                 "../fonts/IBMPlexSans-Regular.ttf"
@@ -53,7 +53,7 @@ pub fn start() {
                             sync_theme();
                             let callback = Closure::<dyn FnMut()>::new(sync_theme).into_js_value();
                             root.add_event_listener_with_callback(
-                                "gpui-theme-change",
+                                "maui-theme-change",
                                 callback.unchecked_ref(),
                             )
                             .expect("listen for site theme changes");
@@ -65,7 +65,7 @@ pub fn start() {
                     Err(error) => {
                         if let Some(status) = status {
                             status.set_text_content(Some(&format!(
-                                "Could not open the GPUI demo window: {error}"
+                                "Could not open the MAUI demo window: {error}"
                             )));
                         }
                     }

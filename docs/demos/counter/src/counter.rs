@@ -1,4 +1,4 @@
-use gpui::{Window, WindowAppearance, div, prelude::*, px, rgb};
+use maui::{Window, WindowAppearance, div, prelude::*, px, rgb};
 
 #[derive(Default)]
 pub struct Counter {
