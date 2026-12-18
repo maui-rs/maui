@@ -1,6 +1,6 @@
 //! Labelled grids of cells, the layout most scenes share.
 
-use gpui::{
+use maui::{
     AnyElement, App, Bounds, Div, FontWeight, IntoElement, ParentElement, Pixels, RenderOnce,
     SharedString, Size, Styled, Window, canvas, div, fill, point, px, size,
 };
@@ -208,7 +208,7 @@ pub(crate) fn cell(palette: &Palette, cell_size: Size<Pixels>, content: AnyEleme
 /// Paints a checkerboard of `colors` over `bounds`.
 pub(crate) fn paint_checkerboard(
     bounds: Bounds<Pixels>,
-    colors: [gpui::Hsla; 2],
+    colors: [maui::Hsla; 2],
     window: &mut Window,
 ) {
     window.paint_quad(fill(bounds, colors[1]));
@@ -228,7 +228,7 @@ pub(crate) fn paint_checkerboard(
 }
 
 /// Paints a one device pixel wide L at each corner of `bounds`, inside it.
-fn paint_corner_ticks(bounds: Bounds<Pixels>, color: gpui::Hsla, window: &mut Window) {
+fn paint_corner_ticks(bounds: Bounds<Pixels>, color: maui::Hsla, window: &mut Window) {
     let hairline = px(1. / window.scale_factor());
     let Bounds {
         origin,

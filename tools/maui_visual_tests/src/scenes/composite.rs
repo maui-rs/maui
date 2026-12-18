@@ -3,7 +3,7 @@
 
 use std::{ops::Range, time::Duration};
 
-use gpui::{
+use maui::{
     Animation, AnimationExt as _, AnyElement, AppContext as _, BoxShadow, Context, FocusHandle,
     FontWeight, HighlightStyle, Hsla, InteractiveElement as _, IntoElement, ListAlignment,
     ListOffset, ListState, ParentElement as _, Render, SharedString,
@@ -12,7 +12,7 @@ use gpui::{
     svg, uniform_list,
 };
 
-use gpui::prelude::FluentBuilder as _;
+use maui::prelude::FluentBuilder as _;
 
 use crate::{
     cells::{label, painted, scene_root},
@@ -252,7 +252,7 @@ fn file_tree(palette: &Palette) -> impl IntoElement {
                     .child(div().size(px(12.)).flex_none().child(painted(
                         move |bounds, window, _| {
                             if directory {
-                                let mut builder = gpui::PathBuilder::fill();
+                                let mut builder = maui::PathBuilder::fill();
                                 let origin = bounds.origin;
                                 builder.add_polygon(
                                     &[
@@ -399,7 +399,7 @@ fn merge_overlapping(
         .collect()
 }
 
-fn completions(palette: &Palette, origin: gpui::Point<gpui::Pixels>) -> impl IntoElement {
+fn completions(palette: &Palette, origin: maui::Point<maui::Pixels>) -> impl IntoElement {
     let items: [(&str, &str, Hsla); 4] = [
         (
             "or_insert",
@@ -495,7 +495,7 @@ fn toast(palette: &Palette) -> impl IntoElement {
         .shadow(vec![
             BoxShadow::new(px(0.), px(6.), palette.shadow).blur_radius(px(18.)),
         ])
-        .child(div().size(px(8.)).rounded_full().bg(gpui::rgb(0x22c55e)))
+        .child(div().size(px(8.)).rounded_full().bg(maui::rgb(0x22c55e)))
         .child("Saved main.rs")
 }
 
@@ -520,7 +520,7 @@ fn modal(palette: &Palette) -> impl IntoElement {
     div()
         .absolute()
         .inset_0()
-        .bg(gpui::black().opacity(0.45))
+        .bg(maui::black().opacity(0.45))
         .flex()
         .items_center()
         .justify_center()
@@ -572,7 +572,7 @@ pub(crate) fn atlas_filler(seed: u32) -> SceneSpec {
     )
 }
 
-fn atlas_filler_view(seed: u32, palette: &Palette, cx: &mut gpui::App) -> gpui::AnyView {
+fn atlas_filler_view(seed: u32, palette: &Palette, cx: &mut maui::App) -> maui::AnyView {
     let images: Vec<_> = (0..16)
         .map(|index| images::noise(512, seed * 16 + index))
         .collect();
@@ -581,7 +581,7 @@ fn atlas_filler_view(seed: u32, palette: &Palette, cx: &mut gpui::App) -> gpui::
         scene_root(&palette, "atlas_filler").child(
             div().flex().flex_wrap().gap_1().children(
                 images.iter().map(|image| {
-                    gpui::img(gpui::ImageSource::Render(image.clone())).size(px(180.))
+                    maui::img(maui::ImageSource::Render(image.clone())).size(px(180.))
                 }),
             ),
         )
@@ -659,7 +659,7 @@ pub(crate) fn layout() -> SceneSpec {
                     ]
                     .map(|(name, width)| item(name).w(px(width))),
                 );
-                let justify_rows: [(&str, fn(gpui::Div) -> gpui::Div); 5] = [
+                let justify_rows: [(&str, fn(maui::Div) -> maui::Div); 5] = [
                     ("start", |row| row.justify_start()),
                     ("center", |row| row.justify_center()),
                     ("end", |row| row.justify_end()),
@@ -806,7 +806,7 @@ pub(crate) fn lists_scrolled() -> SceneSpec {
 }
 
 /// Where the button that the "states" scene hovers and presses is, in the window.
-const STATES_BUTTON: gpui::Point<gpui::Pixels> = point(px(236.), px(92.));
+const STATES_BUTTON: maui::Point<maui::Pixels> = point(px(236.), px(92.));
 
 pub(crate) fn states() -> SceneSpec {
     SceneSpec::new(

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use gpui::{
+use maui::{
     App, Bounds, BoxShadow, Corners, FontWeight, ParentElement, PathBuilder, Pixels, Point,
     RenderImage, ShapedLine, Styled, TextAlign, TextRun, Window, div, fill, font, point, px, rgb,
     size,

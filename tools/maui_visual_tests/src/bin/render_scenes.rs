@@ -1,7 +1,7 @@
 //! Renders the scene catalog to PNG images and writes a `manifest.json` describing them.
 //!
 //! ```text
-//! cargo run -p gpui_visual_tests --features test-support --release --bin render_scenes -- [--out DIR] [--scene NAME]... [--scale FACTOR]...
+//! cargo run -p maui_visual_tests --features test-support --release --bin render_scenes -- [--out DIR] [--scene NAME]... [--scale FACTOR]...
 //!     [--backdrop light|dark]...
 //! ```
 //!
@@ -15,7 +15,7 @@ use std::{
 };
 
 use anyhow::{Context as _, Result, bail};
-use gpui_visual_tests::{
+use maui_visual_tests::{
     Backdrop, ImageEntry, Manifest, Platform, Runner, ScaleFactor, SceneEntry, SceneRenderer,
     SceneSpec, Variant, catalog,
 };

@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use gpui::{
+use maui::{
     AnyElement, Font, FontFeatures, FontStyle, FontWeight, HighlightStyle, Hsla, IntoElement,
     ParentElement as _, SharedString, Styled as _, StyledText, UnderlineStyle, div, font, px, rgb,
     size,
@@ -295,8 +295,8 @@ pub(crate) fn text_subpixel() -> SceneSpec {
                                             .w(px(1.))
                                             .child(painted(move |bounds, window, _| {
                                                 let hairline = px(1. / window.scale_factor());
-                                                window.paint_quad(gpui::fill(
-                                                    gpui::Bounds {
+                                                window.paint_quad(maui::fill(
+                                                    maui::Bounds {
                                                         origin: bounds.origin,
                                                         size: size(hairline, bounds.size.height),
                                                     },
@@ -360,7 +360,7 @@ pub(crate) fn text_baselines() -> SceneSpec {
                         div().size(px(24.)).bg(palette.accent),
                     ]
                 };
-                let alignments: [(&str, fn(gpui::Div) -> gpui::Div); 4] = [
+                let alignments: [(&str, fn(maui::Div) -> maui::Div); 4] = [
                     ("baseline", |row| row.items_baseline()),
                     ("start", |row| row.items_start()),
                     ("center", |row| row.items_center()),
@@ -373,11 +373,11 @@ pub(crate) fn text_baselines() -> SceneSpec {
                         align(div().flex().gap_3().bg(palette.surface).px_2()).children(items()),
                     )
                 });
-                let line_heights: [(&str, gpui::DefiniteLength); 5] = [
-                    ("1", gpui::relative(1.)),
-                    ("1.25", gpui::relative(1.25)),
-                    ("1.5", gpui::relative(1.5)),
-                    ("2", gpui::relative(2.)),
+                let line_heights: [(&str, maui::DefiniteLength); 5] = [
+                    ("1", maui::relative(1.)),
+                    ("1.25", maui::relative(1.25)),
+                    ("1.5", maui::relative(1.5)),
+                    ("2", maui::relative(2.)),
                     ("24 px", px(24.).into()),
                 ];
                 let paragraphs = labeled_row(
@@ -672,7 +672,7 @@ pub(crate) fn text_decorations() -> SceneSpec {
         |palette, _, cx| {
             let palette = *palette;
             element_view(cx, move |_, _| {
-                type Decorate = fn(gpui::Div, &Palette, f32) -> AnyElement;
+                type Decorate = fn(maui::Div, &Palette, f32) -> AnyElement;
                 let rows: [(&str, Decorate); 6] = [
                     ("underline", |cell, _, _| {
                         cell.underline()

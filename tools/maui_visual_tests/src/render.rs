@@ -1,12 +1,12 @@
 use std::{borrow::Cow, fs, sync::Arc};
 
 use anyhow::{Context as _, Result};
-use gpui::{
+use image::RgbaImage;
+use maui::{
     AnyView, AnyWindowHandle, AppContext as _, Context, Entity, FontFallbacks, HeadlessAppContext,
     IntoElement, ParentElement as _, Pixels, Point, Render, StyleRefinement, Styled as _, Window,
     div, px, size,
 };
-use image::RgbaImage;
 
 use crate::scene::{FrameContext, FrameName, Palette, SceneSpec, Variant};
 
@@ -28,9 +28,9 @@ const FONTS: &[&[u8]] = &[
     include_bytes!("../../../assets/fonts/lilex/Lilex-Bold.ttf"),
     include_bytes!("../../../assets/fonts/lilex/Lilex-Italic.ttf"),
     include_bytes!("../../../assets/fonts/lilex/Lilex-BoldItalic.ttf"),
-    include_bytes!("../../gpui/test_fonts/GpuiTestColor.ttf"),
-    include_bytes!("../../gpui/test_fonts/GpuiTestFallback-Regular.ttf"),
-    include_bytes!("../../gpui/test_fonts/GpuiTestFallback-Bold.ttf"),
+    include_bytes!("../../../crates/core/maui/test_fonts/GpuiTestColor.ttf"),
+    include_bytes!("../../../crates/core/maui/test_fonts/GpuiTestFallback-Regular.ttf"),
+    include_bytes!("../../../crates/core/maui/test_fonts/GpuiTestFallback-Bold.ttf"),
     include_bytes!("../fonts/noto/NotoSansArabic-Regular.ttf"),
     include_bytes!("../fonts/noto/NotoSansHebrew-Regular.ttf"),
     include_bytes!("../fonts/noto/NotoSansDevanagari-Regular.ttf"),
@@ -52,11 +52,11 @@ pub const FALLBACK_FONTS: [&str; 5] = [
 ];
 
 /// The fonts scenes may use, for loading into a text system with
-/// [`gpui::PlatformTextSystem::add_fonts`]. Fails if the CJK font hasn't been downloaded.
+/// [`maui::PlatformTextSystem::add_fonts`]. Fails if the CJK font hasn't been downloaded.
 pub fn bundled_fonts() -> Result<Vec<Cow<'static, [u8]>>> {
     let cjk = fs::read(CJK_FONT).with_context(|| {
         format!(
-            "reading {CJK_FONT}; run `bash crates/gpui_visual_tests/fonts/fetch-cjk-font.sh` to \
+            "reading {CJK_FONT}; run `bash tools/maui_visual_tests/fonts/fetch-cjk-font.sh` to \
              download it"
         )
     })?;
@@ -128,12 +128,12 @@ pub struct SceneRenderer {
 impl SceneRenderer {
     /// Creates a renderer, or fails if this platform has no headless renderer.
     pub fn new() -> Result<Self> {
-        gpui_platform::current_headless_renderer()?
+        maui_platform::current_headless_renderer()?
             .context("this platform has no headless renderer")?;
         let cx = HeadlessAppContext::with_platform(
-            gpui_platform::current_text_system(),
+            maui_platform::current_text_system(),
             Arc::new(()),
-            gpui_platform::current_headless_renderer,
+            maui_platform::current_headless_renderer,
         );
         cx.text_system().add_fonts(bundled_fonts()?)?;
         Ok(Self { cx })

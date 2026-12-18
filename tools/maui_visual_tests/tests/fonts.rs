@@ -1,15 +1,15 @@
 //! The bundled fonts cover the text scenes draw, so no scene depends on the machine's fonts.
 
 use anyhow::{Context as _, Result};
-use gpui::{Font, FontId, FontRun, PlatformTextSystem, font, px};
-use gpui_visual_tests::{
+use maui::{Font, FontId, FontRun, PlatformTextSystem, font, px};
+use maui_visual_tests::{
     SCRIPT_SAMPLES, TOFU_FONT, WRAPPED_SCRIPT_SAMPLES, bundled_fonts, fallback_fonts,
 };
 
 /// The platform's text system with the bundled fonts, the font scenes draw text in by default,
 /// and the tofu font's ID.
 fn text_system() -> Result<(std::sync::Arc<dyn PlatformTextSystem>, FontId, FontId)> {
-    let text_system = gpui_platform::current_text_system();
+    let text_system = maui_platform::current_text_system();
     text_system.add_fonts(bundled_fonts()?)?;
     let ui_font = text_system.font_id(&Font {
         fallbacks: Some(fallback_fonts(&[])),

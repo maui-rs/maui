@@ -1,4 +1,4 @@
-use gpui::{
+use maui::{
     AnyElement, FillOptions, FillRule, Hsla, IntoElement, LineCap, LineJoin, ParentElement as _,
     PathBuilder, PathStyle, StrokeOptions, point, px, size,
 };

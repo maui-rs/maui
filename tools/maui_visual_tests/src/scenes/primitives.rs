@@ -1,6 +1,6 @@
 //! Scenes of the renderer's primitives: quads, shadows, paths, underlines and sprites.
 
-use gpui::{
+use maui::{
     AnyElement, App, Background, BorderStyle, Bounds, BoxShadow, ColorSpace, Corners, Edges,
     FillOptions, FillRule, Hsla, ImageSource, InteractiveElement as _, IntoElement, ObjectFit,
     ParentElement as _, PathBuilder, PathStyle, Pixels, ScrollHandle,
@@ -34,7 +34,7 @@ fn filled(
     bounds: Bounds<Pixels>,
     corner_radii: Corners<Pixels>,
     background: impl Into<Background>,
-) -> gpui::PaintQuad {
+) -> maui::PaintQuad {
     quad(
         bounds,
         corner_radii,
@@ -656,7 +656,7 @@ pub(crate) fn opacity_blend() -> SceneSpec {
                     let text = div()
                         .opacity(opacity)
                         .text_size(px(28.))
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .font_weight(maui::FontWeight::SEMIBOLD)
                         .child("Aa");
                     let image = match &icon {
                         Some(icon) => img(ImageSource::Render(icon.clone()))
@@ -669,7 +669,7 @@ pub(crate) fn opacity_blend() -> SceneSpec {
                     let cached = div().opacity(opacity).size(px(40.)).child(
                         cached_square
                             .clone()
-                            .cached(gpui::StyleRefinement::default().size_full()),
+                            .cached(maui::StyleRefinement::default().size_full()),
                     );
                     grid = grid.row(
                         format!("opacity {opacity}"),
@@ -1118,7 +1118,7 @@ pub(crate) fn sprites() -> SceneSpec {
             let plate = images::zone_plate();
             let hues = images::hue_field();
             element_view(cx, move |_, _| {
-                let image = |source: &std::sync::Arc<gpui::RenderImage>, side: f32| {
+                let image = |source: &std::sync::Arc<maui::RenderImage>, side: f32| {
                     img(ImageSource::Render(source.clone()))
                         .size(px(side))
                         .flex_none()

@@ -1,27 +1,27 @@
 [package]
-name = "gpui_visual_tests"
+name = "maui_visual_tests"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 publish = false
 license = "Apache-2.0"
-description = "A catalog of scenes that GPUI renders to images, for comparing rendering across commits and platforms"
-repository.workspace = true
+description = "A catalog of scenes that MAUI renders to images, for comparing rendering across commits and platforms"
 readme = "README.md"
 
 [lints]
 workspace = true
 
 [lib]
-path = "src/gpui_visual_tests.rs"
+path = "src/maui_visual_tests.rs"
 test = false
 doctest = false
 
 [features]
-# Scenes render through `gpui::HeadlessAppContext`, which needs `gpui/test-support`. Without this
+# Scenes render through `maui::HeadlessAppContext`, which needs `maui/test-support`. Without this
 # feature the crate only compares images, so that `cargo check --workspace` checks the other
 # crates without `test-support`, and `compare_scenes` builds without GPUI. Tests turn it on
 # through the dev-dependency below.
-test-support = ["dep:gpui", "dep:gpui_platform", "gpui/test-support"]
+test-support = ["dep:maui", "dep:maui_platform", "maui/test-support"]
 
 [[bin]]
 name = "render_scenes"
@@ -42,11 +42,11 @@ required-features = ["test-support"]
 
 [dependencies]
 anyhow.workspace = true
-gpui = { workspace = true, optional = true }
-gpui_platform = { workspace = true, optional = true, features = ["headless-renderer", "text-system"] }
+maui = { workspace = true, optional = true }
+maui_platform = { workspace = true, optional = true, features = ["headless-renderer", "text-system"] }
 image = { workspace = true, features = ["png"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 
 [dev-dependencies]
-gpui_visual_tests = { path = ".", features = ["test-support"] }
+maui_visual_tests = { path = ".", version = ">=0.9.1", features = ["test-support"] }

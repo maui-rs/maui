@@ -1,7 +1,7 @@
 use std::{fmt, time::Duration};
 
 use anyhow::Result;
-use gpui::{
+use maui::{
     AnyView, AnyWindowHandle, App, AppContext as _, Context, Entity, HeadlessAppContext, Hsla,
     Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
     PlatformInput, Point, Size, Window, rgb,
@@ -358,12 +358,12 @@ impl FrameContext<'_> {
     /// Presses and releases the key `keystroke`, such as `tab`.
     pub fn press_key(&mut self, keystroke: &'static str) -> Result<()> {
         let keystroke = Keystroke::parse(keystroke).map_err(|error| anyhow::anyhow!("{error}"))?;
-        self.dispatch(PlatformInput::KeyDown(gpui::KeyDownEvent {
+        self.dispatch(PlatformInput::KeyDown(maui::KeyDownEvent {
             keystroke: keystroke.clone(),
             is_held: false,
             prefer_character_input: false,
         }))?;
-        self.dispatch(PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }))
+        self.dispatch(PlatformInput::KeyUp(maui::KeyUpEvent { keystroke }))
     }
 
     /// Advances the clock that animations read.
@@ -433,7 +433,7 @@ impl fmt::Debug for SceneSpec {
 }
 
 /// Creates a view that renders the element `render` returns.
-pub(crate) fn element_view<E: gpui::IntoElement>(
+pub(crate) fn element_view<E: maui::IntoElement>(
     cx: &mut App,
     render: impl Fn(&mut Window, &mut App) -> E + 'static,
 ) -> AnyView {
@@ -444,11 +444,11 @@ pub(crate) fn element_view<E: gpui::IntoElement>(
 }
 
 struct ElementView {
-    render: Box<dyn Fn(&mut Window, &mut App) -> gpui::AnyElement>,
+    render: Box<dyn Fn(&mut Window, &mut App) -> maui::AnyElement>,
 }
 
-impl gpui::Render for ElementView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
+impl maui::Render for ElementView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl maui::IntoElement {
         (self.render)(window, cx)
     }
 }

@@ -8,13 +8,13 @@
 use std::path::PathBuf;
 
 use anyhow::Result;
-use gpui::{point, px};
-use gpui_visual_tests::{
+use image::RgbaImage;
+use maui::{point, px};
+use maui_visual_tests::{
     Backdrop, RenderOptions, ScaleFactor, SceneRenderer, SceneSpec, Variant, ViewCaching,
     atlas_filler, catalog,
     compare::{ChannelTolerance, Comparison, PixelDifference, compare_images},
 };
-use image::RgbaImage;
 
 /// How much a channel may differ between a scene and the same scene translated. Gradient
 /// dithering depends on a pixel's position in the window, and path rasterization on the

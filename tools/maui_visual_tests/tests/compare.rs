@@ -6,11 +6,11 @@ use std::{
 };
 
 use anyhow::Result;
-use gpui_visual_tests::{
+use image::{Rgba, RgbaImage};
+use maui_visual_tests::{
     ImageEntry, Manifest, Platform,
     compare::{Finding, Report, Shares, Thresholds, compare_render_sets},
 };
-use image::{Rgba, RgbaImage};
 
 const SIDE: u32 = 100;
 const WHITE: Rgba<u8> = Rgba([255, 255, 255, 255]);

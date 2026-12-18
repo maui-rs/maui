@@ -1,7 +1,7 @@
 //! Compares render sets from several platforms with a baseline, for the daily `Visual` workflow.
 //!
 //! ```text
-//! cargo run -p gpui_visual_tests --release --bin compare_scenes -- --baseline DIR --current DIR --out DIR
+//! cargo run -p maui_visual_tests --release --bin compare_scenes -- --baseline DIR --current DIR --out DIR
 //! ```
 //!
 //! `--baseline` and `--current` each hold one directory per platform, as `render_scenes` wrote
@@ -11,7 +11,7 @@
 use std::{fs, path::PathBuf, process::ExitCode};
 
 use anyhow::{Context as _, Result, bail};
-use gpui_visual_tests::compare::{Thresholds, compare_render_sets};
+use maui_visual_tests::compare::{Thresholds, compare_render_sets};
 
 fn main() -> ExitCode {
     match run() {
