@@ -1,29 +1,21 @@
 ---
-title: Example Gallery
-description: Find GPUI examples for windows, input, layout, and custom drawing.
+title: Code Examples
+description: Find MAUI examples for windows, input, layout, and custom drawing.
 ---
 
-# Example Gallery
+# Code Examples
 
-To open a window and then try an interactive counter, run `hello_world` and
-`testing` from the GPUI repository root. Close the first app before starting
-the second.
+English · [简体中文](../zh/examples.md)
 
-```sh
-cargo run --manifest-path crates/gpui/Cargo.toml --example hello_world
-cargo run --manifest-path crates/gpui/Cargo.toml --example testing
-```
-
-The [Quick Start](./quick-start.md) adapts these examples for a new desktop app.
-
-## Find a framework example {#framework-examples}
-
-Choose an example below. Run it by name from the GPUI crate folder
-(`crates/gpui`), or open its source in that crate's `examples/` folder:
+Run an example from the MAUI repository root. Replace `hello_world` with any name below.
 
 ```sh
-cargo run --example uniform_list
+cargo run -p maui --example hello_world
 ```
+
+Follow the [Quick Start](./quick-start.md) to open a window in your own project.
+
+## Find an example {#framework-examples}
 
 ### Layout and text {#layout-and-text}
 
@@ -82,7 +74,7 @@ cargo run --example uniform_list
 - `toggle_headless`: attach and detach a Linux display without dropping app
   state.
 - `native_view`: embed a native web view in a macOS window.
-- `native_view_appkit_field`: move keyboard input between GPUI and native macOS
+- `native_view_appkit_field`: move keyboard input between MAUI and native macOS
   controls.
 - `ownership_post`: trace how entities share state.
 
