@@ -7,7 +7,7 @@ use crate::{
 use anyhow::Result;
 use block2::RcBlock;
 use dispatch2::DispatchQueue;
-use gpui::{
+use maui::{
     AnyWindowHandle, BackgroundExecutor, Bounds, Capslock, CursorStyle, DisplayId,
     ExternalDragPayload, ExternalPaths, FileDropEvent, ForegroundExecutor, FrameRequestSource,
     KeyDownEvent, KeybindingKeystroke, Keystroke, Modifiers, ModifiersChangedEvent, MouseButton,
@@ -24,8 +24,8 @@ use core_foundation_sys::number::{CFBooleanGetValue, CFBooleanRef};
 use core_graphics::display::CGDirectDisplayID;
 use ctor::ctor;
 use futures::channel::oneshot;
-use gpui_platform_apple::display_link::DisplayLinkFrames;
-use gpui_util::ResultExt;
+use maui_foundation::ResultExt;
+use maui_platform_apple::display_link::DisplayLinkFrames;
 use objc2::{
     AnyThread, MainThreadMarker, Message, class, msg_send,
     rc::{Retained, autoreleasepool},
@@ -673,7 +673,7 @@ struct MacWindowState {
     frame_source: FrameSource,
     renderer: renderer::Renderer,
     request_frame_callback: Option<Box<dyn FnMut(RequestFrameOptions)>>,
-    event_callback: Option<Box<dyn FnMut(PlatformInput) -> gpui::DispatchEventResult>>,
+    event_callback: Option<Box<dyn FnMut(PlatformInput) -> maui::DispatchEventResult>>,
     activate_callback: Option<Box<dyn FnMut(bool)>>,
     visibility_callback: Option<Box<dyn FnMut(WindowVisibility)>>,
     // `None` until a callback is registered, so notifications during
@@ -956,7 +956,8 @@ impl MacWindowState {
         let screen_frame = self
             .native_window()
             .screen()
-            .map_or_default(|screen| screen.visibleFrame());
+            .map(|screen| screen.visibleFrame())
+            .unwrap_or_default();
         bounds.size == rect_to_size(screen_frame)
     }
 
@@ -993,7 +994,7 @@ impl MacWindowState {
     fn bounds(&self) -> Bounds<Pixels> {
         let window_frame = self.native_window().frame();
         let Some(screen) = self.native_window().screen() else {
-            return Bounds::new(point(px(0.), px(0.)), gpui::DEFAULT_WINDOW_SIZE);
+            return Bounds::new(point(px(0.), px(0.)), maui::DEFAULT_WINDOW_SIZE);
         };
         bounds_from_ns_rect(window_frame, screen.frame())
     }
@@ -1002,7 +1003,8 @@ impl MacWindowState {
         let NSSize { width, height } = self
             .native_window()
             .contentView()
-            .map_or_default(|view| view.frame().size);
+            .map(|view| view.frame().size)
+            .unwrap_or_default();
         size(px(width as f32), px(height as f32))
     }
 
@@ -1115,7 +1117,8 @@ impl MacWindow {
             let target_screen = target_screen.or_else(|| NSScreen::mainScreen(marker));
             let screen_frame = target_screen
                 .as_ref()
-                .map_or_default(|screen| screen.frame());
+                .map(|screen| screen.frame())
+                .unwrap_or_default();
             let display_height = display.as_ref().map_or_else(
                 || px(screen_frame.size.height as f32),
                 |display| display.bounds().size.height,
@@ -2258,7 +2261,7 @@ impl PlatformWindow for MacWindow {
         self.0.as_ref().lock().request_frame_callback = Some(callback);
     }
 
-    fn on_input(&self, callback: Box<dyn FnMut(PlatformInput) -> gpui::DispatchEventResult>) {
+    fn on_input(&self, callback: Box<dyn FnMut(PlatformInput) -> maui::DispatchEventResult>) {
         self.0.as_ref().lock().event_callback = Some(callback);
     }
 
@@ -2357,7 +2360,7 @@ impl PlatformWindow for MacWindow {
         self.0.as_ref().lock().toggle_tab_bar_callback = Some(callback);
     }
 
-    fn draw(&self, scene: &gpui::Scene) {
+    fn draw(&self, scene: &maui::Scene) {
         if let Some(view_link) = &self.2 {
             view_link.did_present();
         }
@@ -2372,7 +2375,7 @@ impl PlatformWindow for MacWindow {
 
     unsafe fn attach_native_view(
         &self,
-        id: gpui::NativeViewId,
+        id: maui::NativeViewId,
         view: NonNull<c_void>,
     ) -> Option<Box<dyn std::any::Any>> {
         // SAFETY: The caller guarantees `view` is a live `NSView` with no superview, and
@@ -2380,18 +2383,18 @@ impl PlatformWindow for MacWindow {
         unsafe { native_views::attach(&self.0, id, view) }
     }
 
-    fn set_focused_native_view(&self, id: Option<gpui::NativeViewId>) {
+    fn set_focused_native_view(&self, id: Option<maui::NativeViewId>) {
         native_views::set_focused(&self.0, id);
     }
 
     fn on_hit_test_native_view(
         &self,
-        callback: Box<dyn FnMut(Point<Pixels>) -> Option<gpui::NativeViewId>>,
+        callback: Box<dyn FnMut(Point<Pixels>) -> Option<maui::NativeViewId>>,
     ) {
         self.0.lock().native_views.hit_test_callback = Some(callback);
     }
 
-    fn on_native_view_focused(&self, callback: Box<dyn FnMut(gpui::NativeViewId)>) {
+    fn on_native_view_focused(&self, callback: Box<dyn FnMut(maui::NativeViewId)>) {
         self.0.lock().native_views.focused_callback = Some(callback);
     }
 
@@ -2420,7 +2423,7 @@ impl PlatformWindow for MacWindow {
         self.0.lock().renderer.sprite_atlas().clone()
     }
 
-    fn gpu_specs(&self) -> Option<gpui::GpuSpecs> {
+    fn gpu_specs(&self) -> Option<maui::GpuSpecs> {
         None
     }
 
@@ -2701,12 +2704,12 @@ impl PlatformWindow for MacWindow {
     }
 
     #[cfg(any(test, feature = "test-support"))]
-    fn render_to_image(&self, scene: &gpui::Scene) -> Result<gpui::BgraImage> {
+    fn render_to_image(&self, scene: &maui::Scene) -> Result<maui::BgraImage> {
         let mut this = self.0.lock();
         this.renderer.render_to_image(scene)
     }
 
-    fn a11y_init(&self, callbacks: gpui::A11yCallbacks) {
+    fn a11y_init(&self, callbacks: maui::A11yCallbacks) {
         let mut lock = self.0.lock();
 
         let activation_handler = A11yActivationHandler {
@@ -3637,7 +3640,7 @@ fn report_display_change(window_state: &Rc<Mutex<MacWindowState>>) {
 }
 
 extern "C" fn window_did_change_key_status(this: &AnyObject, selector: Sel, _: *mut AnyObject) {
-    let signal_at = PlatformFrameSignal::capture(gpui_scheduler::Instant::now);
+    let signal_at = PlatformFrameSignal::capture(maui_scheduler::Instant::now);
     let window_state = unsafe { get_window_state(this) };
     let lock = window_state.lock();
     let is_active = lock.native_window().isKeyWindow();
@@ -3817,7 +3820,7 @@ extern "C" fn set_frame_size(this: &AnyObject, _: Sel, size: NSSize) {
 }
 
 extern "C" fn display_layer(this: &AnyObject, _: Sel, _: *mut AnyObject) {
-    let signal_at = PlatformFrameSignal::capture(gpui_scheduler::Instant::now);
+    let signal_at = PlatformFrameSignal::capture(maui_scheduler::Instant::now);
     let window_state = unsafe { get_window_state(this) };
     let mut lock = window_state.lock();
     if let Some(mut callback) = lock.request_frame_callback.take() {
@@ -3865,7 +3868,7 @@ extern "C" fn step(view: *mut c_void) {
 }
 
 fn display_link_frame(window_state: &Rc<Mutex<MacWindowState>>) {
-    let signal_at = PlatformFrameSignal::capture(gpui_scheduler::Instant::now);
+    let signal_at = PlatformFrameSignal::capture(maui_scheduler::Instant::now);
     let mut lock = window_state.lock();
     let FrameSource::View(frames) = &lock.frame_source else {
         return;
@@ -3890,7 +3893,7 @@ fn display_link_frame(window_state: &Rc<Mutex<MacWindowState>>) {
 /// for the next `CADisplayLink` tick, as long as GPUI has not already presented
 /// since the previous tick.
 fn draw_after_input(this: &AnyObject) {
-    let signal_at = PlatformFrameSignal::capture(gpui_scheduler::Instant::now);
+    let signal_at = PlatformFrameSignal::capture(maui_scheduler::Instant::now);
     let window_state = unsafe { get_window_state(this) };
     let mut lock = window_state.lock();
     let FrameSource::View(view_link) = &lock.frame_source else {
@@ -4272,8 +4275,8 @@ fn synthetic_drag_button_is_pressed(button: Option<MouseButton>, pressed: NSUInt
         Some(MouseButton::Left) => 0,
         Some(MouseButton::Right) => 1,
         Some(MouseButton::Middle) => 2,
-        Some(MouseButton::Navigate(gpui::NavigationDirection::Back)) => 3,
-        Some(MouseButton::Navigate(gpui::NavigationDirection::Forward)) => 4,
+        Some(MouseButton::Navigate(maui::NavigationDirection::Back)) => 3,
+        Some(MouseButton::Navigate(maui::NavigationDirection::Forward)) => 4,
         None => return false,
     };
     pressed & (1 << bit) != 0

@@ -9,14 +9,14 @@
 //! A single worker owns the center so those waits never block the UI, while
 //! preserving the order of posting and dismissing notifications.
 
-use gpui_util::collections::FxHashMap;
+use maui_foundation::collections::FxHashMap;
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use block2::RcBlock;
 use futures::StreamExt as _;
 use futures::channel::{mpsc, oneshot};
-use gpui::{
+use maui::{
     ForegroundExecutor, SharedString, SystemNotification, SystemNotificationAction,
     SystemNotificationResponse, Task,
 };
@@ -356,8 +356,8 @@ mod tests {
     use super::*;
     use futures::FutureExt as _;
 
-    #[gpui::test]
-    async fn test_notification_commands_do_not_wait_for_the_service(cx: &mut gpui::TestAppContext) {
+    #[maui::test]
+    async fn test_notification_commands_do_not_wait_for_the_service(cx: &mut maui::TestAppContext) {
         let (sender, mut receiver) = mpsc::unbounded();
         let mut state = SystemNotificationState {
             initialized: true,

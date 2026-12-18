@@ -12,18 +12,18 @@ mod pasteboard;
 mod quick_look;
 mod system_notifications;
 
-use gpui_renderer_metal as renderer;
+use maui_renderer_metal as renderer;
 
 /// The CoreText text system, for code that needs one without a [`MacPlatform`], which can only
 /// be created on the main thread.
 #[cfg(feature = "font-kit")]
-pub use gpui_platform_apple::AppleTextSystem;
+pub use maui_platform_apple::AppleTextSystem;
 
 pub mod metal_renderer {
-    pub use gpui_renderer_metal::SurfaceBounds;
+    pub use maui_renderer_metal::SurfaceBounds;
 
     #[cfg(any(test, feature = "headless-renderer"))]
-    pub use gpui_renderer_metal::MetalHeadlessRenderer;
+    pub use maui_renderer_metal::MetalHeadlessRenderer;
 }
 
 mod platform;
@@ -40,8 +40,8 @@ use std::{ffi::CStr, ops::Range};
 
 pub(crate) use display::*;
 pub(crate) use display_link::*;
-pub(crate) use gpui_platform_apple::{AppleActivity, AppleDispatcher, main_thread_marker};
 pub(crate) use keyboard::*;
+pub(crate) use maui_platform_apple::{AppleActivity, AppleDispatcher, main_thread_marker};
 pub(crate) use platform::*;
 pub(crate) use window::*;
 

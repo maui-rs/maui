@@ -1,4 +1,4 @@
-use gpui::{
+use maui::{
     Capslock, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent, MouseButton,
     MouseDownEvent, MouseExitEvent, MouseMoveEvent, MousePressureEvent, MouseUpEvent,
     NavigationDirection, PinchEvent, Pixels, PlatformInput, PressureStage, ScrollDelta,
@@ -583,7 +583,7 @@ fn chars_for_modified_key(code: CGKeyCode, modifiers: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{KeyBinding, NoAction};
+    use maui::{KeyBinding, NoAction};
 
     #[test]
     fn menu_key_equivalents_for_enter_and_tab() {

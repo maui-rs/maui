@@ -1,5 +1,5 @@
 use crate::NSStringExt;
-use gpui::WindowAppearance;
+use maui::WindowAppearance;
 use objc2::{msg_send, rc::Retained, runtime::AnyObject};
 use objc2_app_kit::{NSAppearance, NSAppearanceNameVibrantDark, NSAppearanceNameVibrantLight};
 use objc2_foundation::NSString;

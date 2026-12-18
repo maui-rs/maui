@@ -9,19 +9,19 @@ use core_foundation::{runloop::CFRunLoopRun, string::CFStringRef};
 use ctor::ctor;
 use dispatch2::DispatchQueue;
 use futures::channel::oneshot;
-use gpui::{
+use itertools::Itertools;
+use maui::{
     Action, ActivationPolicy, ActivityGuard, AnyWindowHandle, ClipboardImagePreferences,
     ClipboardItem, CursorStyle, ForegroundExecutor, GraphicalEnvironment, KeyContext, Keymap, Menu,
     MenuItem, OsMenu, PathPromptOptions, Platform, PlatformDisplay, PlatformKeyboardLayout,
     PlatformTextSystem, PlatformWindow, PowerMode, Result, SystemMenuType, Task, ThermalState,
     WindowAppearance, WindowKind, WindowParams, WindowingRequest, popup::PopupNotSupportedError,
 };
-use gpui_platform_apple::{
+use maui_foundation::ResultExt;
+use maui_platform_apple::{
     keychain,
     process_info::{self, ProcessInfoObserver},
 };
-use gpui_util::{ResultExt, new_std_command};
-use itertools::Itertools;
 use objc2::{
     Encode, MainThreadMarker, MainThreadOnly, class, msg_send,
     rc::{Retained, autoreleasepool},
@@ -217,16 +217,16 @@ impl MacPlatform {
         let foreground_executor = ForegroundExecutor::new(Arc::new(AppleDispatcher::new()));
 
         #[cfg(feature = "font-kit")]
-        let text_system = Arc::new(gpui_platform_apple::AppleTextSystem::new());
+        let text_system = Arc::new(maui_platform_apple::AppleTextSystem::new());
 
         #[cfg(not(feature = "font-kit"))]
         let text_system = {
             if !headless {
                 log::warn!(
-                    "gpui_platform_macos was compiled without the `font-kit` feature, so no text will be rendered."
+                    "maui_platform_macos was compiled without the `font-kit` feature, so no text will be rendered."
                 );
             }
-            Arc::new(gpui::NoopTextSystem::new())
+            Arc::new(maui::NoopTextSystem::new())
         };
 
         let state = Mutex::new(MacPlatformState {
@@ -343,13 +343,13 @@ impl MacPlatform {
                             binding.predicate().is_none_or(|predicate| {
                                 predicate.eval(DEFAULT_CONTEXT.get_or_init(|| {
                                     let mut workspace_context =
-                                        KeyContext::new_with_defaults(gpui::OperatingSystem::Mac);
+                                        KeyContext::new_with_defaults(maui::OperatingSystem::Mac);
                                     workspace_context.add("Workspace");
                                     let mut pane_context =
-                                        KeyContext::new_with_defaults(gpui::OperatingSystem::Mac);
+                                        KeyContext::new_with_defaults(maui::OperatingSystem::Mac);
                                     pane_context.add("Pane");
                                     let mut editor_context =
-                                        KeyContext::new_with_defaults(gpui::OperatingSystem::Mac);
+                                        KeyContext::new_with_defaults(maui::OperatingSystem::Mac);
                                     editor_context.add("Editor");
 
                                     pane_context.extend(&editor_context);
@@ -361,14 +361,14 @@ impl MacPlatform {
                         .map(|binding| binding.keystrokes());
 
                     let selector = match os_action {
-                        Some(gpui::OsAction::Cut) => sel!(cut:),
-                        Some(gpui::OsAction::Copy) => sel!(copy:),
-                        Some(gpui::OsAction::Paste) => sel!(paste:),
-                        Some(gpui::OsAction::SelectAll) => sel!(selectAll:),
+                        Some(maui::OsAction::Cut) => sel!(cut:),
+                        Some(maui::OsAction::Copy) => sel!(copy:),
+                        Some(maui::OsAction::Paste) => sel!(paste:),
+                        Some(maui::OsAction::SelectAll) => sel!(selectAll:),
                         // "undo:" and "redo:" are always disabled in our case, as
                         // we don't have a NSTextView/NSTextField to enable them on.
-                        Some(gpui::OsAction::Undo) => sel!(handleGPUIMenuItem:),
-                        Some(gpui::OsAction::Redo) => sel!(handleGPUIMenuItem:),
+                        Some(maui::OsAction::Undo) => sel!(handleGPUIMenuItem:),
+                        Some(maui::OsAction::Redo) => sel!(handleGPUIMenuItem:),
                         None => sel!(handleGPUIMenuItem:),
                     };
 
@@ -499,14 +499,14 @@ impl MacPlatform {
 }
 
 impl Platform for MacPlatform {
-    fn platform_info(&self) -> gpui::PlatformInfo {
-        gpui::PlatformInfo {
-            os: gpui::OperatingSystem::Mac,
-            target: gpui::PlatformTarget::Native,
+    fn platform_info(&self) -> maui::PlatformInfo {
+        maui::PlatformInfo {
+            os: maui::OperatingSystem::Mac,
+            target: maui::PlatformTarget::Native,
         }
     }
 
-    fn foreground_executor(&self) -> gpui::ForegroundExecutor {
+    fn foreground_executor(&self) -> maui::ForegroundExecutor {
         self.0.lock().foreground_executor.clone()
     }
 
@@ -618,7 +618,7 @@ impl Platform for MacPlatform {
             clippy::disallowed_methods,
             reason = "We are restarting ourselves, using std command thus is fine"
         )]
-        let restart_process = new_std_command("/bin/bash")
+        let restart_process = std::process::Command::new("/bin/bash")
             .arg("-c")
             .arg(script)
             .arg(app_pid)
@@ -723,7 +723,7 @@ impl Platform for MacPlatform {
         options: WindowParams,
     ) -> Result<Box<dyn PlatformWindow>> {
         // Native popups are not implemented on macOS yet. Rejecting lets callers fall back to
-        // gpui's in-window popovers.
+        // maui's in-window popovers.
         if let WindowKind::AnchoredPopup(_) = options.kind {
             return Err(PopupNotSupportedError.into());
         }
@@ -737,7 +737,7 @@ impl Platform for MacPlatform {
             )
         };
 
-        let is_fullscreen = matches!(options.window_bounds, gpui::WindowBounds::Fullscreen(_));
+        let is_fullscreen = matches!(options.window_bounds, maui::WindowBounds::Fullscreen(_));
         let window = MacWindow::open(
             handle,
             options,
@@ -1003,7 +1003,7 @@ impl Platform for MacPlatform {
                     clippy::disallowed_methods,
                     reason = "running on a background thread, so blocking is fine"
                 )]
-                new_std_command("open")
+                std::process::Command::new("open")
                     .arg("--")
                     .arg(path)
                     .status()
@@ -1100,7 +1100,7 @@ impl Platform for MacPlatform {
         process_info::power_mode()
     }
 
-    fn show_system_notification(&self, notification: gpui::SystemNotification) {
+    fn show_system_notification(&self, notification: maui::SystemNotification) {
         let mut state = self.0.lock();
         let foreground_executor = state.foreground_executor.clone();
         state
@@ -1117,13 +1117,13 @@ impl Platform for MacPlatform {
         let foreground_executor = state.foreground_executor.clone();
         state.system_notifications.send(
             &foreground_executor,
-            NotificationCommand::Dismiss(gpui::SharedString::from(tag.to_owned())),
+            NotificationCommand::Dismiss(maui::SharedString::from(tag.to_owned())),
         )
     }
 
     fn on_system_notification_response(
         &self,
-        callback: Box<dyn FnMut(gpui::SystemNotificationResponse)>,
+        callback: Box<dyn FnMut(maui::SystemNotificationResponse)>,
     ) {
         let mut state = self.0.lock();
         let executor = state.foreground_executor.clone();

@@ -1,10 +1,10 @@
-use gpui_util::collections::FxHashMap;
+use maui_foundation::collections::FxHashMap;
 use std::ffi::c_void;
 use std::rc::Rc;
 
 use objc2::msg_send;
 
-use gpui::{KeybindingKeystroke, Keystroke, PlatformKeyboardLayout, PlatformKeyboardMapper};
+use maui::{KeybindingKeystroke, Keystroke, PlatformKeyboardLayout, PlatformKeyboardMapper};
 
 use crate::{
     NSStringExt, TISCopyCurrentKeyboardLayoutInputSource, TISGetInputSourceProperty,

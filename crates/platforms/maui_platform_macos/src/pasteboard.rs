@@ -13,7 +13,7 @@ use objc2_foundation::{NSArray, NSData, NSString};
 use objc2_uniform_type_identifiers::UTType;
 use smallvec::SmallVec;
 
-use gpui::{
+use maui::{
     ClipboardEntry, ClipboardImagePreferences, ClipboardItem, ClipboardString, ExternalPaths,
     Image, ImageFormat,
 };

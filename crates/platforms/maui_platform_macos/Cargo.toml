@@ -1,13 +1,11 @@
 [package]
-name = "gpui_platform_macos"
+name = "maui_platform_macos"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 license = "Apache-2.0"
-description = "The macOS platform backend for GPUI"
-repository.workspace = true
-homepage.workspace = true
-keywords = ["gpui", "macos", "appkit"]
+description = "The macOS platform backend for MAUI"
+keywords = ["maui", "macos", "appkit"]
 categories = ["gui", "os::macos-apis"]
 readme = "README.md"
 
@@ -15,19 +13,19 @@ readme = "README.md"
 workspace = true
 
 [lib]
-path = "src/gpui_platform_macos.rs"
+path = "src/maui_platform_macos.rs"
 doctest = false
 
 [features]
-default = ["gpui/default"]
-bench-support = ["gpui/bench-support", "headless-renderer", "gpui_renderer_metal/bench-support"]
-test-support = ["gpui/test-support", "headless-renderer", "gpui_renderer_metal/test-support"]
-headless-renderer = ["gpui/headless-renderer", "gpui_renderer_metal/headless-renderer"]
-runtime_shaders = ["gpui_renderer_metal/runtime_shaders"]
-font-kit = ["gpui_platform_apple/font-kit"]
+default = ["maui/default"]
+bench-support = ["maui/bench-support", "headless-renderer", "maui_renderer_metal/bench-support"]
+test-support = ["maui/test-support", "headless-renderer", "maui_renderer_metal/test-support"]
+headless-renderer = ["maui/headless-renderer", "maui_renderer_metal/headless-renderer"]
+runtime_shaders = ["maui_renderer_metal/runtime_shaders"]
+font-kit = ["maui_platform_apple/font-kit"]
 
 [dependencies]
-gpui.workspace = true
+maui.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 accesskit.workspace = true
@@ -41,9 +39,9 @@ ctor.workspace = true
 dispatch2 = { workspace = true, features = ["block2", "objc2"] }
 foreign-types.workspace = true
 futures.workspace = true
-gpui_platform_apple.workspace = true
-gpui_renderer_metal.workspace = true
-gpui_util.workspace = true
+maui_platform_apple.workspace = true
+maui_renderer_metal.workspace = true
+maui_foundation = { workspace = true, features = ["collections", "diagnostics"] }
 itertools.workspace = true
 log.workspace = true
 objc2.workspace = true
@@ -55,7 +53,7 @@ objc2-uniform-type-identifiers.workspace = true
 objc2-user-notifications.workspace = true
 parking_lot.workspace = true
 raw-window-handle.workspace = true
-gpui_scheduler.workspace = true
+maui_scheduler.workspace = true
 semver.workspace = true
 serde_json.workspace = true
 smallvec.workspace = true
@@ -66,8 +64,8 @@ uuid.workspace = true
 # GPUI and the extracted renderer. A dependency does not inherit this crate's
 # `cfg(test)`, so dev-dependencies enable those APIs only for test builds.
 [target.'cfg(target_os = "macos")'.dev-dependencies]
-gpui = { workspace = true, features = ["test-support"] }
-gpui_renderer_metal = { workspace = true, features = ["test-support"] }
+maui = { workspace = true, features = ["test-support"] }
+maui_renderer_metal = { workspace = true, features = ["test-support"] }
 
 [package.metadata.docs.rs]
 targets = ["aarch64-apple-darwin"]

@@ -1,5 +1,5 @@
 use crate::events::parse_keystroke;
-use gpui::{KeybindingKeystroke, Keystroke};
+use maui::{KeybindingKeystroke, Keystroke};
 use objc2::{
     Message,
     ffi::{

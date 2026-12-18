@@ -14,7 +14,7 @@ use super::{
     window_state_if_set, with_input_handler,
 };
 use crate::events::platform_input_from_native;
-use gpui::{
+use maui::{
     Bounds, KeyDownEvent, ModifiersChangedEvent, NativeViewId, Pixels, PlatformInput, Point, Rgba,
     ScaledPixels, Scene, WindowBackgroundAppearance,
 };
@@ -249,7 +249,7 @@ impl Drop for Attachment {
             (attached, lock.native_window, lock.native_view.as_ptr())
         };
         // SAFETY: The window and both views are live, and attachments are dropped on
-        // the main thread because `gpui::NativeView` is not `Send`.
+        // the main thread because `maui::NativeView` is not `Send`.
         unsafe {
             // AppKit would otherwise hand first responder to the window itself.
             give_up_first_responder(native_window, gpui_view, &attached.view);
@@ -1469,7 +1469,7 @@ extern "C" fn resign_first_responder(this: &AnyObject, _: Sel) -> Bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{point, size};
+    use maui::{point, size};
 
     #[test]
     fn placement_clips_a_view_to_its_content_mask() {

@@ -1,7 +1,7 @@
 //! Frame pacing for macOS windows.
 //!
 //! On macOS 14 and later a window is paced by its view's `CADisplayLink`
-//! ([`gpui_platform_apple::display_link::DisplayLink`]). Earlier systems use the shared
+//! ([`maui_platform_apple::display_link::DisplayLink`]). Earlier systems use the shared
 //! `CVDisplayLink` registry described below ([`WindowFrameSource`]).
 //!
 //! CVDisplayLink has no safe teardown: `CVDisplayLinkStop` merely flags the
@@ -60,9 +60,9 @@ use core_graphics::display::CGDirectDisplayID;
 use dispatch2::{
     _dispatch_source_type_data_add, DispatchObject, DispatchQueue, DispatchRetained, DispatchSource,
 };
-use gpui::{FrameRequestSource, PlatformFrameSignal};
-use gpui_scheduler::Instant;
-use gpui_util::ResultExt;
+use maui::{FrameRequestSource, PlatformFrameSignal};
+use maui_foundation::ResultExt;
+use maui_scheduler::Instant;
 use std::{
     collections::{BTreeMap, btree_map},
     ffi::c_void,
