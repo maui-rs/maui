@@ -1,0 +1,18 @@
+[package]
+name = "maui_platform_android"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license = "Apache-2.0"
+description = "Android native window integration for MAUI"
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[lib]
+path = "src/maui_platform_android.rs"
+
+[target.'cfg(target_os = "android")'.dependencies]
+maui_renderer_wgpu.workspace = true
+raw-window-handle.workspace = true
