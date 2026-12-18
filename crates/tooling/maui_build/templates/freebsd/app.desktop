@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=__NAME__
+Icon=__NAME__
+Exec=__NAME__
+Terminal=false
+Categories=Utility;
