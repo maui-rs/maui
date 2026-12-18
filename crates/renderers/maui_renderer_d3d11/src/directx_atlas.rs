@@ -11,7 +11,7 @@ use windows::Win32::Graphics::{
     },
 };
 
-use gpui::{
+use maui::{
     AtlasBackend, AtlasInvalidationFlag, AtlasKey, AtlasState, AtlasTextureId, AtlasTextureKind,
     AtlasTextureList, AtlasTile, Bounds, DevicePixels, PlatformAtlas, Point, Size,
 };
@@ -105,9 +105,9 @@ impl DirectXAtlas {
 impl PlatformAtlas for DirectXAtlas {
     fn get_or_insert_svg_with(
         &self,
-        key: gpui::RenderSvgParams,
-        build: &mut dyn FnMut() -> anyhow::Result<Option<gpui::SvgAlphaMask>>,
-    ) -> anyhow::Result<Option<gpui::AtlasEntry>> {
+        key: maui::RenderSvgParams,
+        build: &mut dyn FnMut() -> anyhow::Result<Option<maui::SvgAlphaMask>>,
+    ) -> anyhow::Result<Option<maui::AtlasEntry>> {
         self.state.lock().get_or_insert_svg_with(key, build)
     }
 
@@ -417,7 +417,7 @@ fn etagere_point_to_device(value: etagere::Point) -> Point<DevicePixels> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{ImageId, RenderImageParams};
+    use maui::{ImageId, RenderImageParams};
     use std::borrow::Cow;
     use windows::Win32::{
         Foundation::HMODULE,

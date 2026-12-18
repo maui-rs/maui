@@ -8,12 +8,12 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use gpui::{
+use maui::{
     AtlasTextureId, DevicePixels, GpuSpecs, MonochromeSprite, PaintSurface, PaintedPath, PathCurve,
     PathPaint, PathTile, PlatformAtlas, PolychromeSprite, PrimitiveBatch, Quad, Scene, Shadow,
     Size, SubpixelSprite, Underline, WindowBackgroundAppearance, quad_depth, quad_depth_scale,
 };
-use gpui_util::ResultExt;
+use maui_foundation::ResultExt;
 #[cfg(any(test, feature = "headless-renderer"))]
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_CPU_ACCESS_READ, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_USAGE_STAGING,
@@ -576,7 +576,7 @@ impl D3D11Renderer {
         &mut self,
         scene: &Scene,
         background_appearance: WindowBackgroundAppearance,
-    ) -> Result<gpui::BgraImage> {
+    ) -> Result<maui::BgraImage> {
         // A pending device-lost recovery (`skip_draws`) leaves the atlas holding
         // tile references from the previous device; drawing before the forced
         // re-render rebuilds them panics in `DirectXAtlasTextures::texture`.
@@ -593,7 +593,7 @@ impl D3D11Renderer {
     pub(crate) fn read_render_target(
         &self,
         background: WindowBackgroundAppearance,
-    ) -> Result<gpui::BgraImage> {
+    ) -> Result<maui::BgraImage> {
         let devices = self.devices.as_ref().context("devices missing")?;
         let device = &devices.device;
         let context = &devices.device_context;
@@ -645,9 +645,9 @@ impl D3D11Renderer {
             context.Unmap(&staging, 0);
         }
         if background == WindowBackgroundAppearance::Opaque {
-            gpui::BgraImage::from_bgra(width, height, pixels)
+            maui::BgraImage::from_bgra(width, height, pixels)
         } else {
-            gpui::BgraImage::from_premultiplied_bgra(width, height, pixels)
+            maui::BgraImage::from_premultiplied_bgra(width, height, pixels)
         }
     }
 
@@ -1966,7 +1966,7 @@ pub(crate) mod shader_resources {
         // The build script emits empty placeholders when it cannot run fxc.exe.
         anyhow::ensure!(
             !bytes.is_empty(),
-            "gpui_renderer_d3d11 was built without compiled shaders; see build.rs"
+            "maui_renderer_d3d11 was built without compiled shaders; see build.rs"
         );
         Ok(bytes)
     }

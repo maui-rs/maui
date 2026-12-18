@@ -30,7 +30,7 @@ fn shader_object_name(module: &str, file_suffix: &str) -> String {
 /// On Windows they are compiled with `fxc.exe`. Other hosts (e.g. cross-compiling
 /// with `cargo-xwin`) have no `fxc.exe`, so set `GPUI_SHADERS_DIR` to a directory
 /// containing the `.cso` files (and optional `shaders.sha256` digest) from
-/// `gpui_renderer_d3d11`'s `OUT_DIR` in a Windows build with the same HLSL sources.
+/// `maui_renderer_d3d11`'s `OUT_DIR` in a Windows build with the same HLSL sources.
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=src/shaders.hlsl");
@@ -65,7 +65,7 @@ fn main() {
             panic!(
                 "Release builds for Windows compile shaders with fxc.exe, which only runs on Windows. \
                  Set GPUI_SHADERS_DIR to a directory containing the .cso files (matching shader digest \
-                 {expected_digest}) from gpui_renderer_d3d11's OUT_DIR in a Windows build."
+                 {expected_digest}) from maui_renderer_d3d11's OUT_DIR in a Windows build."
             );
         }
     }

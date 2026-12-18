@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
-use gpui_util::ResultExt;
 use itertools::Itertools;
+use maui_foundation::ResultExt;
 use windows::Win32::{
     Foundation::HMODULE,
     Graphics::{

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use gpui::{DevicePixels, PlatformAtlas, Scene, Size};
+use maui::{DevicePixels, PlatformAtlas, Scene, Size};
 use windows::Win32::Graphics::Direct3D11::D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION;
 
 use crate::FontRenderingParams;
@@ -56,22 +56,22 @@ impl D3D11HeadlessRenderer {
 /// ClearType settings. These match the wgpu renderer's defaults.
 fn headless_font_rendering_params() -> FontRenderingParams {
     FontRenderingParams {
-        gamma_ratios: gpui::get_gamma_correction_ratios(1.8),
+        gamma_ratios: maui::get_gamma_correction_ratios(1.8),
         grayscale_enhanced_contrast: 1.0,
         subpixel_enhanced_contrast: 0.5,
         is_bgr: false,
     }
 }
 
-impl gpui::PlatformHeadlessRenderer for D3D11HeadlessRenderer {
+impl maui::PlatformHeadlessRenderer for D3D11HeadlessRenderer {
     fn render_scene_to_image(
         &mut self,
         scene: &Scene,
         size: Size<DevicePixels>,
-    ) -> Result<gpui::BgraImage> {
+    ) -> Result<maui::BgraImage> {
         self.render(scene, size)?;
         self.renderer
-            .read_render_target(gpui::WindowBackgroundAppearance::Opaque)
+            .read_render_target(maui::WindowBackgroundAppearance::Opaque)
     }
 
     fn render_scene(&mut self, scene: &Scene, size: Size<DevicePixels>) -> Result<()> {
@@ -90,7 +90,7 @@ impl gpui::PlatformHeadlessRenderer for D3D11HeadlessRenderer {
     }
 
     #[cfg(feature = "bench-support")]
-    fn take_gpu_stats(&mut self) -> Result<gpui::GpuStats> {
+    fn take_gpu_stats(&mut self) -> Result<maui::GpuStats> {
         let stats = self.gpu_frame_profiler.take_stats()?;
         self.renderer.check_device()?;
         Ok(stats)
@@ -142,7 +142,7 @@ mod profiler {
         pending: VecDeque<FrameQueries>,
         /// Read queries, reused by later frames.
         free: Vec<FrameQueries>,
-        stats: gpui::GpuStats,
+        stats: maui::GpuStats,
     }
 
     impl GpuFrameProfiler {
@@ -151,7 +151,7 @@ mod profiler {
                 device_context,
                 pending: VecDeque::new(),
                 free: Vec::new(),
-                stats: gpui::GpuStats::default(),
+                stats: maui::GpuStats::default(),
             }
         }
 
@@ -189,7 +189,7 @@ mod profiler {
             Ok(())
         }
 
-        pub(super) fn take_stats(&mut self) -> Result<gpui::GpuStats> {
+        pub(super) fn take_stats(&mut self) -> Result<maui::GpuStats> {
             let deadline = Instant::now() + READ_TIMEOUT;
             while let Some(frame) = self.pending.front() {
                 // The first wait flushes the context, so the GPU has every frame.
@@ -306,7 +306,7 @@ mod profiler {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::PlatformHeadlessRenderer;
+    use maui::PlatformHeadlessRenderer;
 
     fn device_size(width: i32, height: i32) -> Size<DevicePixels> {
         Size {
@@ -316,8 +316,8 @@ mod tests {
     }
 
     #[cfg(feature = "bench-support")]
-    fn solid_quad(x: f32, y: f32, width: f32, height: f32, color: gpui::Hsla) -> gpui::Quad {
-        use gpui::{BorderStyle, Bounds, ContentMask, Corners, Edges, Point, Quad};
+    fn solid_quad(x: f32, y: f32, width: f32, height: f32, color: maui::Hsla) -> maui::Quad {
+        use maui::{BorderStyle, Bounds, ContentMask, Corners, Edges, Point, Quad};
 
         let bounds = Bounds {
             origin: Point {
@@ -363,12 +363,12 @@ mod tests {
         let mut renderer = D3D11HeadlessRenderer::new()?;
 
         let mut quad_scene = Scene::default();
-        quad_scene.insert_primitive(solid_quad(0.0, 0.0, 32.0, 32.0, gpui::red()));
+        quad_scene.insert_primitive(solid_quad(0.0, 0.0, 32.0, 32.0, maui::red()));
         quad_scene.finish();
 
         let mut two_quad_scene = Scene::default();
-        two_quad_scene.insert_primitive(solid_quad(0.0, 0.0, 32.0, 32.0, gpui::red()));
-        two_quad_scene.insert_primitive(solid_quad(0.0, 0.0, 16.0, 16.0, gpui::blue()));
+        two_quad_scene.insert_primitive(solid_quad(0.0, 0.0, 32.0, 32.0, maui::red()));
+        two_quad_scene.insert_primitive(solid_quad(0.0, 0.0, 16.0, 16.0, maui::blue()));
         two_quad_scene.finish();
 
         let frame_count = 9;
