@@ -62,12 +62,12 @@ const guides = [
 ];
 const platforms = [
   [Monitor, "macOS", "12.0+", "Metal", "macos/"],
-  [Monitor, "Windows", "10+", "Direct3D 11", "windows/"],
+  [Monitor, "Windows", "10+", "Direct3D", "windows/"],
   [Monitor, "Linux", "—", "X11 / Wayland", "linux/"],
   [Monitor, "FreeBSD", "—", "X11 / Wayland", "freebsd/"],
-  [Globe, text("Web", "浏览器"), "—", "WebGPU / WebGL2", "web/"],
+  [Globe, text("Web", "浏览器"), "—", "WebGPU / WebGL", "web/"],
   [Smartphone, "iOS / iPadOS", "15.0+", "Metal", "ios/"],
-  [Smartphone, "Android", "API 21+", "Vulkan / OpenGL ES 3.0", "android/"],
+  [Smartphone, "Android", "API 21+", "Vulkan / OpenGL ES", "android/"],
   [
     Smartphone,
     "HarmonyOS",
@@ -78,8 +78,8 @@ const platforms = [
   [
     MessageCircle,
     text("WeChat Mini Program", "微信小程序"),
-    "—",
     text("Base library 3.7.1+", "基础库 3.7.1+"),
+    "WebGL / Canvas 2D",
     "mp-wechat/",
   ],
 ] as const;

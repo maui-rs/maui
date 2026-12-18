@@ -66,7 +66,23 @@ test("README language switches use the repository home and Chinese file URLs", a
       for (const [, href] of text.matchAll(/\]\(([^)\s]+)\)/g)) {
         if (href.startsWith("#")) continue;
         assert.match(href, /^https:\/\//, file);
+        if (href.startsWith("https://maui.rs/")) {
+          const { pathname, hash } = new URL(href);
+          const locale = file === zh ? "zh/" : "";
+          assert.ok(
+            (pathname.startsWith("/docs/" + locale) &&
+              (file === zh || !pathname.startsWith("/docs/zh/"))) ||
+              (pathname === "/" + locale && hash === "#platforms"),
+            file + " → " + href,
+          );
+          const page = new URL("docs/dist" + pathname + "index.html", root);
+          const html = await readFile(page, "utf8");
+          if (hash)
+            assert.ok(html.includes('id="' + hash.slice(1) + '"'), href);
+          continue;
+        }
         if (!href.startsWith(repo + "/")) continue;
+        if (href !== target) assert.ok(!href.startsWith(blob + "docs/"), href);
         const path = href
           .slice(repo.length + 1)
           .match(/^(blob|tree)\/main\/(.+)$/);

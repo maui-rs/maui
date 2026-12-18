@@ -1,18 +1,18 @@
 ---
 title: Linux
-description: Build and run MAUI apps on Linux with Wayland or X11.
+description: Build and run MAUI apps on Linux with X11 / Wayland.
 ---
 
 # Linux
 
 English · [简体中文](../../zh/platforms/linux.md)
 
-Install the packages for your distribution and run your app in a Wayland or X11 session.
+Install the packages for your distribution and run your app in a X11 / Wayland session.
 
 ## Supported versions {#supported-versions}
 
 Use the [Rust toolchain for MAUI](../quick-start.md#create-a-project) and a graphics
-driver that provides a compatible Vulkan or OpenGL adapter.
+driver that provides a compatible Vulkan / OpenGL adapter.
 
 If you distribute a binary, test it on the oldest systems you plan to support.
 MAUI does not require a specific Linux distribution or release.

@@ -1,13 +1,13 @@
 ---
 title: "FreeBSD"
-description: "Install FreeBSD packages and run a MAUI app on Wayland or X11."
+description: "Install FreeBSD packages and run a MAUI app on X11 / Wayland."
 ---
 
 # FreeBSD
 
 English · [简体中文](../../zh/platforms/freebsd.md)
 
-Use a graphical session with Wayland or X11 and a compatible graphics driver. MAUI does not specify a minimum FreeBSD release.
+Use a graphical session with X11 / Wayland and a compatible graphics driver. MAUI does not specify a minimum FreeBSD release.
 
 ## System dependencies {#system-dependencies}
 

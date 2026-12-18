@@ -1,13 +1,13 @@
 ---
 title: "FreeBSD"
-description: "安装 FreeBSD 依赖并在 Wayland 或 X11 会话中运行 MAUI 应用。"
+description: "安装 FreeBSD 依赖并在 X11 / Wayland 会话中运行 MAUI 应用。"
 ---
 
 # FreeBSD
 
 [English](../../src/platforms/freebsd.md) · 简体中文
 
-使用 Wayland 或 X11 图形会话和兼容的显卡驱动。MAUI 尚未限定最低 FreeBSD 版本。
+使用 X11 / Wayland 图形会话和兼容的显卡驱动。MAUI 尚未限定最低 FreeBSD 版本。
 
 ## 系统依赖 {#system-dependencies}
 

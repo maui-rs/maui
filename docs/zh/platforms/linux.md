@@ -7,11 +7,11 @@ description: "为 X11 和 Wayland 安装系统依赖并选择后端。"
 
 [English](../../src/platforms/linux.md) · 简体中文
 
-按发行版安装系统依赖，在 Wayland 或 X11 图形会话中运行应用。
+按发行版安装系统依赖，在 X11 / Wayland 图形会话中运行应用。
 
 ## 支持的版本 {#supported-versions}
 
-使用[稳定版 Rust](../quick-start.md#create-a-project) 和支持 Vulkan 或 OpenGL 的图形驱动。项目没有统一规定最低发行版，请在目标系统上验证。
+使用[稳定版 Rust](../quick-start.md#create-a-project) 和支持 Vulkan / OpenGL 的图形驱动。项目没有统一规定最低发行版，请在目标系统上验证。
 
 ## 系统依赖 {#system-dependencies}
 

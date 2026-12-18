@@ -369,14 +369,17 @@ test("each platform has a guide, a separate minimum OS version and other require
     );
     const requirements = {
       macos: ["12.0+", "Metal"],
-      windows: ["10+", "Direct3D 11"],
-      linux: ["—", "X11"],
-      freebsd: ["—", "Wayland"],
-      web: ["—", "WebGPU / WebGL2"],
+      windows: ["10+", "Direct3D"],
+      linux: ["—", "X11 / Wayland"],
+      freebsd: ["—", "X11 / Wayland"],
+      web: ["—", "WebGPU / WebGL"],
       ios: ["15.0+", "Metal"],
-      android: ["API 21+", "Vulkan / OpenGL ES 3.0"],
+      android: ["API 21+", "Vulkan / OpenGL ES"],
       harmonyos: ["API 22+", "Vulkan / OpenGL ES"],
-      "mp-wechat": ["—", "3.7.1+"],
+      "mp-wechat": [
+        zh ? "基础库 3.7.1+" : "Base library 3.7.1+",
+        "WebGL / Canvas 2D",
+      ],
     };
     const rows = Array.from(
       platforms.matchAll(/<tr>(.*?)<\/tr>/gs),
@@ -394,15 +397,24 @@ test("each platform has a guide, a separate minimum OS version and other require
       assert.equal(cells[0], version, url);
       const readmeRow = readme
         .split("\n")
-        .find((line) => line.includes("/platforms/" + id + ".md)"));
+        .find((line) => line.includes("(https://maui.rs" + url + ")"));
       assert.equal(readmeRow?.split("|")[2]?.trim(), version, "README " + url);
-      if (id === "mp-wechat") assert.ok(readmeRow.includes(requirement), url);
-      assert.ok(cells[1].includes(requirement), url);
+      assert.equal(
+        readmeRow.split("|")[3].trim(),
+        requirement,
+        "README " + url,
+      );
+      assert.equal(cells[1], requirement, url);
       if (id === "ios") assert.match(row, /iOS \/ iPadOS/);
       const guide = await readFile(new URL(`.${url}index.html`, dist), "utf8");
       const article = guide.match(/<article[^>]*>([\s\S]*?)<\/article>/)?.[1];
       const baseline = version === "—" ? requirement.split(" / ")[0] : version;
-      assert.ok(article?.includes(baseline.replace(/\+$/, "")), url);
+      assert.ok(
+        article
+          ?.toLowerCase()
+          .includes(baseline.replace(/\+$/, "").toLowerCase()),
+        url,
+      );
       if (id === "ios") assert.match(article, /iPadOS/);
       if (id === "android" || id === "harmonyos") {
         assert.match(article, /arm64/);

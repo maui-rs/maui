@@ -8,7 +8,7 @@ description: Run MAUI examples in a browser and serve a threaded WebAssembly bui
 English · [简体中文](../../zh/platforms/web.md)
 
 MAUI apps run in the browser as WebAssembly. Use a browser with WebGPU or
-WebGL2 support. The default runs on stable Rust with one thread. For Web Workers,
+WebGL 2 support. The default runs on stable Rust with one thread. For Web Workers,
 enable `multithreaded` on `maui_platform`, use nightly Rust and configure the
 cross-origin isolation headers below.
 

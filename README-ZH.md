@@ -13,19 +13,19 @@
 
 | 平台 | 最低系统版本 | 其他要求 |
 | --- | --- | --- |
-| [macOS](https://github.com/maui-rs/maui/blob/main/docs/zh/platforms/macos.md) | 12.0+ | Metal |
-| [Windows](https://github.com/maui-rs/maui/blob/main/docs/zh/platforms/windows.md) | 10+ | Direct3D 11 |
-| [Linux](https://github.com/maui-rs/maui/blob/main/docs/zh/platforms/linux.md) | — | Wayland 或 X11 |
-| [FreeBSD](https://github.com/maui-rs/maui/blob/main/docs/zh/platforms/freebsd.md) | — | Wayland 或 X11 |
-| [iOS / iPadOS](https://github.com/maui-rs/maui/blob/main/docs/zh/platforms/ios.md) | 15.0+ | Metal |
-| [Android](https://github.com/maui-rs/maui/blob/main/docs/zh/platforms/android.md) | API 21+ | Vulkan 或 OpenGL ES 3.0 |
-| [HarmonyOS](https://github.com/maui-rs/maui/blob/main/docs/zh/platforms/harmonyos.md) | API 22+ | Vulkan 或 OpenGL ES |
-| [浏览器](https://github.com/maui-rs/maui/blob/main/docs/zh/platforms/web.md) | — | WebGPU 或 WebGL2 |
-| [微信小程序](https://github.com/maui-rs/maui/blob/main/docs/zh/platforms/mp-wechat.md) | — | 基础库 3.7.1+ |
+| [macOS](https://maui.rs/docs/zh/platforms/macos/) | 12.0+ | Metal |
+| [Windows](https://maui.rs/docs/zh/platforms/windows/) | 10+ | Direct3D |
+| [Linux](https://maui.rs/docs/zh/platforms/linux/) | — | X11 / Wayland |
+| [FreeBSD](https://maui.rs/docs/zh/platforms/freebsd/) | — | X11 / Wayland |
+| [iOS / iPadOS](https://maui.rs/docs/zh/platforms/ios/) | 15.0+ | Metal |
+| [Android](https://maui.rs/docs/zh/platforms/android/) | API 21+ | Vulkan / OpenGL ES |
+| [HarmonyOS](https://maui.rs/docs/zh/platforms/harmonyos/) | API 22+ | Vulkan / OpenGL ES |
+| [浏览器](https://maui.rs/docs/zh/platforms/web/) | — | WebGPU / WebGL |
+| [微信小程序](https://maui.rs/docs/zh/platforms/mp-wechat/) | 基础库 3.7.1+ | WebGL / Canvas 2D |
 
 ## 快速开始
 
-安装 [Rust 1.95 或更高版本](https://rustup.rs/) 及[当前系统的构建工具](https://github.com/maui-rs/maui/blob/main/docs/zh/quick-start.md)。
+安装 [Rust 1.95 或更高版本](https://rustup.rs/) 及[当前系统的构建工具](https://maui.rs/docs/zh/)。
 
 ```sh
 cargo install maui_cli
@@ -60,5 +60,5 @@ impl Render for Counter {
 
 ## 插件与其他语言
 
-- [开发平台插件](https://github.com/maui-rs/maui/blob/main/docs/zh/extensions.md)
-- [通过 C 接口从 Python 调用 MAUI](https://github.com/maui-rs/maui/blob/main/docs/zh/ffi.md)
+- [开发平台插件](https://maui.rs/docs/zh/extensions/)
+- [通过 C 接口从 Python 调用 MAUI](https://maui.rs/docs/zh/ffi/)
