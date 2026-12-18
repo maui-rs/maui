@@ -1,6 +1,6 @@
 use crate::{desktop::window_options, window::open_with_options};
 use futures::channel::oneshot;
-use gpui::{AsyncApp, EmptyView, Window, WindowHandle, WindowOptions};
+use maui::{AsyncApp, EmptyView, Window, WindowHandle, WindowOptions};
 
 /// Subscribe before making the request. A move, resize and state change can
 /// arrive in separate callbacks or be coalesced into a single notification.
@@ -46,13 +46,13 @@ pub(crate) async fn open_managed_window(cx: &mut AsyncApp) -> WindowHandle<Empty
     if cfg!(target_os = "macos") {
         return handle;
     }
-    wait_for_visibility(handle, gpui::WindowVisibility::Visible, cx).await;
+    wait_for_visibility(handle, maui::WindowVisibility::Visible, cx).await;
     handle
 }
 
-pub(crate) async fn wait_for_visibility<V: gpui::Render + 'static>(
+pub(crate) async fn wait_for_visibility<V: maui::Render + 'static>(
     handle: WindowHandle<V>,
-    expected: gpui::WindowVisibility,
+    expected: maui::WindowVisibility,
     cx: &mut AsyncApp,
 ) {
     let (send, changed) = oneshot::channel();

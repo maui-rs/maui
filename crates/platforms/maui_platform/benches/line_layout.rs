@@ -1,11 +1,11 @@
 //! Text layout cache hits, paragraph reflow, warm text frames and coordinate queries.
-use gpui::{
+use maui::{
     BenchAppContext, Context, IntoElement, Render, SharedString, Styled, TextAlign, TextRun,
     UnderlineStyle, Window, WindowTextSystem, WrappedLine, canvas, font, point, px, rgb, size,
 };
 use std::{fmt, hint::black_box, rc::Rc, sync::Arc};
 
-#[gpui::bench(inputs = ["plain", "wrapped"], input_name = "hits", group = "LineLayout")]
+#[maui::bench(inputs = ["plain", "wrapped"], input_name = "hits", group = "LineLayout")]
 fn cache_hits(case: &&str, cx: &mut BenchAppContext) {
     let system = cx.read(|app| app.text_system().clone());
     let text = SharedString::new("Repeated label");
@@ -45,7 +45,7 @@ fn cache_hits(case: &&str, cx: &mut BenchAppContext) {
     cx.bench_iter(|_| batch());
 }
 
-#[gpui::bench(inputs = ["ascii", "accented", "combining", "cjk", "cold-ascii", "cold-accented", "cold-combining", "cold-cjk", "cold-label"], input_name = "reflow", group = "LineLayout")]
+#[maui::bench(inputs = ["ascii", "accented", "combining", "cjk", "cold-ascii", "cold-accented", "cold-combining", "cold-cjk", "cold-label"], input_name = "reflow", group = "LineLayout")]
 fn reflow(case: &&str, cx: &mut BenchAppContext) {
     let system = cx.read(|app| app.text_system().clone());
     let cold = case.starts_with("cold-");
@@ -97,7 +97,7 @@ fn shape(
     window: &Window,
     len: usize,
     decorated: bool,
-    wrap_width: Option<gpui::Pixels>,
+    wrap_width: Option<maui::Pixels>,
 ) -> WrappedLine {
     let text = "abcdefgh".repeat(len / 8);
     let run = TextRun {
@@ -169,7 +169,7 @@ fn frames() -> Vec<&'static str> {
     vec!["labels", "wrapped", "decorated", "clipped"]
 }
 
-#[gpui::bench(inputs = frames(), input_name = "frame", group = "LineLayout", fps = 120)]
+#[maui::bench(inputs = frames(), input_name = "frame", group = "LineLayout", fps = 120)]
 fn paint(case: &&str, cx: &mut BenchAppContext) {
     let mut window = cx.add_empty_window();
     window.simulate_resize(size(px(1280.), px(800.)));
@@ -202,7 +202,7 @@ fn paint(case: &&str, cx: &mut BenchAppContext) {
         }
         if *case == "decorated" {
             assert!(scene.quads.len() >= 200 && scene.underlines.len() >= 200);
-            let blue = gpui::Hsla::from(rgb(0x2244aa));
+            let blue = maui::Hsla::from(rgb(0x2244aa));
             let blue_glyphs = scene
                 .monochrome_sprites
                 .iter()
@@ -248,7 +248,7 @@ fn cases() -> Vec<Case> {
         .collect()
 }
 
-#[gpui::bench(inputs = cases(), input_name = "case", group = "LineLayout/query")]
+#[maui::bench(inputs = cases(), input_name = "case", group = "LineLayout/query")]
 fn query(case: &Case, cx: &mut BenchAppContext) {
     let Case(kind, len) = *case;
     let mut window = cx.add_empty_window();
@@ -293,21 +293,21 @@ fn query(case: &Case, cx: &mut BenchAppContext) {
 }
 
 // Bypass the window's glyph cache, as when measuring newly visible glyphs.
-#[gpui::bench(inputs = ["warm", "changing-size", "with-layout"], input_name = "bounds", group = "LineLayout")]
+#[maui::bench(inputs = ["warm", "changing-size", "with-layout"], input_name = "bounds", group = "LineLayout")]
 fn glyph_bounds(case: &&str, cx: &mut BenchAppContext) {
-    let system = gpui_platform::current_text_system();
+    let system = maui_platform::current_text_system();
     system
         .add_fonts(vec![std::borrow::Cow::Borrowed(include_bytes!(
-            "../../../assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf"
+            "../../../../assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf"
         ))])
         .unwrap();
     let font_id = system.font_id(&font("IBM Plex Sans")).unwrap();
     let text = "The quick brown fox jumps over the lazy dog. ".repeat(4);
-    let runs = [gpui::FontRun {
+    let runs = [maui::FontRun {
         font_id,
         len: text.len(),
     }];
-    let layout = Arc::new(move |system: &dyn gpui::PlatformTextSystem| {
+    let layout = Arc::new(move |system: &dyn maui::PlatformTextSystem| {
         let line = system.layout_line(&text, px(16.), &runs);
         assert_eq!(line.len, text.len());
         black_box(line);
@@ -318,7 +318,7 @@ fn glyph_bounds(case: &&str, cx: &mut BenchAppContext) {
         .collect();
     let measure = || {
         for i in 0..512 {
-            let params = gpui::RenderGlyphParams {
+            let params = maui::RenderGlyphParams {
                 font_id,
                 glyph_id: glyphs[i % glyphs.len()],
                 font_size: px(if *case == "changing-size" {
@@ -352,5 +352,5 @@ fn glyph_bounds(case: &&str, cx: &mut BenchAppContext) {
     }
 }
 
-gpui::bench_group!(benches, cache_hits, reflow, paint, query, glyph_bounds);
-gpui::bench_main!(benches);
+maui::bench_group!(benches, cache_hits, reflow, paint, query, glyph_bounds);
+maui::bench_main!(benches);

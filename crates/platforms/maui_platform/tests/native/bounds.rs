@@ -5,7 +5,7 @@ use crate::{
     window::{open_window, open_with_options},
 };
 use futures::channel::oneshot;
-use gpui::{
+use maui::{
     AppContext, AsyncApp, Bounds, EmptyView, Pixels, Size, TitlebarOptions, Window, WindowBounds,
     WindowHandle, WindowOptions, point, px, size,
 };
@@ -232,7 +232,7 @@ async fn disconnected_display_does_not_change_bounds(cx: &mut AsyncApp) {
         .update(cx, |_, window, _| {
             let before = window.bounds();
             let requested = Bounds::new(point(px(80.), px(80.)), size(px(520.), px(360.)));
-            window.set_bounds(requested, Some(gpui::DisplayId::new(0)));
+            window.set_bounds(requested, Some(maui::DisplayId::new(0)));
             before
         })
         .unwrap();

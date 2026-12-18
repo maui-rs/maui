@@ -2,7 +2,7 @@ use std::{cell::Cell, rc::Rc};
 
 use crate::test;
 use futures::channel::oneshot;
-use gpui::{
+use maui::{
     AnyWindowHandle, AppContext, AsyncApp, Context, Empty, EmptyView, IntoElement, Render, Window,
     WindowHandle, WindowOptions, px, size,
 };
@@ -172,7 +172,7 @@ async fn refresh_in_a_frame_redraws_before_the_follow_up(cx: &mut AsyncApp) {
     // Use a non-focusing popup so other windows don't occlude the frame source.
     let options = WindowOptions {
         show: true,
-        kind: gpui::WindowKind::PopUp,
+        kind: maui::WindowKind::PopUp,
         ..window_options()
     };
     let handle = cx

@@ -1,12 +1,12 @@
 //! Rendering behavior that every platform's renderer must share.
 //!
-//! These tests draw scenes with [`gpui_platform::current_headless_renderer`]: Metal on macOS,
+//! These tests draw scenes with [`maui_platform::current_headless_renderer`]: Metal on macOS,
 //! Direct3D 11 on Windows and wgpu on Linux, and read back the pixels.
 
 use std::borrow::Cow;
 
 use anyhow::{Context as _, Result};
-use gpui::{
+use maui::{
     AtlasKey, AtlasTile, BorderStyle, Bounds, ColorSpace, ContentMask, Corners, DevicePixels,
     Edges, Hsla, ImageId, MonochromeSprite, PlatformAtlas, PlatformHeadlessRenderer, Point,
     PolychromeSprite, Quad, RenderImageParams, RenderSvgParams, ScaledPixels, Scene, SharedString,
@@ -24,7 +24,7 @@ const WHITE: [u8; 4] = [255, 255, 255, 255];
 const BLACK: [u8; 4] = [0, 0, 0, 255];
 
 fn headless_renderer() -> Result<Box<dyn PlatformHeadlessRenderer>> {
-    gpui_platform::current_headless_renderer()?.context("this platform has no headless renderer")
+    maui_platform::current_headless_renderer()?.context("this platform has no headless renderer")
 }
 
 /// Draws a horizontal gradient from `from` to `to` and returns the pixel halfway along it.
@@ -85,7 +85,7 @@ fn gradients_interpolate_in_their_color_space() -> Result<()> {
     let renderer = renderer.as_mut();
 
     // Halfway between red and blue, as CSS `color-mix()` gives it in each space.
-    let (red, blue) = (gpui::red(), gpui::blue());
+    let (red, blue) = (maui::red(), maui::blue());
     let midpoint = gradient_midpoint(renderer, red, blue, ColorSpace::Srgb)?;
     assert_color(midpoint, [128, 0, 128, 255]);
     let midpoint = gradient_midpoint(renderer, red, blue, ColorSpace::Oklab)?;
@@ -94,8 +94,8 @@ fn gradients_interpolate_in_their_color_space() -> Result<()> {
     // Red and blue have only 0 and 1 channels, which every transfer function leaves alone.
     // Mid-tone stops check that the stops are read in the right space: mixing them as linear
     // values gives 118 in sRGB and 117 in Oklab.
-    let dark: Hsla = gpui::rgb(0x404040).into();
-    let light: Hsla = gpui::rgb(0xc0c0c0).into();
+    let dark: Hsla = maui::rgb(0x404040).into();
+    let light: Hsla = maui::rgb(0xc0c0c0).into();
     let midpoint = gradient_midpoint(renderer, dark, light, ColorSpace::Srgb)?;
     assert_color(midpoint, [128, 128, 128, 255]);
     let midpoint = gradient_midpoint(renderer, dark, light, ColorSpace::Oklab)?;
@@ -107,8 +107,8 @@ fn gradients_interpolate_in_their_color_space() -> Result<()> {
 fn quads_draw_with_distinct_colors() -> Result<()> {
     let mut renderer = headless_renderer()?;
     let mut scene = Scene::default();
-    scene.insert_primitive(solid_quad(0., 0., 32., 32., gpui::red()));
-    scene.insert_primitive(solid_quad(32., 0., 32., 32., gpui::blue()));
+    scene.insert_primitive(solid_quad(0., 0., 32., 32., maui::red()));
+    scene.insert_primitive(solid_quad(32., 0., 32., 32., maui::blue()));
     scene.finish();
 
     let image = renderer.render_scene_to_image(&scene, device_size(64, 32))?;
@@ -124,7 +124,7 @@ fn quads_draw_with_distinct_colors() -> Result<()> {
 fn images_have_each_requested_size() -> Result<()> {
     let mut renderer = headless_renderer()?;
     let mut scene = Scene::default();
-    scene.insert_primitive(solid_quad(2., 2., 4., 3., gpui::red()));
+    scene.insert_primitive(solid_quad(2., 2., 4., 3., maui::red()));
     scene.finish();
 
     // 13 px rows are 52 bytes, so readback must strip any row padding the GPU adds.
@@ -208,7 +208,7 @@ fn svg_dimensions_follow_the_atlas_tile() -> Result<()> {
     for intrinsic_size in [Size::new(3., 1.), Size::new(3.1, 1.)] {
         let entry = atlas
             .get_or_insert_svg_with(key.clone(), &mut || {
-                Ok(Some(gpui::SvgAlphaMask {
+                Ok(Some(maui::SvgAlphaMask {
                     intrinsic_size,
                     size: device_size(20, 6),
                     bytes: vec![255; 120],
@@ -238,7 +238,7 @@ fn monochrome_sprites_sample_only_inside_their_tile() -> Result<()> {
     assert_eq!(blank.texture_id, solid.texture_id);
 
     let mut scene = Scene::default();
-    scene.insert_primitive(solid_quad(0., 0., 128., 64., gpui::black()));
+    scene.insert_primitive(solid_quad(0., 0., 128., 64., maui::black()));
     for (tile, x) in [(blank, 0.), (solid, 64.)] {
         let bounds = Bounds {
             origin: Point::new(ScaledPixels(x), ScaledPixels(0.)),
@@ -250,7 +250,7 @@ fn monochrome_sprites_sample_only_inside_their_tile() -> Result<()> {
             tile,
             bounds,
             content_mask: ContentMask { bounds },
-            color: gpui::red(),
+            color: maui::red(),
             transformation: TransformationMatrix::unit(),
         });
     }
@@ -485,13 +485,13 @@ fn insert_blank_image(
     insert_image(atlas, id, size, &bytes)
 }
 
-fn rgba_pixel(image: &gpui::BgraImage, x: usize, y: usize) -> [u8; 4] {
+fn rgba_pixel(image: &maui::BgraImage, x: usize, y: usize) -> [u8; 4] {
     let [blue, green, red, alpha] = image.pixels()[y * usize::from(image.size().width) + x];
     [red, green, blue, alpha]
 }
 
 #[track_caller]
-fn assert_pixel(image: &gpui::BgraImage, x: usize, y: usize, expected: [u8; 4]) {
+fn assert_pixel(image: &maui::BgraImage, x: usize, y: usize, expected: [u8; 4]) {
     let actual = rgba_pixel(image, x, y);
     assert!(
         colors_match(actual, expected),

@@ -2,11 +2,11 @@ use std::{env, rc::Rc, time::Duration};
 
 use async_process::Command;
 use futures::{FutureExt, channel::oneshot, select};
-use gpui::{
+use libtest_mimic::{Arguments, Failed, Trial};
+use maui::{
     AppContext, AsyncApp, Context, IntoElement, QuitMode, Render, Styled, Window, WindowHandle,
     WindowKind, WindowOptions, div, rgb,
 };
-use libtest_mimic::{Arguments, Failed, Trial};
 
 use crate::desktop;
 

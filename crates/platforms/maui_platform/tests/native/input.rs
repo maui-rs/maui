@@ -1,11 +1,11 @@
 //! Deliver events through the native backend, not GPUI's simulated input path.
 use crate::{desktop::window_options, test, window::wait_for_wayland_presentation};
 use futures::{StreamExt, channel::mpsc};
-use gpui::{
+use libtest_mimic::Completion;
+use maui::{
     App, AsyncApp, FocusHandle, MouseButton, Pixels, Point, Window, WindowHandle, WindowOptions,
     div, point, prelude::*, px,
 };
-use libtest_mimic::Completion;
 
 #[derive(Debug, PartialEq)]
 enum Event {
@@ -26,7 +26,7 @@ impl Render for Probe {
         div()
             .size_full()
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
+            .on_key_down(cx.listener(|this, event: &maui::KeyDownEvent, _, cx| {
                 if let Some(on_press) = this.on_press.take() {
                     on_press(cx);
                 }
@@ -35,20 +35,20 @@ impl Render for Probe {
                     .unbounded_send(Event::KeyDown(event.keystroke.key.clone(), event.is_held));
                 cx.stop_propagation();
             }))
-            .on_key_up(cx.listener(|this, event: &gpui::KeyUpEvent, _, _| {
+            .on_key_up(cx.listener(|this, event: &maui::KeyUpEvent, _, _| {
                 let _ = this
                     .events
                     .unbounded_send(Event::KeyUp(event.keystroke.key.clone()));
             }))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, event: &gpui::MouseDownEvent, _, _| {
+                cx.listener(|this, event: &maui::MouseDownEvent, _, _| {
                     let _ = this.events.unbounded_send(Event::MouseDown(event.position));
                 }),
             )
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, event: &gpui::MouseUpEvent, _, _| {
+                cx.listener(|this, event: &maui::MouseUpEvent, _, _| {
                     let _ = this.events.unbounded_send(Event::MouseUp(event.position));
                 }),
             )
@@ -75,7 +75,7 @@ async fn probe(cx: &mut AsyncApp) -> (WindowHandle<Probe>, mpsc::UnboundedReceiv
         .unwrap();
     wait_for_wayland_presentation(handle, cx).await;
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-    crate::transition::wait_for_visibility(handle, gpui::WindowVisibility::Visible, cx).await;
+    crate::transition::wait_for_visibility(handle, maui::WindowVisibility::Visible, cx).await;
     (handle, receiver)
 }
 

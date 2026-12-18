@@ -28,7 +28,7 @@
 use std::{borrow::Cow, fmt, ops::Range, sync::LazyLock, time::Duration};
 
 use anyhow::Result;
-use gpui::{
+use maui::{
     AnyElement, AnyView, App, AppContext as _, AssetSource, BenchAppContext, Context, Entity,
     FontStyle, FontWeight, HighlightStyle, Hsla, InteractiveElement as _, IntoElement,
     ListAlignment, ListState, Modifiers, MouseMoveEvent, ParentElement as _, PlatformInput, Render,
@@ -134,12 +134,12 @@ impl AssetSource for Assets {
 }
 
 static FONTS: &[&[u8]] = &[
-    include_bytes!("../../../assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf"),
-    include_bytes!("../../../assets/fonts/ibm-plex-sans/IBMPlexSans-SemiBold.ttf"),
-    include_bytes!("../../../assets/fonts/ibm-plex-sans/IBMPlexSans-Italic.ttf"),
-    include_bytes!("../../../assets/fonts/lilex/Lilex-Regular.ttf"),
-    include_bytes!("../../../assets/fonts/lilex/Lilex-Bold.ttf"),
-    include_bytes!("../../../assets/fonts/lilex/Lilex-Italic.ttf"),
+    include_bytes!("../../../../assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf"),
+    include_bytes!("../../../../assets/fonts/ibm-plex-sans/IBMPlexSans-SemiBold.ttf"),
+    include_bytes!("../../../../assets/fonts/ibm-plex-sans/IBMPlexSans-Italic.ttf"),
+    include_bytes!("../../../../assets/fonts/lilex/Lilex-Regular.ttf"),
+    include_bytes!("../../../../assets/fonts/lilex/Lilex-Bold.ttf"),
+    include_bytes!("../../../../assets/fonts/lilex/Lilex-Italic.ttf"),
 ];
 
 struct Theme;
@@ -447,7 +447,7 @@ fn generate_file(seed: u64) -> Vec<HighlightedLine> {
         .collect()
 }
 
-fn icon(path: &'static str) -> gpui::Svg {
+fn icon(path: &'static str) -> maui::Svg {
     svg()
         .path(path)
         .size(px(14.))
@@ -479,7 +479,7 @@ fn tooltip(label: &'static str) -> impl Fn(&mut Window, &mut App) -> AnyView + '
 /// Shaped like Zed's `IconButton`: an interactive div with hover, active, click and
 /// tooltip state around one icon.
 fn icon_button(
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<maui::ElementId>,
     path: &'static str,
     label: &'static str,
 ) -> AnyElement {
@@ -502,7 +502,7 @@ fn icon_button(
 
 /// Shaped like Zed's `Button`: an optional icon followed by a label.
 fn text_button(
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<maui::ElementId>,
     icon_path: Option<&'static str>,
     label: impl Into<SharedString>,
 ) -> AnyElement {
@@ -594,13 +594,13 @@ impl ProjectPanel {
             .pr_2()
             .cursor_pointer()
             .border_1()
-            .border_color(gpui::transparent_black())
+            .border_color(maui::transparent_black())
             .hover(|style| style.bg(Theme::hover()))
             .when(is_selected, |this| {
                 this.bg(Theme::selected()).border_color(Theme::accent())
             })
             .on_click(|_, _, _| {})
-            .on_mouse_down(gpui::MouseButton::Right, |_, _, _| {})
+            .on_mouse_down(maui::MouseButton::Right, |_, _, _| {})
             .child(if entry.is_dir {
                 icon("icons/chevron_down.svg").into_any_element()
             } else {
@@ -637,7 +637,7 @@ impl Render for ProjectPanel {
             .size_full()
             .bg(Theme::surface())
             .key_context("ProjectPanel")
-            .on_action(|_: &gpui::NoAction, _, _| {})
+            .on_action(|_: &maui::NoAction, _, _| {})
             .child(
                 uniform_list(
                     "project-entries",
@@ -916,11 +916,11 @@ impl Render for Editor {
             .font_family(BUFFER_FONT)
             .text_size(px(self.font_size))
             .line_height(px(line_height))
-            .cursor(gpui::CursorStyle::IBeam)
-            .on_mouse_down(gpui::MouseButton::Left, |_, _, _| {})
+            .cursor(maui::CursorStyle::IBeam)
+            .on_mouse_down(maui::MouseButton::Left, |_, _, _| {})
             .on_mouse_move(|_, _, _| {})
             .on_scroll(|_, _, _| {})
-            .on_action(|_: &gpui::NoAction, _, _| {})
+            .on_action(|_: &maui::NoAction, _, _| {})
             .child(
                 div()
                     .flex()
@@ -1026,12 +1026,12 @@ impl Render for Editor {
                     .right_0()
                     .w(px(14.))
                     .h_full()
-                    .on_mouse_down(gpui::MouseButton::Left, |_, _, _| {})
+                    .on_mouse_down(maui::MouseButton::Left, |_, _, _| {})
                     .children((0..24).map(|marker| {
                         div()
                             .absolute()
                             .right(px(2.))
-                            .top(gpui::relative(marker as f32 / 24.))
+                            .top(maui::relative(marker as f32 / 24.))
                             .w(px(4.))
                             .h(px(2.))
                             .bg(if marker % 5 == 0 {
@@ -1044,7 +1044,7 @@ impl Render for Editor {
                         div()
                             .absolute()
                             .right(px(3.))
-                            .top(gpui::relative(scroll_fraction))
+                            .top(maui::relative(scroll_fraction))
                             .w(px(8.))
                             .h(px(48.))
                             .rounded(px(4.))
@@ -1073,7 +1073,7 @@ impl Render for Pane {
             .flex()
             .flex_col()
             .size_full()
-            .on_action(|_: &gpui::NoAction, _, _| {})
+            .on_action(|_: &maui::NoAction, _, _| {})
             .child(
                 div()
                     .flex()
@@ -1112,7 +1112,7 @@ impl Render for Pane {
                                     .when(is_active, |this| this.bg(Theme::editor()))
                                     .hover(|style| style.bg(Theme::hover()))
                                     .on_click(|_, _, _| {})
-                                    .on_mouse_down(gpui::MouseButton::Middle, |_, _, _| {})
+                                    .on_mouse_down(maui::MouseButton::Middle, |_, _, _| {})
                                     .tooltip(tooltip("crates/editor/src/element.rs"))
                                     .child(icon(if index % 3 == 0 {
                                         "icons/file_code.svg"
@@ -1409,7 +1409,7 @@ impl Render for AgentPanel {
             .flex_col()
             .size_full()
             .bg(Theme::surface())
-            .on_action(|_: &gpui::NoAction, _, _| {})
+            .on_action(|_: &maui::NoAction, _, _| {})
             .child(
                 div()
                     .flex()
@@ -1567,7 +1567,7 @@ impl Render for Workspace {
             .font_family(UI_FONT)
             .text_size(px(self.ui_font_size))
             .text_color(Theme::text())
-            .on_action(|_: &gpui::NoAction, _, _| {})
+            .on_action(|_: &maui::NoAction, _, _| {})
             .on_mouse_move(|_, _, _| {})
             .child(
                 div()
@@ -1712,7 +1712,7 @@ fn scenarios() -> Vec<Scenario> {
     ]
 }
 
-fn resize_viewport(step: usize) -> gpui::Size<gpui::Pixels> {
+fn resize_viewport(step: usize) -> maui::Size<maui::Pixels> {
     let phase = step % 32;
     let delta = if phase < 16 { phase } else { 32 - phase } as f32;
     size(
@@ -1729,7 +1729,7 @@ fn zoom_font_size(step: usize) -> f32 {
 
 /// Mouse positions that sweep over project panel rows and tabs, as a pointer
 /// crossing the window does.
-fn hover_position(step: usize) -> gpui::Point<gpui::Pixels> {
+fn hover_position(step: usize) -> maui::Point<maui::Pixels> {
     let row = step % 24;
     if step % 48 < 24 {
         point(px(120.), px(34. + PROJECT_ROW_HEIGHT * (row as f32 + 0.5)))
@@ -1738,7 +1738,7 @@ fn hover_position(step: usize) -> gpui::Point<gpui::Pixels> {
     }
 }
 
-#[gpui::bench(inputs = scenarios(), input_name = "frame", group = "RealisticUi", fps = 120)]
+#[maui::bench(inputs = scenarios(), input_name = "frame", group = "RealisticUi", fps = 120)]
 fn workspace(scenario: &Scenario, cx: &mut BenchAppContext) {
     LazyLock::force(&ICONS);
     assert!(
@@ -1881,7 +1881,7 @@ fn workspace(scenario: &Scenario, cx: &mut BenchAppContext) {
     });
 }
 
-gpui::bench_group! {
+maui::bench_group! {
     name = benches;
     config = criterion::Criterion::default()
         .sample_size(20)
@@ -1890,4 +1890,4 @@ gpui::bench_group! {
         .without_plots();
     targets = workspace
 }
-gpui::bench_main!(benches);
+maui::bench_main!(benches);

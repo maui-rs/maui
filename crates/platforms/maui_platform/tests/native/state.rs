@@ -4,8 +4,8 @@ use crate::{
     window::wait_for_wayland_presentation,
 };
 use futures::channel::oneshot;
-use gpui::{AsyncApp, Bounds, EmptyView, Pixels, WindowBounds, WindowHandle, WindowVisibility};
 use libtest_mimic::Completion;
+use maui::{AsyncApp, Bounds, EmptyView, Pixels, WindowBounds, WindowHandle, WindowVisibility};
 
 #[test(window_manager)]
 async fn fullscreen_restores_windowed_bounds(cx: &mut AsyncApp) {
@@ -106,7 +106,7 @@ async fn maximize(handle: WindowHandle<EmptyView>, cx: &mut AsyncApp) -> Bounds<
 
 #[test(window_manager)]
 async fn zoom_twice_restores_the_windowed_frame(cx: &mut AsyncApp) -> Completion {
-    if std::env::var("GPUI_TEST_COMPOSITOR").as_deref() == Ok("Wayland") {
+    if std::env::var("MAUI_TEST_COMPOSITOR").as_deref() == Ok("Wayland") {
         return Completion::ignored_with("Sway does not implement xdg_toplevel maximization");
     }
 

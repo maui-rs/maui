@@ -1,6 +1,6 @@
 use super::Probe;
 use async_process::Command;
-use gpui::{AsyncApp, Pixels, Point, WindowHandle};
+use maui::{AsyncApp, Pixels, Point, WindowHandle};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 fn x11_window(handle: WindowHandle<Probe>, cx: &mut AsyncApp) -> String {

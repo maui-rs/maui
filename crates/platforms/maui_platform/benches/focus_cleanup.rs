@@ -1,10 +1,10 @@
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
-use gpui::{AppContext as _, BenchAppContext, Entity, EntityId, FocusHandle, WeakFocusHandle};
+use maui::{AppContext as _, BenchAppContext, Entity, EntityId, FocusHandle, WeakFocusHandle};
 
 const ENTITY_COUNT: usize = 10_000;
 
-#[gpui::bench(
+#[maui::bench(
     inputs = [0, 100, 1_000, 10_000],
     input_name = "handles",
     group = "focus_cleanup_no_drops_10000_effects",
@@ -14,7 +14,7 @@ fn no_drops(handle_count: &usize, cx: &mut BenchAppContext) {
     measure(*handle_count, false, 0, cx);
 }
 
-#[gpui::bench(
+#[maui::bench(
     inputs = [10_000],
     input_name = "handles",
     group = "focus_cleanup_final_drops_10000_effects",
@@ -24,7 +24,7 @@ fn final_drops(handle_count: &usize, cx: &mut BenchAppContext) {
     measure(*handle_count, true, 0, cx);
 }
 
-#[gpui::bench(
+#[maui::bench(
     inputs = [1, 10],
     input_name = "windows",
     group = "focus_cleanup_final_drops_with_windows_10000_handles_10000_effects",
@@ -129,7 +129,7 @@ impl Drop for CompletedBatch {
     }
 }
 
-gpui::bench_group! {
+maui::bench_group! {
     name = benches;
     config = criterion::Criterion::default()
         .sample_size(10)
@@ -138,4 +138,4 @@ gpui::bench_group! {
         .without_plots();
     targets = no_drops, final_drops, final_drops_with_windows
 }
-gpui::bench_main!(benches);
+maui::bench_main!(benches);

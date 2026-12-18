@@ -3,7 +3,7 @@
 //!
 //! The `random` cases are the general workload: seeded rectangles of every size,
 //! scattered and overlapping, painted as a mix of quads, shadows, underlines, filled paths
-//! and text. `SEED` and `ITERATIONS` choose the seeds as for `#[gpui::test]`. The fixed
+//! and text. `SEED` and `ITERATIONS` choose the seeds as for `#[maui::test]`. The fixed
 //! patterns isolate the geometry that decides an ordering structure's best and worst
 //! cases, such as many primitives overlapping one another (`overlap`, `nested`) or sharing
 //! one axis (`stripes`), so a change in `random` can be traced to the shape that caused it.
@@ -13,7 +13,7 @@
 
 use std::{fmt, rc::Rc, time::Duration};
 
-use gpui::{
+use maui::{
     App, AtlasTextureId, AtlasTextureKind, AtlasTile, Background, BenchAppContext, Bounds,
     BoxShadow, ContentMask, Context, Corners, DevicePixels, Hsla, IntoElement, PaintedPath, Path,
     PathBuilder, Pixels, Render, Scene, SharedString, Styled, TextAlign, TextRun, TileId,
@@ -58,7 +58,7 @@ impl fmt::Display for Case {
 }
 
 fn cases() -> Vec<Case> {
-    let (seeds, _) = gpui::calculate_seeds(2, &[]);
+    let (seeds, _) = maui::calculate_seeds(2, &[]);
     let seeds = seeds.collect::<Vec<_>>();
     [256, 1_024, 4_096]
         .into_iter()
@@ -164,7 +164,7 @@ fn overlay_count(count: usize) -> usize {
 fn editor_rectangles(count: usize, extent: f32) -> Rc<[Rectangle]> {
     let mut output = Vec::with_capacity(count);
     let mut push = |x: f32, y: f32, width: f32, height: f32, rgb, kind| {
-        let color = Hsla::from(gpui::rgb(rgb));
+        let color = Hsla::from(maui::rgb(rgb));
         output.push(Rectangle {
             bounds: Bounds::new(point(px(x + 32.), px(y + 32.)), size(px(width), px(height))),
             background: color.into(),
@@ -425,7 +425,7 @@ fn insert_primitives(scene: &mut Scene, rectangles: &[Rectangle]) {
     for (index, rectangle) in rectangles.iter().enumerate() {
         let bounds = rectangle.bounds.scale(1.);
         match &rectangle.kind {
-            Kind::Quad => scene.insert_primitive(gpui::Quad {
+            Kind::Quad => scene.insert_primitive(maui::Quad {
                 order: 0,
                 border_style: Default::default(),
                 bounds,
@@ -435,36 +435,36 @@ fn insert_primitives(scene: &mut Scene, rectangles: &[Rectangle]) {
                 corner_radii: Default::default(),
                 border_widths: Default::default(),
             }),
-            Kind::Shadow => scene.insert_primitive(gpui::Shadow {
+            Kind::Shadow => scene.insert_primitive(maui::Shadow {
                 order: 0,
-                blur_radius: gpui::ScaledPixels(6.),
-                bounds: bounds.dilate(gpui::ScaledPixels(18.)),
+                blur_radius: maui::ScaledPixels(6.),
+                bounds: bounds.dilate(maui::ScaledPixels(18.)),
                 corner_radii: Corners::default(),
                 content_mask,
                 color: rectangle.color,
                 shape_bounds: bounds,
-                shape_corner_radii: Corners::all(gpui::ScaledPixels(4.)),
+                shape_corner_radii: Corners::all(maui::ScaledPixels(4.)),
                 inset: false.into(),
                 pad: 0,
             }),
-            Kind::Underline => scene.insert_primitive(gpui::Underline {
+            Kind::Underline => scene.insert_primitive(maui::Underline {
                 order: 0,
-                wave_thickness: gpui::ScaledPixels(0.),
+                wave_thickness: maui::ScaledPixels(0.),
                 bounds,
                 content_mask,
                 color: rectangle.color,
-                thickness: bounds.size.height.min(gpui::ScaledPixels(4.)),
+                thickness: bounds.size.height.min(maui::ScaledPixels(4.)),
                 wavy: Default::default(),
             }),
             Kind::Path { painted, .. } => scene.insert_primitive(painted.clone()),
             Kind::Text(text) => {
-                let glyph_size = bounds.size.height.min(gpui::ScaledPixels(32.));
+                let glyph_size = bounds.size.height.min(maui::ScaledPixels(32.));
                 for glyph in 0..text.len() {
                     let origin = bounds.origin
-                        + point(glyph_size * (glyph as f32 * 0.6), gpui::ScaledPixels(0.));
-                    scene.insert_primitive(gpui::MonochromeSprite {
+                        + point(glyph_size * (glyph as f32 * 0.6), maui::ScaledPixels(0.));
+                    scene.insert_primitive(maui::MonochromeSprite {
                         order: 0,
-                        animation: gpui::SpriteAnimationId::NONE,
+                        animation: maui::SpriteAnimationId::NONE,
                         tile: glyph_tile(index + glyph),
                         bounds: Bounds::new(origin, size(glyph_size * 0.6, glyph_size)),
                         content_mask,
@@ -477,7 +477,7 @@ fn insert_primitives(scene: &mut Scene, rectangles: &[Rectangle]) {
     }
 }
 
-fn scene_finish(criterion: &mut criterion::Criterion<gpui::BenchMeasurement>) {
+fn scene_finish(criterion: &mut criterion::Criterion<maui::BenchMeasurement>) {
     let mut group = criterion.benchmark_group("Primitives/finish");
     for case in cases() {
         let mut fixture = None;
@@ -497,11 +497,11 @@ fn scene_finish(criterion: &mut criterion::Criterion<gpui::BenchMeasurement>) {
     group.finish();
 }
 
-fn scene_ordering(criterion: &mut criterion::Criterion<gpui::BenchMeasurement>) {
+fn scene_ordering(criterion: &mut criterion::Criterion<maui::BenchMeasurement>) {
     let mut group = criterion.benchmark_group("Primitives/scene");
     for case in cases() {
         let mut fixture = None;
-        let report = bench_metrics::MetricReport::new();
+        let report = maui_bench_metrics::MetricReport::new();
         group.bench_function(case.to_string(), |bencher| {
             // Criterion invokes this closure only for selected cases. In particular,
             // --list and a paint-only filter must not build every scene.
@@ -529,9 +529,9 @@ fn insert_lines(scene: &mut Scene, lines: usize) {
         for column in 0..80 {
             let mut tile = glyph_tile(row * 80 + column);
             tile.texture_id.index = 0;
-            scene.insert_primitive(gpui::MonochromeSprite {
+            scene.insert_primitive(maui::MonochromeSprite {
                 order: 0,
-                animation: gpui::SpriteAnimationId::NONE,
+                animation: maui::SpriteAnimationId::NONE,
                 tile,
                 bounds: Bounds::new(
                     point(px(column as f32 * 8.), px(row as f32 * 16.)),
@@ -547,11 +547,11 @@ fn insert_lines(scene: &mut Scene, lines: usize) {
     }
 }
 
-fn text_lines(criterion: &mut criterion::Criterion<gpui::BenchMeasurement>) {
+fn text_lines(criterion: &mut criterion::Criterion<maui::BenchMeasurement>) {
     let mut group = criterion.benchmark_group("Primitives/lines");
     for lines in [4, 32, 64] {
         for mode in ["record", "replay"] {
-            let report = bench_metrics::MetricReport::new();
+            let report = maui_bench_metrics::MetricReport::new();
             group.bench_function(format!("{mode}-{lines}"), |bencher| {
                 let mut previous = Scene::default();
                 insert_lines(&mut previous, lines);
@@ -582,7 +582,7 @@ fn text_lines(criterion: &mut criterion::Criterion<gpui::BenchMeasurement>) {
     group.finish();
 }
 
-#[gpui::bench(inputs = cases(), input_name = "case", group = "Primitives/paint", fps = 120)]
+#[maui::bench(inputs = cases(), input_name = "case", group = "Primitives/paint", fps = 120)]
 fn paint_rectangles(case: &Case, cx: &mut BenchAppContext) {
     let mut window = cx.add_empty_window();
     let extent = window.update(|window, _| {
@@ -645,7 +645,7 @@ fn paint_rectangles(case: &Case, cx: &mut BenchAppContext) {
     cx.run_until_idle();
 }
 
-gpui::bench_group!(
+maui::bench_group!(
     name = benches;
     config = criterion::Criterion::default()
         .warm_up_time(Duration::from_millis(500))
@@ -653,4 +653,4 @@ gpui::bench_group!(
         .sample_size(20);
     targets = paint_rectangles, scene_ordering, scene_finish, text_lines
 );
-gpui::bench_main!(benches);
+maui::bench_main!(benches);

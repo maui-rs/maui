@@ -2,8 +2,8 @@
 //! Use a fresh AppKit pasteboard or a dedicated desktop created by CI.
 
 use crate::test;
-use gpui::{AsyncApp, ClipboardItem, Image, ImageFormat};
 use libtest_mimic::Completion;
+use maui::{AsyncApp, ClipboardItem, Image, ImageFormat};
 
 // An owner reading its own selection can get GPUI's cached item. Have an
 // independent client request the actual bytes from the display server.
@@ -41,7 +41,7 @@ async fn another_client_can_paste_text_copied_on_key_down(cx: &mut AsyncApp) -> 
 
 cfg_select! {
     target_os = "macos" => {
-        use gpui_platform_macos::TestPasteboard as Clipboard;
+        use maui_platform_macos::TestPasteboard as Clipboard;
 
         fn isolated(_: &AsyncApp, check: impl FnOnce(&Clipboard)) -> Completion {
             let clipboard = Clipboard::unique();
@@ -66,7 +66,7 @@ cfg_select! {
         fn isolated(cx: &AsyncApp, check: impl FnOnce(&Clipboard<'_>)) -> Completion {
             cfg_select! {
                 target_os = "windows" => {
-                    if std::env::var("GPUI_TEST_RUNNER").as_deref() != Ok("github-hosted")
+                    if std::env::var("MAUI_TEST_RUNNER").as_deref() != Ok("github-hosted")
                         || std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true")
                     {
                         return Completion::ignored_with("requires a disposable GitHub-hosted desktop");
@@ -106,12 +106,12 @@ fn image_and_text_replace_each_other(cx: &mut AsyncApp) -> Completion {
     isolated(cx, |clipboard| {
         let image = Image::from_bytes(
             ImageFormat::PNG,
-            include_bytes!("../../../gpui/examples/image/app-icon.png").to_vec(),
+            include_bytes!("../../../../core/maui/examples/image/app-icon.png").to_vec(),
         );
         clipboard.write(ClipboardItem::new_string("before".into()));
         clipboard.write(ClipboardItem::new_image(&image));
         let result = clipboard.read().expect("missing clipboard image");
-        let [gpui::ClipboardEntry::Image(actual)] = result.entries() else {
+        let [maui::ClipboardEntry::Image(actual)] = result.entries() else {
             panic!("expected only an image");
         };
         assert_eq!(actual.format, image.format);
@@ -131,7 +131,7 @@ fn paths_keep_order_and_text_representation(cx: &mut AsyncApp) -> Completion {
         let paths = ["/one file.txt", "/資料/two.txt"];
         let item = ClipboardItem {
             entries: vec![
-                gpui::ClipboardEntry::ExternalPaths(gpui::ExternalPaths(
+                maui::ClipboardEntry::ExternalPaths(maui::ExternalPaths(
                     paths.iter().map(std::path::PathBuf::from).collect(),
                 )),
                 paths.join("\n").into(),
@@ -155,7 +155,7 @@ fn win32_normalizes_nuls_and_native_line_endings(cx: &mut AsyncApp) -> Completio
                 |value: &str| ClipboardItem::new_string_with_json_metadata(value.into(), vec![5]);
             clipboard.write(item(text));
             assert_eq!(
-                gpui_platform_windows::read_raw_clipboard_text().as_deref(),
+                maui_platform_windows::read_raw_clipboard_text().as_deref(),
                 Some(native)
             );
             assert_eq!(clipboard.read(), Some(item(expected)));

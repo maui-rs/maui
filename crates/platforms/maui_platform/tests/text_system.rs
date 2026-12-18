@@ -1,11 +1,11 @@
 //! Text shaping behavior that every platform's text system must share.
 //!
-//! These tests run against [`gpui_platform::current_text_system`]: CoreText on macOS,
+//! These tests run against [`maui_platform::current_text_system`]: CoreText on macOS,
 //! DirectWrite on Windows and cosmic-text on Linux. They load only fonts bundled in the
 //! repository, because system fonts differ between machines.
 
 use anyhow::{Context as _, Result};
-use gpui::{
+use maui::{
     FallbackFontClass, Font, FontFallbacks, FontFeatures, FontId, FontMetrics, FontRun, FontStyle,
     FontWeight, GlyphId, LineLayout, MissingGlyph, MissingGlyphSink, Pixels, PlatformTextSystem,
     RenderGlyphParams, SharedString, SvgRenderer, SvgTextFont, TextRun, TextSystem,
@@ -17,33 +17,35 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-const VARIABLE_FONT: &[u8] = include_bytes!("../../gpui/test_fonts/GpuiTestVariable.ttf");
+const VARIABLE_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/GpuiTestVariable.ttf");
 /// A weight axis from 100 to 900 and no named instances; covers "m" and "l".
 #[cfg(not(target_os = "windows"))]
-const WEIGHT_AXIS_FONT: &[u8] = include_bytes!("../../gpui/test_fonts/GpuiTestWeightAxis.ttf");
+const WEIGHT_AXIS_FONT: &[u8] =
+    include_bytes!("../../../core/maui/test_fonts/GpuiTestWeightAxis.ttf");
 const IBM_PLEX: &[u8] =
-    include_bytes!("../../../assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf");
+    include_bytes!("../../../../assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf");
 const NOTO_ARABIC: &[u8] =
-    include_bytes!("../../gpui_visual_tests/fonts/noto/NotoSansArabic-Regular.ttf");
+    include_bytes!("../../../../tools/maui_visual_tests/fonts/noto/NotoSansArabic-Regular.ttf");
 const NOTO_HEBREW: &[u8] =
-    include_bytes!("../../gpui_visual_tests/fonts/noto/NotoSansHebrew-Regular.ttf");
-const LILEX: &[u8] = include_bytes!("../../../assets/fonts/lilex/Lilex-Regular.ttf");
-const LILEX_BOLD: &[u8] = include_bytes!("../../../assets/fonts/lilex/Lilex-Bold.ttf");
-const FEATURES_FONT: &[u8] = include_bytes!("../../gpui/test_fonts/GpuiTestFeatures.ttf");
+    include_bytes!("../../../../tools/maui_visual_tests/fonts/noto/NotoSansHebrew-Regular.ttf");
+const LILEX: &[u8] = include_bytes!("../../../../assets/fonts/lilex/Lilex-Regular.ttf");
+const LILEX_BOLD: &[u8] = include_bytes!("../../../../assets/fonts/lilex/Lilex-Bold.ttf");
+const FEATURES_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/GpuiTestFeatures.ttf");
 /// Covers "A" and "m" but not "b", with ascent 800 and descent 200 at 1000 units per em.
-const COLOR_FONT: &[u8] = include_bytes!("../../gpui/test_fonts/GpuiTestColor.ttf");
+const COLOR_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/GpuiTestColor.ttf");
 /// Covers "A" with a COLRv1 color glyph that also has a plain outline.
-const COLOR_V1_FONT: &[u8] = include_bytes!("../../gpui/test_fonts/GpuiTestColorV1.ttf");
+const COLOR_V1_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/GpuiTestColorV1.ttf");
 /// Both faces cover "m" and "y", with a different glyph ID for "y"; only Bold covers "x".
 const FALLBACK_REGULAR: &[u8] =
-    include_bytes!("../../gpui/test_fonts/GpuiTestFallback-Regular.ttf");
-const FALLBACK_BOLD: &[u8] = include_bytes!("../../gpui/test_fonts/GpuiTestFallback-Bold.ttf");
+    include_bytes!("../../../core/maui/test_fonts/GpuiTestFallback-Regular.ttf");
+const FALLBACK_BOLD: &[u8] =
+    include_bytes!("../../../core/maui/test_fonts/GpuiTestFallback-Bold.ttf");
 /// Maps printable ASCII and the Private Use Area to one glyph with only a format 13 `cmap`
-/// subtable. See `crates/gpui/test_fonts/make_test_format_13_font.py`.
-const FORMAT_13_FONT: &[u8] = include_bytes!("../../gpui/test_fonts/GpuiTestFormat13.ttf");
+/// subtable. See `crates/core/maui/test_fonts/make_test_format_13_font.py`.
+const FORMAT_13_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/GpuiTestFormat13.ttf");
 /// Has a glyph for "x" but none for "m", and 1024 units per em. See
-/// `crates/gpui/test_fonts/make_test_without_m_font.py`.
-const WITHOUT_M_FONT: &[u8] = include_bytes!("../../gpui/test_fonts/GpuiTestWithoutM.ttf");
+/// `crates/core/maui/test_fonts/make_test_without_m_font.py`.
+const WITHOUT_M_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/GpuiTestWithoutM.ttf");
 
 /// Whether a text system applies an OpenType feature when the font doesn't mention it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,7 +59,7 @@ enum FeatureDefault {
 }
 
 /// The features `GpuiTestFeatures` implements, each changing only the letter next to it. See
-/// `crates/gpui/test_fonts/make_test_features_font.py`.
+/// `crates/core/maui/test_fonts/make_test_features_font.py`.
 const OPENTYPE_FEATURES: &[(&str, char, FeatureDefault)] = &[
     ("ccmp", 'a', FeatureDefault::Required),
     ("locl", 'b', FeatureDefault::Required),
@@ -90,7 +92,7 @@ const PARAGRAPH_SEPARATORS: &[char] = &[
 
 #[test]
 fn svg_uses_fonts_registered_on_the_shared_text_system() -> Result<()> {
-    let system = Arc::new(TextSystem::new(gpui_platform::current_text_system()));
+    let system = Arc::new(TextSystem::new(maui_platform::current_text_system()));
     let renderer = SvgRenderer::new(Arc::new(()), system.clone());
     system.add_fonts(vec![
         Cow::Borrowed(COLOR_FONT),
@@ -119,7 +121,7 @@ fn svg_uses_fonts_registered_on_the_shared_text_system() -> Result<()> {
 
 #[test]
 fn typographic_bounds_follow_the_outline_not_the_advance() -> Result<()> {
-    let system = gpui_platform::current_text_system();
+    let system = maui_platform::current_text_system();
     system.add_fonts(vec![Cow::Borrowed(VARIABLE_FONT)])?;
     for (weight, width) in [(FontWeight::NORMAL, 100.), (FontWeight::BOLD, 250.)] {
         let id = system.font_id(&Font {
@@ -131,10 +133,10 @@ fn typographic_bounds_follow_the_outline_not_the_advance() -> Result<()> {
         assert_eq!(system.advance(id, stem)?.width.round(), 600.);
         assert_eq!(system.advance(id, space)?.width.round(), 600.);
         let bounds = system.typographic_bounds(id, stem)?;
-        assert_eq!(bounds.size.map(f32::round), gpui::size(width, 700.));
+        assert_eq!(bounds.size.map(f32::round), maui::size(width, 700.));
         assert_eq!(
             system.typographic_bounds(id, space)?.size,
-            gpui::size(0., 0.)
+            maui::size(0., 0.)
         );
     }
     Ok(())
@@ -142,7 +144,7 @@ fn typographic_bounds_follow_the_outline_not_the_advance() -> Result<()> {
 
 #[test]
 fn raster_bounds_place_ink_at_the_scaled_outline() -> Result<()> {
-    let system = gpui_platform::current_text_system();
+    let system = maui_platform::current_text_system();
     system.add_fonts(vec![Cow::Borrowed(IBM_PLEX)])?;
     let font_id = system.font_id(&font("IBM Plex Sans"))?;
     let units = system.font_metrics(font_id).units_per_em as f32;
@@ -179,7 +181,7 @@ fn raster_bounds_place_ink_at_the_scaled_outline() -> Result<()> {
                 .map(|(i, _)| {
                     let x = bounds.origin.x.0 + (i % width) as i32;
                     let y = bounds.origin.y.0 + (i / width) as i32;
-                    gpui::Bounds::new(gpui::point(x, y), gpui::size(1, 1))
+                    maui::Bounds::new(maui::point(x, y), maui::size(1, 1))
                 })
                 .reduce(|a, b| a.union(&b))
                 .with_context(|| format!("{label}: blank glyph"))?;
@@ -214,7 +216,7 @@ fn raster_bounds_place_ink_at_the_scaled_outline() -> Result<()> {
 
 #[test]
 fn variable_font_draws_bold_with_its_bold_instance() -> Result<()> {
-    let text_system = gpui_platform::current_text_system();
+    let text_system = maui_platform::current_text_system();
     text_system.add_fonts(vec![Cow::Borrowed(VARIABLE_FONT)])?;
     let family = "GpuiTestVariable";
     let regular = text_system.font_id(&font(family))?;
@@ -264,7 +266,7 @@ fn variable_font_draws_bold_with_its_bold_instance() -> Result<()> {
 #[cfg(not(target_os = "windows"))]
 #[test]
 fn variable_font_draws_weights_between_its_named_instances() -> Result<()> {
-    let text_system = gpui_platform::current_text_system();
+    let text_system = maui_platform::current_text_system();
     text_system.add_fonts(vec![Cow::Borrowed(VARIABLE_FONT)])?;
 
     let widths = [FontWeight::NORMAL, FontWeight(550.), FontWeight::BOLD]
@@ -291,7 +293,7 @@ fn variable_font_draws_weights_between_its_named_instances() -> Result<()> {
 #[cfg(not(target_os = "windows"))]
 #[test]
 fn variable_font_without_named_instances_draws_the_requested_weight() -> Result<()> {
-    let text_system = gpui_platform::current_text_system();
+    let text_system = maui_platform::current_text_system();
     text_system.add_fonts(vec![Cow::Borrowed(WEIGHT_AXIS_FONT)])?;
 
     let widths = [FontWeight::THIN, FontWeight::NORMAL, FontWeight::BLACK]
@@ -316,7 +318,7 @@ fn variable_font_without_named_instances_draws_the_requested_weight() -> Result<
 #[cfg(not(target_os = "windows"))]
 #[test]
 fn variable_font_lays_out_text_at_the_requested_weight() -> Result<()> {
-    let text_system = gpui_platform::current_text_system();
+    let text_system = maui_platform::current_text_system();
     text_system.add_fonts(vec![Cow::Borrowed(WEIGHT_AXIS_FONT)])?;
 
     let widths = [FontWeight::THIN, FontWeight::NORMAL, FontWeight::BLACK]
@@ -343,7 +345,7 @@ fn variable_font_lays_out_text_at_the_requested_weight() -> Result<()> {
 #[cfg(target_vendor = "apple")]
 #[test]
 fn variable_font_reuses_clamped_weights() -> Result<()> {
-    let text_system = gpui_platform::current_text_system();
+    let text_system = maui_platform::current_text_system();
     text_system.add_fonts(vec![Cow::Borrowed(WEIGHT_AXIS_FONT)])?;
     let select = |weight| {
         text_system.font_id(&Font {
@@ -360,7 +362,7 @@ fn variable_font_reuses_clamped_weights() -> Result<()> {
 #[cfg(target_vendor = "apple")]
 #[test]
 fn variable_font_keeps_run_ids_across_feature_changes() -> Result<()> {
-    let text_system = gpui_platform::current_text_system();
+    let text_system = maui_platform::current_text_system();
     text_system.add_fonts(vec![Cow::Borrowed(WEIGHT_AXIS_FONT)])?;
     let primary = Font {
         weight: FontWeight(550.),
@@ -395,7 +397,7 @@ fn variable_font_ignores_inverted_weight_bounds() -> Result<()> {
     let (minimum, maximum) = bounds.split_at_mut(8);
     minimum[..4].swap_with_slice(maximum);
 
-    let text_system = gpui_platform::current_text_system();
+    let text_system = maui_platform::current_text_system();
     text_system.add_fonts(vec![Cow::Owned(bytes)])?;
     let regular = text_system.font_id(&font("GpuiTestWeightAxis"))?;
     let bold = text_system.font_id(&Font {
@@ -453,7 +455,7 @@ fn shape_text_with_mixed_direction_paragraphs() -> Result<()> {
 
 #[test]
 fn proportional_wrapping_and_end_truncation_agree() -> Result<()> {
-    use gpui::{IndentAdjustment, LineFragment, TruncateFrom};
+    use maui::{IndentAdjustment, LineFragment, TruncateFrom};
 
     let text_system = Arc::new(TextSystem::new(text_system_with_ibm_plex()?));
     let window_text_system = WindowTextSystem::new(text_system.clone());
@@ -730,7 +732,7 @@ fn layout_line_with_font_run_straddling_a_separator() -> Result<()> {
 /// width.
 #[test]
 fn separators_take_no_space_in_shaped_lines() -> Result<()> {
-    let platform_text_system = gpui_platform::current_text_system();
+    let platform_text_system = maui_platform::current_text_system();
     platform_text_system.add_fonts(vec![Cow::Borrowed(LILEX), Cow::Borrowed(LILEX_BOLD)])?;
     let window_text_system = WindowTextSystem::new(Arc::new(TextSystem::new(platform_text_system)));
     let regular = font("Lilex");
@@ -854,7 +856,7 @@ fn separators_take_no_space_in_shaped_lines() -> Result<()> {
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 #[test]
 fn ligatures_break_between_font_runs() -> Result<()> {
-    let text_system = gpui_platform::current_text_system();
+    let text_system = maui_platform::current_text_system();
     text_system.add_fonts(vec![Cow::Borrowed(LILEX), Cow::Borrowed(IBM_PLEX)])?;
     let lilex = text_system.font_id(&font("Lilex"))?;
     let glyphs = |text: &str, runs: &[(FontId, usize)]| -> Vec<GlyphId> {
@@ -916,7 +918,7 @@ fn ligatures_break_between_font_runs() -> Result<()> {
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 #[test]
 fn ligatures_break_between_font_runs_falling_back_to_one_font() -> Result<()> {
-    let text_system = gpui_platform::current_text_system();
+    let text_system = maui_platform::current_text_system();
     text_system.add_fonts(vec![
         Cow::Borrowed(LILEX),
         Cow::Borrowed(VARIABLE_FONT),
@@ -1136,7 +1138,7 @@ fn unicode_shaping_preserves_byte_offsets_and_graphemes() -> Result<()> {
 
 #[test]
 fn glyph_indices_stay_within_text_across_font_runs() -> Result<()> {
-    let text_system = gpui_platform::current_text_system();
+    let text_system = maui_platform::current_text_system();
     text_system.add_fonts(vec![Cow::Borrowed(LILEX), Cow::Borrowed(IBM_PLEX)])?;
     let ibm_plex = text_system.font_id(&font("IBM Plex Sans"))?;
     let lilex = text_system.font_id(&font("Lilex"))?;
@@ -1168,7 +1170,7 @@ fn glyph_indices_stay_within_text_across_font_runs() -> Result<()> {
 /// and cursor movement and hit testing treat it as one character spanning that distance.
 #[test]
 fn tabs_advance_to_the_next_four_space_stop() -> Result<()> {
-    let platform_text_system = gpui_platform::current_text_system();
+    let platform_text_system = maui_platform::current_text_system();
     platform_text_system.add_fonts(vec![Cow::Borrowed(IBM_PLEX), Cow::Borrowed(LILEX)])?;
     let text_system =
         WindowTextSystem::new(Arc::new(TextSystem::new(platform_text_system.clone())));
@@ -1282,7 +1284,7 @@ fn tabs_advance_to_the_next_four_space_stop() -> Result<()> {
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 #[test]
 fn tab_stops_use_the_initial_font() -> Result<()> {
-    let platform_text_system = gpui_platform::current_text_system();
+    let platform_text_system = maui_platform::current_text_system();
     platform_text_system.add_fonts(vec![Cow::Borrowed(IBM_PLEX), Cow::Borrowed(LILEX)])?;
     let text_system =
         WindowTextSystem::new(Arc::new(TextSystem::new(platform_text_system.clone())));
@@ -1362,7 +1364,7 @@ fn tab_stops_use_the_initial_font() -> Result<()> {
 /// on. Reports every feature that disagrees, so one run shows a backend's whole feature set.
 #[test]
 fn opentype_features_apply_by_default_or_on_request() -> Result<()> {
-    let text_system = gpui_platform::current_text_system();
+    let text_system = maui_platform::current_text_system();
     text_system.add_fonts(vec![Cow::Borrowed(FEATURES_FONT)])?;
     let family = "GpuiTestFeatures";
     let plain_font_id = text_system.font_id(&font(family))?;
@@ -1408,7 +1410,7 @@ fn opentype_features_apply_by_default_or_on_request() -> Result<()> {
 
 #[test]
 fn fallback_fonts_shape_characters_the_font_lacks() -> Result<()> {
-    let text_system = gpui_platform::current_text_system();
+    let text_system = maui_platform::current_text_system();
     text_system.add_fonts(vec![Cow::Borrowed(LILEX), Cow::Borrowed(COLOR_FONT)])?;
     let font_id = text_system.font_id(&Font {
         fallbacks: Some(FontFallbacks::from_fonts(vec!["Lilex".into()])),
@@ -1431,7 +1433,7 @@ fn fallback_fonts_shape_characters_the_font_lacks() -> Result<()> {
 
 #[test]
 fn fallback_fonts_with_a_format_13_cmap_shape_characters_the_font_lacks() -> Result<()> {
-    let text_system = gpui_platform::current_text_system();
+    let text_system = maui_platform::current_text_system();
     text_system.add_fonts(vec![
         Cow::Borrowed(LILEX),
         Cow::Borrowed(COLOR_FONT),
@@ -1464,7 +1466,7 @@ fn fallback_fonts_with_a_format_13_cmap_shape_characters_the_font_lacks() -> Res
 /// platforms. They still shape the characters they cover as fallback fonts.
 #[test]
 fn fallback_fonts_without_an_m_shape_characters_the_font_lacks() -> Result<()> {
-    let text_system = gpui_platform::current_text_system();
+    let text_system = maui_platform::current_text_system();
     text_system.add_fonts(vec![
         Cow::Borrowed(LILEX),
         Cow::Borrowed(COLOR_FONT),
@@ -1498,7 +1500,7 @@ fn fallback_fonts_without_an_m_shape_characters_the_font_lacks() -> Result<()> {
 
 #[test]
 fn fallback_fonts_shape_characters_only_some_of_their_faces_cover() -> Result<()> {
-    let text_system = gpui_platform::current_text_system();
+    let text_system = maui_platform::current_text_system();
     text_system.add_fonts(vec![
         Cow::Borrowed(VARIABLE_FONT),
         Cow::Borrowed(FALLBACK_REGULAR),
@@ -1529,7 +1531,7 @@ fn fallback_fonts_shape_characters_only_some_of_their_faces_cover() -> Result<()
 
 #[test]
 fn fallback_fonts_shape_characters_only_a_heavier_face_covers() -> Result<()> {
-    let text_system = gpui_platform::current_text_system();
+    let text_system = maui_platform::current_text_system();
     text_system.add_fonts(vec![
         Cow::Borrowed(VARIABLE_FONT),
         Cow::Borrowed(FALLBACK_REGULAR),
@@ -1561,7 +1563,7 @@ fn fallback_fonts_shape_characters_only_a_heavier_face_covers() -> Result<()> {
 #[cfg(not(target_os = "macos"))]
 #[test]
 fn fallback_fonts_follow_a_weight_the_font_lacks() -> Result<()> {
-    let text_system = gpui_platform::current_text_system();
+    let text_system = maui_platform::current_text_system();
     text_system.add_fonts(vec![
         Cow::Borrowed(COLOR_FONT),
         Cow::Borrowed(FALLBACK_REGULAR),
@@ -1598,7 +1600,7 @@ fn fallback_fonts_follow_a_weight_the_font_lacks() -> Result<()> {
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 #[test]
 fn variable_fallback_fonts_draw_a_weight_the_font_lacks() -> Result<()> {
-    let text_system = gpui_platform::current_text_system();
+    let text_system = maui_platform::current_text_system();
     text_system.add_fonts(vec![
         Cow::Borrowed(COLOR_FONT),
         Cow::Borrowed(WEIGHT_AXIS_FONT),
@@ -1642,7 +1644,7 @@ fn variable_fallback_fonts_draw_a_weight_the_font_lacks() -> Result<()> {
 
 #[test]
 fn adding_the_same_fonts_twice_keeps_one_family_and_its_fallbacks() -> Result<()> {
-    let text_system = gpui_platform::current_text_system();
+    let text_system = maui_platform::current_text_system();
     for _ in 0..2 {
         text_system.add_fonts(vec![Cow::Borrowed(LILEX), Cow::Borrowed(COLOR_FONT)])?;
     }
@@ -1667,7 +1669,7 @@ fn adding_the_same_fonts_twice_keeps_one_family_and_its_fallbacks() -> Result<()
 
 #[test]
 fn fallback_glyphs_do_not_change_line_ascent_or_descent() -> Result<()> {
-    let text_system = gpui_platform::current_text_system();
+    let text_system = maui_platform::current_text_system();
     text_system.add_fonts(vec![Cow::Borrowed(LILEX), Cow::Borrowed(COLOR_FONT)])?;
     let lilex_id = text_system.font_id(&font("Lilex"))?;
     let font_size = px(20.);
@@ -1722,7 +1724,7 @@ fn fallback_glyphs_do_not_change_line_ascent_or_descent() -> Result<()> {
 
 #[test]
 fn features_and_fallbacks_select_their_own_font_id() -> Result<()> {
-    let text_system = gpui_platform::current_text_system();
+    let text_system = maui_platform::current_text_system();
     text_system.add_fonts(vec![Cow::Borrowed(LILEX), Cow::Borrowed(IBM_PLEX)])?;
     let plain = font("Lilex");
     let configured = Font {
@@ -1769,7 +1771,7 @@ fn missing_weights_and_styles_select_the_face_the_family_has() -> Result<()> {
 
 #[test]
 fn all_font_names_lists_added_families() -> Result<()> {
-    let text_system = gpui_platform::current_text_system();
+    let text_system = maui_platform::current_text_system();
     let families = ["GpuiTestFeatures", "GpuiTestFallback"];
     let font_names = text_system.all_font_names();
     for family in families {
@@ -1794,7 +1796,7 @@ fn all_font_names_lists_added_families() -> Result<()> {
 
 #[test]
 fn adding_fonts_resolves_families_that_failed_to_resolve_before() -> Result<()> {
-    let platform_text_system = gpui_platform::current_text_system();
+    let platform_text_system = maui_platform::current_text_system();
     let text_system = TextSystem::new(platform_text_system.clone());
     let missing = font("GpuiTestFeatures");
     let fallback_id = text_system.resolve_font(&missing);
@@ -1809,7 +1811,7 @@ fn adding_fonts_resolves_families_that_failed_to_resolve_before() -> Result<()> 
 
 #[test]
 fn color_glyphs_are_shaped_as_emoji() -> Result<()> {
-    let text_system = gpui_platform::current_text_system();
+    let text_system = maui_platform::current_text_system();
     text_system.add_fonts(vec![Cow::Borrowed(LILEX), Cow::Borrowed(COLOR_FONT)])?;
     let font_size = px(16.);
     let shaped = |family| -> Result<Vec<(Option<GlyphId>, GlyphId, bool)>> {
@@ -1884,7 +1886,7 @@ fn colr_v1_glyphs_are_drawn() -> Result<()> {
         _ => ColorGlyphDrawing::Text,
     };
 
-    let text_system = gpui_platform::current_text_system();
+    let text_system = maui_platform::current_text_system();
     text_system.add_fonts(vec![Cow::Borrowed(COLOR_V1_FONT)])?;
     let font_id = text_system.font_id(&font("GpuiTestColorV1"))?;
     let font_size = px(24.);
@@ -1932,7 +1934,7 @@ fn colr_v1_glyphs_are_drawn() -> Result<()> {
 /// pixel, so a glyph without color data is drawn from its outline in black.
 #[test]
 fn plain_glyphs_rasterized_as_emoji_are_drawn_black() -> Result<()> {
-    let text_system = gpui_platform::current_text_system();
+    let text_system = maui_platform::current_text_system();
     text_system.add_fonts(vec![Cow::Borrowed(LILEX)])?;
     let font_id = text_system.font_id(&font("Lilex"))?;
     let params = RenderGlyphParams {
@@ -2028,7 +2030,7 @@ fn adding_fonts_invalidates_cached_line_layouts() -> Result<()> {
 /// of the font its run asked for, and nothing is reported once the sink is removed.
 #[test]
 fn graphemes_no_font_covers_are_reported() -> Result<()> {
-    let text_system = gpui_platform::current_text_system();
+    let text_system = maui_platform::current_text_system();
     text_system.add_fonts(vec![Cow::Borrowed(IBM_PLEX), Cow::Borrowed(LILEX)])?;
     let sink = Arc::new(CollectedMissingGlyphs::default());
     text_system.set_missing_glyph_sink(Some(sink.clone()));
@@ -2163,7 +2165,7 @@ fn tab_interval(
 }
 
 fn text_system_with_ibm_plex() -> Result<Arc<dyn PlatformTextSystem>> {
-    let text_system = gpui_platform::current_text_system();
+    let text_system = maui_platform::current_text_system();
     text_system.add_fonts(vec![Cow::Borrowed(IBM_PLEX)])?;
     Ok(text_system)
 }

@@ -21,10 +21,10 @@
 //!
 //! Trees come from *families*: bounds on topology, element count and entity density that
 //! a seeded RNG is drawn against (see [`RandomizedElementTreeBounds`]). Each family is an
-//! input and `#[gpui::bench]` runs it once per seed, so an id like `tree/wide/seed-3`
+//! input and `#[maui::bench]` runs it once per seed, so an id like `tree/wide/seed-3`
 //! names one tree whose whole shape follows from the seed, and a run over a family's
 //! seeds is a sample of that family. `SEED` and `ITERATIONS` choose the seeds as for
-//! `#[gpui::test]`. Filter by family to ask a narrower question, e.g.
+//! `#[maui::test]`. Filter by family to ask a narrower question, e.g.
 //! `--bench randomized_element_tree -- 'tree/tall/'`. Each tree is described once, with
 //! the heap its window holds after the first frame, before it is measured.
 //!
@@ -41,8 +41,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gpui::prelude::*;
-use gpui::{
+use maui::prelude::*;
+use maui::{
     BenchAppContext, Context, Entity, Window,
     private::rand::{Rng as _, SeedableRng as _, rngs::StdRng},
     randomized_element_tree::{
@@ -118,7 +118,7 @@ impl fmt::Display for TreeInput {
     }
 }
 
-/// Tall trees recurse once per element through layout and paint; without gpui's `stacker`
+/// Tall trees recurse once per element through layout and paint; without maui's `stacker`
 /// feature a chain of 384 draws and one of 512 overflows a 2 MB stack, so tall families
 /// stop well short of that. Real UI is not hundreds of levels deep either.
 const TALL_MAX_ELEMENTS: usize = 256;
@@ -223,7 +223,7 @@ fn measure_prepared<State>(
     ),
 ) {
     let config = input.config;
-    let before_window = bench_metrics::allocation_stats();
+    let before_window = maui_bench_metrics::allocation_stats();
     let mut window = cx.add_empty_window();
     let tree = window.update(|window, cx| {
         window.replace_root(cx, |_, cx| {
@@ -235,16 +235,17 @@ fn measure_prepared<State>(
     // otherwise measure only the cheaper first buffer after mounting the tree.
     window.update(|window, _| window.refresh());
     cx.run_until_idle();
-    describe_once(input, before_window, bench_metrics::allocation_stats());
+    describe_once(input, before_window, maui_bench_metrics::allocation_stats());
     let mut state = window.update(|window, cx| tree.update(cx, |tree, _| prepare(tree, window)));
 
     let mut summary = SeedTotals::default();
-    let mut previous_iteration: Option<(Instant, Option<bench_metrics::AllocationStats>)> = None;
+    let mut previous_iteration: Option<(Instant, Option<maui_bench_metrics::AllocationStats>)> =
+        None;
     cx.bench_renderer(tree, |tree, window, cx| {
         // From one iteration's start to the next is one whole iteration, the frame
         // included, as Criterion times it; the reads add well under a microsecond.
         let now = Instant::now();
-        let stats = bench_metrics::allocation_stats();
+        let stats = maui_bench_metrics::allocation_stats();
         if let Some((started, started_stats)) = previous_iteration {
             summary.elapsed += now - started;
             summary.iterations += 1;
@@ -276,8 +277,8 @@ thread_local! {
 /// warm-up and every sample, and each call builds the same tree.
 fn describe_once(
     input: &TreeInput,
-    before_window: Option<bench_metrics::AllocationStats>,
-    after_first_frame: Option<bench_metrics::AllocationStats>,
+    before_window: Option<maui_bench_metrics::AllocationStats>,
+    after_first_frame: Option<maui_bench_metrics::AllocationStats>,
 ) {
     let is_new =
         LAST_DESCRIBED.with(|last| last.borrow_mut().replace(input.config)) != Some(input.config);
@@ -349,7 +350,7 @@ fn geometric_mean(values: impl IntoIterator<Item = f64>) -> f64 {
 /// and allocations per iteration, so a family reads as one number while each seed stays
 /// its own reproducible benchmark. Registered as the last target so it runs after every
 /// group; prints nothing when a filter matched no randomized tree benchmark.
-fn family_summary(_: &mut criterion::Criterion<gpui::BenchMeasurement>) {
+fn family_summary(_: &mut criterion::Criterion<maui::BenchMeasurement>) {
     let summary = SUMMARY.with(|summary| summary.take());
     if summary.is_empty() {
         return;
@@ -396,7 +397,7 @@ fn family_summary(_: &mut criterion::Criterion<gpui::BenchMeasurement>) {
 /// pure cost of the known-good path, and the renderer's worst case: every view and element
 /// rendered again, none reused. Its difference between two GPUI revisions is the price of
 /// a full refresh on the newer one.
-#[gpui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "RandomizedTree/full refresh", fps = 120)]
+#[maui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "RandomizedTree/full refresh", fps = 120)]
 fn full_refresh(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppContext) {
     let input = &family.sample(&mut rng);
     measure_in_window("full refresh", input, cx, |_, window, _| window.refresh());
@@ -406,7 +407,7 @@ fn full_refresh(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppContext) 
 /// list's items are keyed by data that changes every frame: nothing retained between
 /// frames under an element's ID can be found again, so this is the price, on top of a full
 /// refresh, of every keyed cache missing.
-#[gpui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "RandomizedTree/id churn", fps = 120)]
+#[maui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "RandomizedTree/id churn", fps = 120)]
 fn id_churn(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppContext) {
     let input = &family.sample(&mut rng);
     measure("id churn", input, cx, |tree, cx| tree.churn_element_ids(cx));
@@ -422,7 +423,7 @@ fn sample_without_paths(family: &TreeFamily, rng: &mut StdRng) -> TreeInput {
 }
 
 /// [`full_refresh`] on trees that paint no paths.
-#[gpui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "PathlessTree/full refresh", fps = 120)]
+#[maui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "PathlessTree/full refresh", fps = 120)]
 fn pathless_full_refresh(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppContext) {
     let input = &sample_without_paths(family, &mut rng);
     measure_in_window("pathless full refresh", input, cx, |_, window, _| {
@@ -431,14 +432,14 @@ fn pathless_full_refresh(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchApp
 }
 
 /// [`element_style`] on trees that paint no paths.
-#[gpui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "PathlessTree/element style", fps = 120)]
+#[maui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "PathlessTree/element style", fps = 120)]
 fn pathless_element_style(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppContext) {
     let input = &sample_without_paths(family, &mut rng);
     measure_element_style("pathless element style", input, cx);
 }
 
 /// [`leaf_bounds`] on trees that paint no paths.
-#[gpui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "PathlessTree/leaf bounds", fps = 120)]
+#[maui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "PathlessTree/leaf bounds", fps = 120)]
 fn pathless_leaf_bounds(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppContext) {
     let input = &sample_without_paths(family, &mut rng);
     measure("pathless leaf bounds", input, cx, |tree, cx| {
@@ -447,7 +448,7 @@ fn pathless_leaf_bounds(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppC
 }
 
 /// [`root_layout`] on trees that paint no paths.
-#[gpui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "PathlessTree/root layout", fps = 120)]
+#[maui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "PathlessTree/root layout", fps = 120)]
 fn pathless_root_layout(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppContext) {
     let input = &sample_without_paths(family, &mut rng);
     measure("pathless root layout", input, cx, |tree, cx| {
@@ -456,7 +457,7 @@ fn pathless_root_layout(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppC
 }
 
 /// [`id_churn`] on trees that paint no paths.
-#[gpui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "PathlessTree/id churn", fps = 120)]
+#[maui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "PathlessTree/id churn", fps = 120)]
 fn pathless_id_churn(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppContext) {
     let input = &sample_without_paths(family, &mut rng);
     measure("pathless id churn", input, cx, |tree, cx| {
@@ -467,7 +468,7 @@ fn pathless_id_churn(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppCont
 /// A frame in which the root is notified but nothing in the tree changed. On a renderer
 /// that rebuilds every frame this is the whole tree's cost; on one that retains output
 /// it is the floor for a frame that has to do nothing.
-#[gpui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "RandomizedTree/unchanged", fps = 120)]
+#[maui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "RandomizedTree/unchanged", fps = 120)]
 fn unchanged(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppContext) {
     let input = &family.sample(&mut rng);
     measure("unchanged", input, cx, |_, cx| cx.notify());
@@ -492,7 +493,7 @@ fn measure_element_style(group: &str, input: &TreeInput, cx: &mut BenchAppContex
 
 /// One element's background color changes each frame: the smallest possible change,
 /// confined to that element and, when it has one, its owning entity.
-#[gpui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "RandomizedTree/element style", fps = 120)]
+#[maui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "RandomizedTree/element style", fps = 120)]
 fn element_style(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppContext) {
     let input = &family.sample(&mut rng);
     measure_element_style("element style", input, cx);
@@ -500,7 +501,7 @@ fn element_style(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppContext)
 
 /// A descendant's width and height change each frame, so its siblings and ancestors
 /// re-lay out even where their own content did not change.
-#[gpui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "RandomizedTree/leaf bounds", fps = 120)]
+#[maui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "RandomizedTree/leaf bounds", fps = 120)]
 fn leaf_bounds(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppContext) {
     let input = &family.sample(&mut rng);
     measure("leaf bounds", input, cx, |tree, cx| {
@@ -509,7 +510,7 @@ fn leaf_bounds(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppContext) {
 }
 
 /// The root's width and height change each frame: every element's layout is stale.
-#[gpui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "RandomizedTree/root layout", fps = 120)]
+#[maui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "RandomizedTree/root layout", fps = 120)]
 fn root_layout(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppContext) {
     let input = &family.sample(&mut rng);
     measure("root layout", input, cx, |tree, cx| {
@@ -519,7 +520,7 @@ fn root_layout(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppContext) {
 
 /// One element is inserted or removed per frame, alternating so the tree keeps its size
 /// to within one element over the whole loop. Removal takes a leaf, never a subtree.
-#[gpui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "RandomizedTree/insert-remove", fps = 120)]
+#[maui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "RandomizedTree/insert-remove", fps = 120)]
 fn insert_remove(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppContext) {
     let input = &family.sample(&mut rng);
     let mut insert = true;
@@ -536,7 +537,7 @@ fn insert_remove(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppContext)
 
 /// A descendant moves among its siblings each frame; the set of elements is unchanged
 /// but their order, and therefore every sibling's position, is not.
-#[gpui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "RandomizedTree/reorder", fps = 120)]
+#[maui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "RandomizedTree/reorder", fps = 120)]
 fn reorder(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppContext) {
     let input = &family.sample(&mut rng);
     // A `Deep` tree has no parent with two children until an insert creates one, so the
@@ -549,19 +550,19 @@ fn reorder(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppContext) {
 /// Where the pointer goes in hover workloads: the center of each painted quad's visible
 /// part, sorted by position. Hairline quads are skipped: their centers sit on an element's
 /// edge, where moving the pointer rarely changes what's hovered.
-fn hover_targets(window: &Window) -> Vec<gpui::Point<gpui::Pixels>> {
+fn hover_targets(window: &Window) -> Vec<maui::Point<maui::Pixels>> {
     let scale_factor = window.scale_factor();
-    let mut targets: Vec<gpui::Point<gpui::Pixels>> = Vec::new();
+    let mut targets: Vec<maui::Point<maui::Pixels>> = Vec::new();
     for quad in &window.rendered_scene().quads {
         let visible = quad.bounds.intersect(&quad.content_mask.bounds);
-        let minimum = gpui::ScaledPixels(4. * scale_factor);
+        let minimum = maui::ScaledPixels(4. * scale_factor);
         if visible.size.width < minimum || visible.size.height < minimum {
             continue;
         }
         let center = visible.center();
-        let target = gpui::point(
-            gpui::px(center.x.0 / scale_factor),
-            gpui::px(center.y.0 / scale_factor),
+        let target = maui::point(
+            maui::px(center.x.0 / scale_factor),
+            maui::px(center.y.0 / scale_factor),
         );
         targets.push(target);
     }
@@ -584,9 +585,9 @@ fn measure_hover(group: &str, input: &TreeInput, cx: &mut BenchAppContext) {
         |targets, _, window, cx| {
             if let Some(position) = targets.get(frame % targets.len().max(1)) {
                 window.dispatch_event(
-                    gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                    maui::PlatformInput::MouseMove(maui::MouseMoveEvent {
                         position: *position,
-                        modifiers: gpui::Modifiers::default(),
+                        modifiers: maui::Modifiers::default(),
                         pressed_button: None,
                     }),
                     cx,
@@ -602,7 +603,7 @@ fn measure_hover(group: &str, input: &TreeInput, cx: &mut BenchAppContext) {
 /// the redraw that follows. A move whose set of hovered elements doesn't change draws
 /// nothing, as in a real window; how often that happens depends on the tree's shape. The
 /// pointer stays inside the root, so its group-hover styles switch on in setup and stay on.
-#[gpui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "RandomizedTree/hover", fps = 120)]
+#[maui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "RandomizedTree/hover", fps = 120)]
 fn hover(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppContext) {
     let mut input = family.sample(&mut rng);
     input.config = input.config.with_hover_styles(true);
@@ -643,10 +644,10 @@ impl MixedWorkload {
     /// A position over the tree's root, whose largest size is 980 × 760, or just past it.
     /// Drawn from the model's coordinates rather than the rendered scene, so a renderer
     /// change can't move the pointer.
-    fn pointer_position(&mut self) -> gpui::Point<gpui::Pixels> {
-        gpui::point(
-            gpui::px(self.input_rng.random_range(0.0..1000.0)),
-            gpui::px(self.input_rng.random_range(0.0..800.0)),
+    fn pointer_position(&mut self) -> maui::Point<maui::Pixels> {
+        maui::point(
+            maui::px(self.input_rng.random_range(0.0..1000.0)),
+            maui::px(self.input_rng.random_range(0.0..800.0)),
         )
     }
 
@@ -673,7 +674,7 @@ impl MixedWorkload {
         tree: &mut RandomizedElementTree,
         window: &mut Window,
         cx: &mut Context<RandomizedElementTree>,
-    ) -> Option<gpui::Size<gpui::Pixels>> {
+    ) -> Option<maui::Size<maui::Pixels>> {
         use RandomizedElementTreeMutationKind::*;
         let roll = self.rng.random_range(0..100);
         match roll {
@@ -708,9 +709,9 @@ impl MixedWorkload {
             74..84 => {
                 let position = self.pointer_position();
                 window.dispatch_event(
-                    gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                    maui::PlatformInput::MouseMove(maui::MouseMoveEvent {
                         position,
-                        modifiers: gpui::Modifiers::default(),
+                        modifiers: maui::Modifiers::default(),
                         pressed_button: None,
                     }),
                     cx,
@@ -718,16 +719,16 @@ impl MixedWorkload {
             }
             84..92 => {
                 let position = self.pointer_position();
-                let distance = gpui::px(self.input_rng.random_range(-160.0..160.0));
+                let distance = maui::px(self.input_rng.random_range(-160.0..160.0));
                 let delta = if self.input_rng.random_bool(0.8) {
-                    gpui::point(gpui::px(0.), distance)
+                    maui::point(maui::px(0.), distance)
                 } else {
-                    gpui::point(distance, gpui::px(0.))
+                    maui::point(distance, maui::px(0.))
                 };
                 window.dispatch_event(
-                    gpui::PlatformInput::Scroll(gpui::ScrollEvent {
+                    maui::PlatformInput::Scroll(maui::ScrollEvent {
                         position,
-                        delta: gpui::ScrollDelta::Pixels(delta),
+                        delta: maui::ScrollDelta::Pixels(delta),
                         ..Default::default()
                     }),
                     cx,
@@ -736,9 +737,9 @@ impl MixedWorkload {
             92..95 => window.focus_next(cx),
             // Sizes on both sides of the tree's root, which shrinks to fit a smaller window.
             95..98 => {
-                return Some(gpui::size(
-                    gpui::px(self.input_rng.random_range(480.0..1600.0)),
-                    gpui::px(self.input_rng.random_range(360.0..1000.0)),
+                return Some(maui::size(
+                    maui::px(self.input_rng.random_range(480.0..1600.0)),
+                    maui::px(self.input_rng.random_range(360.0..1000.0)),
                 ));
             }
             _ => cx.notify(),
@@ -750,7 +751,7 @@ impl MixedWorkload {
 /// One mixed-workload iteration's window, tree and workload, built before timing and
 /// removed after it.
 struct MixedRun<'a, 'measurement> {
-    window: gpui::BenchWindowContext<'a, 'measurement>,
+    window: maui::BenchWindowContext<'a, 'measurement>,
     tree: Entity<RandomizedElementTree>,
     workload: MixedWorkload,
 }
@@ -805,7 +806,7 @@ fn measure_mixed(
                 }
                 cx.run_until_idle();
             }
-            gpui::Task::ready(())
+            maui::Task::ready(())
         },
     );
 }
@@ -814,7 +815,7 @@ fn measure_mixed(
 /// with some entities animating every frame. One iteration applies the family's
 /// `mixed_changes` changes to a freshly built tree; the single-change groups explain where
 /// a difference here comes from.
-#[gpui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "RandomizedTree/mixed", fps = 120)]
+#[maui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "RandomizedTree/mixed", fps = 120)]
 fn mixed(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppContext) {
     let input = family.sample(&mut rng);
     measure_mixed(family, &input, false, cx);
@@ -834,12 +835,12 @@ fn warm_tree<'a, 'm>(
     cycle: Cycle,
     cx: &mut BenchAppContext<'a, 'm>,
 ) -> (
-    gpui::BenchWindowContext<'a, 'm>,
+    maui::BenchWindowContext<'a, 'm>,
     Entity<RandomizedElementTree>,
     u64,
 ) {
     let mut window = cx.add_empty_window();
-    window.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(900.)));
+    window.simulate_resize(maui::size(maui::px(1200.), maui::px(900.)));
     let root = window.update(|window, cx| {
         window.replace_root(cx, |_, cx| {
             RandomizedElementTree::new_with_config(config, cx)
@@ -875,7 +876,7 @@ fn controls(
     mut rng: StdRng,
     cx: &mut BenchAppContext,
     scenario: &str,
-    mut update: impl FnMut(&Entity<RandomizedElementTree>, usize, &mut Window, &mut gpui::App),
+    mut update: impl FnMut(&Entity<RandomizedElementTree>, usize, &mut Window, &mut maui::App),
 ) {
     let config = RandomizedElementTreeConfig::controls(rng.random(), count).with_cached_views(true);
     let (mut window, root, before) = warm_tree(config, Cycle::Input, cx);
@@ -912,7 +913,7 @@ impl Cycle {
 }
 
 struct CycleRun<'a, 'm> {
-    window: gpui::BenchWindowContext<'a, 'm>,
+    window: maui::BenchWindowContext<'a, 'm>,
     tree: Entity<RandomizedElementTree>,
     before: u64,
     stop: Arc<AtomicBool>,
@@ -976,7 +977,7 @@ fn measure_cycle(config: RandomizedElementTreeConfig, cycle: Cycle, cx: &mut Ben
     );
 }
 
-#[gpui::bench(inputs = CONTROL_COUNTS, input_name = "elements", iterations = 2, group = "Controls/input cycle", fps = 120)]
+#[maui::bench(inputs = CONTROL_COUNTS, input_name = "elements", iterations = 2, group = "Controls/input cycle", fps = 120)]
 fn controls_input(count: &usize, mut rng: StdRng, cx: &mut BenchAppContext) {
     measure_cycle(
         RandomizedElementTreeConfig::controls(rng.random(), *count).with_cached_views(true),
@@ -985,28 +986,28 @@ fn controls_input(count: &usize, mut rng: StdRng, cx: &mut BenchAppContext) {
     );
 }
 
-#[gpui::bench(inputs = CONTROL_COUNTS, input_name = "elements", iterations = 2, group = "Controls/deep color", fps = 120)]
+#[maui::bench(inputs = CONTROL_COUNTS, input_name = "elements", iterations = 2, group = "Controls/deep color", fps = 120)]
 fn controls_color(count: &usize, rng: StdRng, cx: &mut BenchAppContext) {
     controls(*count, rng, cx, "deep color", |root, _, _, cx| {
         root.update(cx, |tree, cx| tree.alternate_element_color(1, cx));
     });
 }
 
-#[gpui::bench(inputs = CONTROL_COUNTS, input_name = "elements", iterations = 2, group = "Controls/deep size", fps = 120)]
+#[maui::bench(inputs = CONTROL_COUNTS, input_name = "elements", iterations = 2, group = "Controls/deep size", fps = 120)]
 fn controls_size(count: &usize, rng: StdRng, cx: &mut BenchAppContext) {
     controls(*count, rng, cx, "deep size", |root, _, _, cx| {
         root.update(cx, |tree, cx| tree.resize_control(cx));
     });
 }
 
-#[gpui::bench(inputs = CONTROL_COUNTS, input_name = "elements", iterations = 2, group = "Controls/shared", fps = 120)]
+#[maui::bench(inputs = CONTROL_COUNTS, input_name = "elements", iterations = 2, group = "Controls/shared", fps = 120)]
 fn controls_shared(count: &usize, rng: StdRng, cx: &mut BenchAppContext) {
     controls(*count, rng, cx, "shared", |root, _, _, cx| {
         root.update(cx, |tree, cx| tree.toggle_shared_style(cx));
     });
 }
 
-#[gpui::bench(inputs = CONTROL_COUNTS, input_name = "elements", iterations = 2, group = "Controls/refresh", fps = 120)]
+#[maui::bench(inputs = CONTROL_COUNTS, input_name = "elements", iterations = 2, group = "Controls/refresh", fps = 120)]
 fn controls_refresh(count: &usize, rng: StdRng, cx: &mut BenchAppContext) {
     controls(*count, rng, cx, "refresh", |_, _, window, _| {
         window.refresh()
@@ -1021,17 +1022,17 @@ struct SpinnerPane {
 impl Render for SpinnerPane {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         const SPINNER: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-6 6" stroke="black" stroke-width="2" fill="none"/></svg>"#;
-        gpui::div()
+        maui::div()
             .flex()
             .flex_col()
-            .child(gpui::div().flex().children((0..self.count).map(|_| {
-                gpui::svg()
+            .child(maui::div().flex().children((0..self.count).map(|_| {
+                maui::svg()
                     .data(SPINNER)
-                    .size(gpui::px(16.))
-                    .text_color(gpui::rgb(0xffffff))
-                    .with_timed_transformation(gpui::TimedTransformation::rotation(
+                    .size(maui::px(16.))
+                    .text_color(maui::rgb(0xffffff))
+                    .with_timed_transformation(maui::TimedTransformation::rotation(
                         Duration::from_secs(1),
-                        gpui::Transformation::default(),
+                        maui::Transformation::default(),
                     ))
             })))
             .child(self.controls.clone())
@@ -1058,7 +1059,7 @@ fn spinner_frames(count: usize, redraw: bool, cx: &mut BenchAppContext) {
                 .rendered_scene()
                 .monochrome_sprites
                 .iter()
-                .filter(|sprite| sprite.animation != gpui::SpriteAnimationId::NONE)
+                .filter(|sprite| sprite.animation != maui::SpriteAnimationId::NONE)
                 .count(),
             count
         );
@@ -1080,22 +1081,22 @@ fn spinner_frames(count: usize, redraw: bool, cx: &mut BenchAppContext) {
     });
 }
 
-fn spinner_pose(window: &Window) -> gpui::TransformationMatrix {
+fn spinner_pose(window: &Window) -> maui::TransformationMatrix {
     window
         .rendered_scene()
         .monochrome_sprites
         .iter()
-        .find(|sprite| sprite.animation != gpui::SpriteAnimationId::NONE)
+        .find(|sprite| sprite.animation != maui::SpriteAnimationId::NONE)
         .expect("spinner must be visible")
         .transformation
 }
 
-#[gpui::bench(inputs = [1usize, 8, 32], input_name = "spinners", group = "Controls/present", fps = 120)]
+#[maui::bench(inputs = [1usize, 8, 32], input_name = "spinners", group = "Controls/present", fps = 120)]
 fn spinner_present(count: &usize, cx: &mut BenchAppContext) {
     spinner_frames(*count, false, cx);
 }
 
-#[gpui::bench(inputs = [1usize, 8, 32], input_name = "spinners", group = "Controls/redraw", fps = 120)]
+#[maui::bench(inputs = [1usize, 8, 32], input_name = "spinners", group = "Controls/redraw", fps = 120)]
 fn spinner_redraw(count: &usize, cx: &mut BenchAppContext) {
     spinner_frames(*count, true, cx);
 }
@@ -1103,7 +1104,7 @@ fn spinner_redraw(count: &usize, cx: &mut BenchAppContext) {
 /// A warm, text-heavy workspace under a stream of edits, popup changes and
 /// pointer moves. Unlike the path stress groups, scale the number of controls
 /// while keeping the viewport fixed. One iteration is eight changes.
-#[gpui::bench(inputs = [64usize, 256, 1024], input_name = "controls", iterations = 2, group = "WorkspaceTree/update cycle", fps = 120)]
+#[maui::bench(inputs = [64usize, 256, 1024], input_name = "controls", iterations = 2, group = "WorkspaceTree/update cycle", fps = 120)]
 fn workspace_updates(count: &usize, mut rng: StdRng, cx: &mut BenchAppContext) {
     measure_cycle(
         RandomizedElementTreeConfig::workspace(rng.random(), *count),
@@ -1120,7 +1121,7 @@ fn cached_input(family: &TreeFamily, rng: &mut StdRng) -> TreeInput {
     input
 }
 
-#[gpui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "CachedTree/full refresh", fps = 120)]
+#[maui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "CachedTree/full refresh", fps = 120)]
 fn cached_full_refresh(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppContext) {
     let input = cached_input(family, &mut rng);
     measure_in_window("cached full refresh", &input, cx, |_, window, _| {
@@ -1128,13 +1129,13 @@ fn cached_full_refresh(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppCo
     });
 }
 
-#[gpui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "CachedTree/element style", fps = 120)]
+#[maui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "CachedTree/element style", fps = 120)]
 fn cached_element_style(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppContext) {
     let input = cached_input(family, &mut rng);
     measure_element_style("cached element style", &input, cx);
 }
 
-#[gpui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "CachedTree/leaf bounds", fps = 120)]
+#[maui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "CachedTree/leaf bounds", fps = 120)]
 fn cached_leaf_bounds(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppContext) {
     let input = cached_input(family, &mut rng);
     measure("cached leaf bounds", &input, cx, |tree, cx| {
@@ -1142,7 +1143,7 @@ fn cached_leaf_bounds(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppCon
     });
 }
 
-#[gpui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "CachedTree/insert-remove", fps = 120)]
+#[maui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "CachedTree/insert-remove", fps = 120)]
 fn cached_insert_remove(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppContext) {
     let input = cached_input(family, &mut rng);
     let mut insert = true;
@@ -1157,20 +1158,20 @@ fn cached_insert_remove(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppC
     });
 }
 
-#[gpui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "CachedTree/hover", fps = 120)]
+#[maui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "CachedTree/hover", fps = 120)]
 fn cached_hover(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppContext) {
     let mut input = cached_input(family, &mut rng);
     input.config = input.config.with_hover_styles(true);
     measure_hover("cached hover", &input, cx);
 }
 
-#[gpui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "CachedTree/mixed", fps = 120)]
+#[maui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "CachedTree/mixed", fps = 120)]
 fn cached_mixed(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppContext) {
     let input = family.sample(&mut rng);
     measure_mixed(family, &input, true, cx);
 }
 
-#[gpui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "CachedTree/reorder", fps = 120)]
+#[maui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "CachedTree/reorder", fps = 120)]
 fn cached_reorder(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppContext) {
     let input = cached_input(family, &mut rng);
     measure("cached reorder", &input, cx, |tree, cx| {
@@ -1239,7 +1240,7 @@ fn changing_share_inputs() -> Vec<ChangingShareInput> {
 }
 
 // One seed rather than two: every family is multiplied by seven shares.
-#[gpui::bench(inputs = changing_share_inputs(), input_name = "tree", iterations = 1, group = "RandomizedTree/changing share", fps = 120)]
+#[maui::bench(inputs = changing_share_inputs(), input_name = "tree", iterations = 1, group = "RandomizedTree/changing share", fps = 120)]
 fn changing_share(input: &ChangingShareInput, mut rng: StdRng, cx: &mut BenchAppContext) {
     let tree = &input.family.sample(&mut rng);
     let element_count = tree.config.element_count();
@@ -1270,21 +1271,21 @@ struct TextPanel {
 impl Render for TextPanel {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let value = self.value;
-        gpui::div()
-            .id(gpui::ElementId::NamedInteger(
+        maui::div()
+            .id(maui::ElementId::NamedInteger(
                 "text-panel".into(),
                 self.index as u64,
             ))
             .flex()
             .flex_col()
-            .w(gpui::px(220.))
-            .h(gpui::px(192.))
-            .bg(gpui::rgb(0x181818))
+            .w(maui::px(220.))
+            .h(maui::px(192.))
+            .bg(maui::rgb(0x181818))
             .overflow_hidden()
             .children((0..64).map(|label| {
-                gpui::div()
+                maui::div()
                     .flex_shrink_0()
-                    .h(gpui::px(16.))
+                    .h(maui::px(16.))
                     .child(format!("Metric {label:02}: {value:06}"))
             }))
     }
@@ -1292,7 +1293,7 @@ impl Render for TextPanel {
 
 struct TextPanelRoot {
     panels: Vec<Entity<TextPanel>>,
-    font_family: gpui::SharedString,
+    font_family: maui::SharedString,
 }
 
 impl TextPanelRoot {
@@ -1308,13 +1309,13 @@ impl TextPanelRoot {
 
 impl Render for TextPanelRoot {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        gpui::div()
+        maui::div()
             .id("text-panels")
             .flex()
             .flex_wrap()
             .font_family(self.font_family.clone())
-            .text_size(gpui::px(12.))
-            .text_color(gpui::rgb(0xffffff))
+            .text_size(maui::px(12.))
+            .text_color(maui::rgb(0xffffff))
             .child("0123456789")
             .children(self.panels.iter().cloned())
     }
@@ -1345,7 +1346,7 @@ fn text_panel_counts() -> Vec<usize> {
     }
 }
 
-#[gpui::bench(inputs = text_panel_counts(), input_name = "panels", group = "TextPanels/two updates", fps = 120)]
+#[maui::bench(inputs = text_panel_counts(), input_name = "panels", group = "TextPanels/two updates", fps = 120)]
 fn text_panel_updates(panel_count: &usize, cx: &mut BenchAppContext) {
     measure_text_panel_updates(*panel_count, "monospace", cx);
 }
@@ -1362,7 +1363,7 @@ const INSTALLED_FONT: &str = cfg_select! {
 /// Fails setup, before anything is measured, if the named font would fall back to another
 /// family: the workload would then measure a different font than its name says.
 fn require_installed_font(cx: &BenchAppContext) {
-    let font = gpui::font(INSTALLED_FONT);
+    let font = maui::font(INSTALLED_FONT);
     let text_system = cx.read(|cx| cx.text_system().clone());
     let font_id = text_system.resolve_font(&font);
     assert_eq!(
@@ -1372,7 +1373,7 @@ fn require_installed_font(cx: &BenchAppContext) {
     );
 }
 
-#[gpui::bench(inputs = text_panel_counts(), input_name = "panels", group = "TextPanels/installed font two updates", fps = 120)]
+#[maui::bench(inputs = text_panel_counts(), input_name = "panels", group = "TextPanels/installed font two updates", fps = 120)]
 fn installed_font_panel_updates(panel_count: &usize, cx: &mut BenchAppContext) {
     require_installed_font(cx);
     measure_text_panel_updates(*panel_count, INSTALLED_FONT, cx);
@@ -1407,7 +1408,7 @@ fn measure_text_panel_updates(
 
 /// Keeps a populated window alive until Criterion drops the measured task's output,
 /// so teardown isn't timed.
-struct PopulatedWindow(gpui::AsyncWindowContext);
+struct PopulatedWindow(maui::AsyncWindowContext);
 
 impl Drop for PopulatedWindow {
     fn drop(&mut self) {
@@ -1417,7 +1418,7 @@ impl Drop for PopulatedWindow {
     }
 }
 
-fn populate(window: &mut Window, cx: &mut gpui::App, panel_count: usize) -> PopulatedWindow {
+fn populate(window: &mut Window, cx: &mut maui::App, panel_count: usize) -> PopulatedWindow {
     window.replace_root(cx, |_, cx| {
         TextPanelRoot::new(panel_count, INSTALLED_FONT, cx)
     });
@@ -1429,7 +1430,7 @@ thread_local! {
 }
 
 /// Mounting a window full of text and drawing its first frame, from layout through present.
-#[gpui::bench(inputs = text_panel_counts(), input_name = "panels", group = "TextPanels/first populated installed font", fps = 120)]
+#[maui::bench(inputs = text_panel_counts(), input_name = "panels", group = "TextPanels/first populated installed font", fps = 120)]
 fn first_populated_text_panels(panel_count: &usize, cx: &mut BenchAppContext) {
     let panel_count = *panel_count;
     require_installed_font(cx);
@@ -1445,12 +1446,12 @@ fn first_populated_text_panels(panel_count: &usize, cx: &mut BenchAppContext) {
     });
     if describe {
         // Font resolution above is shared setup, not memory the window holds.
-        let before_window = bench_metrics::allocation_stats();
+        let before_window = maui_bench_metrics::allocation_stats();
         let mut window = cx.add_empty_window();
-        let before_population = bench_metrics::allocation_stats();
+        let before_population = maui_bench_metrics::allocation_stats();
         let populated = window.update(|window, cx| populate(window, cx, panel_count));
         cx.run_until_idle();
-        let after_population = bench_metrics::allocation_stats();
+        let after_population = maui_bench_metrics::allocation_stats();
         match before_window.zip(before_population).zip(after_population) {
             Some(((before, empty), after)) => eprintln!(
                 "first populated panels: {panel_count}, family {INSTALLED_FONT}; live heap before window {} B, empty window {} B, populated {} B; population delta {} B (process-wide estimates, not exclusive window ownership)",
@@ -1478,7 +1479,7 @@ fn first_populated_text_panels(panel_count: &usize, cx: &mut BenchAppContext) {
             let populated = window.update(|window, cx| populate(window, cx, panel_count));
             // bench_batched_task delivers pending production frame callbacks
             // before polling this ready task, so layout through present is timed.
-            gpui::Task::ready(populated)
+            maui::Task::ready(populated)
         },
     );
 }
@@ -1526,21 +1527,21 @@ impl Render for ChurnPanel {
         } else {
             self.frame % 1_000_000
         };
-        gpui::div()
-            .id(gpui::ElementId::NamedInteger(
+        maui::div()
+            .id(maui::ElementId::NamedInteger(
                 "churn-panel".into(),
                 id as u64,
             ))
             .flex()
             .flex_col()
-            .w(gpui::px(220.))
-            .h(gpui::px(192.))
-            .bg(gpui::rgb(0x181818))
+            .w(maui::px(220.))
+            .h(maui::px(192.))
+            .bg(maui::rgb(0x181818))
             .overflow_hidden()
             .children((0..labels).map(|label| {
-                gpui::div()
+                maui::div()
                     .flex_shrink_0()
-                    .h(gpui::px(16.))
+                    .h(maui::px(16.))
                     .child(format!("Metric {label:02}: {value:06}"))
             }))
     }
@@ -1609,13 +1610,13 @@ impl ChurnRoot {
 
 impl Render for ChurnRoot {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        gpui::div()
+        maui::div()
             .id("churn-root")
             .flex()
             .flex_wrap()
             .font_family(INSTALLED_FONT)
-            .text_size(gpui::px(12.))
-            .text_color(gpui::rgb(0xffffff))
+            .text_size(maui::px(12.))
+            .text_color(maui::rgb(0xffffff))
             .child("0123456789")
             .children(self.panels.iter().take(self.visible_panels()).cloned())
     }
@@ -1649,18 +1650,18 @@ fn report_churn_heap(workload: Churn, cx: &mut BenchAppContext) {
     if !first {
         return;
     }
-    let before_window = bench_metrics::allocation_stats();
+    let before_window = maui_bench_metrics::allocation_stats();
     let mut window = cx.add_empty_window();
     let root =
         window.update(|window, cx| window.replace_root(cx, |_, cx| ChurnRoot::new(workload, cx)));
     cx.run_until_idle();
     let mut checkpoints = Vec::with_capacity(4);
-    checkpoints.push((0, bench_metrics::allocation_stats()));
+    checkpoints.push((0, maui_bench_metrics::allocation_stats()));
     for frame in 1..=500 {
         window.update(|_, cx| root.update(cx, |root, cx| root.advance(cx)));
         cx.run_until_idle();
         if [50, 200, 500].contains(&frame) {
-            checkpoints.push((frame, bench_metrics::allocation_stats()));
+            checkpoints.push((frame, maui_bench_metrics::allocation_stats()));
         }
     }
     window.update(|window, _| window.remove_window());
@@ -1679,7 +1680,7 @@ fn report_churn_heap(workload: Churn, cx: &mut BenchAppContext) {
     }
 }
 
-#[gpui::bench(inputs = churn_workloads(), input_name = "workload", group = "LayoutChurn", fps = 120)]
+#[maui::bench(inputs = churn_workloads(), input_name = "workload", group = "LayoutChurn", fps = 120)]
 fn layout_churn(workload: &Churn, cx: &mut BenchAppContext) {
     require_installed_font(cx);
     report_churn_heap(*workload, cx);
@@ -1710,8 +1711,8 @@ impl fmt::Display for ScrollWorkload {
 
 struct ScrollPane {
     workload: ScrollWorkload,
-    handle: gpui::ScrollHandle,
-    list_handle: gpui::UniformListScrollHandle,
+    handle: maui::ScrollHandle,
+    list_handle: maui::UniformListScrollHandle,
     distance: f32,
     direction: f32,
 }
@@ -1727,30 +1728,30 @@ impl ScrollPane {
         }
         self.distance += self.direction * 12.0;
         self.handle
-            .set_offset(gpui::point(gpui::px(0.0), gpui::px(-self.distance)));
+            .set_offset(maui::point(maui::px(0.0), maui::px(-self.distance)));
         cx.notify();
     }
 
     fn row(index: usize) -> impl IntoElement {
-        gpui::div()
+        maui::div()
             .flex()
-            .h(gpui::px(22.0))
+            .h(maui::px(22.0))
             .flex_shrink_0()
             .child(
-                gpui::div()
-                    .w(gpui::px(64.0))
-                    .text_color(gpui::rgb(0x858585))
+                maui::div()
+                    .w(maui::px(64.0))
+                    .text_color(maui::rgb(0x858585))
                     .child(format!("{index:5}")),
             )
-            .child(gpui::div().text_color(gpui::rgb(0xc586c0)).child("let "))
+            .child(maui::div().text_color(maui::rgb(0xc586c0)).child("let "))
             .child(
-                gpui::div()
-                    .text_color(gpui::rgb(0x9cdcfe))
+                maui::div()
+                    .text_color(maui::rgb(0x9cdcfe))
                     .child(format!("line_{index}")),
             )
             .child(
-                gpui::div()
-                    .text_color(gpui::rgb(0xd4d4d4))
+                maui::div()
+                    .text_color(maui::rgb(0xd4d4d4))
                     .child(" = document.visible_lines(viewport);"),
             )
     }
@@ -1758,15 +1759,15 @@ impl ScrollPane {
 
 impl Render for ScrollPane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let container = gpui::div()
+        let container = maui::div()
             .size_full()
             .font_family(INSTALLED_FONT)
-            .text_size(gpui::px(14.0))
-            .bg(gpui::rgb(0x202020));
+            .text_size(maui::px(14.0))
+            .bg(maui::rgb(0x202020));
         if self.workload == ScrollWorkload::Virtual {
             container
                 .child(
-                    gpui::uniform_list(
+                    maui::uniform_list(
                         "scroll-rows",
                         5000,
                         cx.processor(|_, range: std::ops::Range<usize>, _, _| {
@@ -1794,12 +1795,12 @@ struct ScrollStaticPanel {
 
 impl Render for ScrollStaticPanel {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        gpui::div()
+        maui::div()
             .size_full()
-            .bg(gpui::rgb(0x303030))
-            .text_color(gpui::rgb(0xcccccc))
+            .bg(maui::rgb(0x303030))
+            .text_color(maui::rgb(0xcccccc))
             .children((0..if self.status { 1 } else { 40 }).map(|index| {
-                gpui::div().h(gpui::px(22.0)).child(format!(
+                maui::div().h(maui::px(22.0)).child(format!(
                     "{} {index}",
                     if self.status { "Status" } else { "File" }
                 ))
@@ -1816,25 +1817,25 @@ struct ScrollRoot {
 
 impl Render for ScrollRoot {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        gpui::div()
+        maui::div()
             .size_full()
             .flex()
             .flex_col()
             .child(
-                gpui::div()
+                maui::div()
                     .flex()
                     .flex_1()
                     .min_h_0()
                     .when(self.nested, |element| {
                         element.child(
-                            gpui::div()
-                                .w(gpui::px(220.0))
+                            maui::div()
+                                .w(maui::px(220.0))
                                 .h_full()
                                 .child(self.sidebar.clone()),
                         )
                     })
                     .child(
-                        gpui::div()
+                        maui::div()
                             .flex_1()
                             .min_w_0()
                             .h_full()
@@ -1843,7 +1844,7 @@ impl Render for ScrollRoot {
                     ),
             )
             .when(self.nested, |element| {
-                element.child(gpui::div().h(gpui::px(28.0)).child(self.status.clone()))
+                element.child(maui::div().h(maui::px(28.0)).child(self.status.clone()))
             })
     }
 }
@@ -1862,16 +1863,16 @@ fn scroll_workloads() -> Vec<ScrollWorkload> {
 
 /// Warm pixel scrolling, including the same owner notification as a wheel handler.
 /// The text case deliberately materializes lines; the list case is viewport-bounded.
-#[gpui::bench(inputs = scroll_workloads(), input_name = "workload", group = "Scroll", fps = 360)]
+#[maui::bench(inputs = scroll_workloads(), input_name = "workload", group = "Scroll", fps = 360)]
 fn scroll(workload: &ScrollWorkload, cx: &mut BenchAppContext) {
     let mut window = cx.add_empty_window();
     let pane = window.update(|window, cx| {
         let pane = cx.new(|_| {
-            let list_handle = gpui::UniformListScrollHandle::new();
+            let list_handle = maui::UniformListScrollHandle::new();
             let handle = if *workload == ScrollWorkload::Virtual {
                 list_handle.0.borrow().base_handle.clone()
             } else {
-                gpui::ScrollHandle::new()
+                maui::ScrollHandle::new()
             };
             ScrollPane {
                 workload: *workload,
@@ -1902,7 +1903,7 @@ fn scroll(workload: &ScrollWorkload, cx: &mut BenchAppContext) {
 // frames; Criterion's 3 s warm-up and 5 s measurement per id would make the suite take
 // most of an hour. Pass `ITERATIONS=6`, `--warm-up-time` or `--measurement-time` for a
 // closer comparison.
-gpui::bench_group!(
+maui::bench_group!(
     name = benches;
     config = criterion::Criterion::default()
         .warm_up_time(Duration::from_millis(500))
@@ -1946,4 +1947,4 @@ gpui::bench_group!(
     scroll,
     family_summary
 );
-gpui::bench_main!(benches);
+maui::bench_main!(benches);

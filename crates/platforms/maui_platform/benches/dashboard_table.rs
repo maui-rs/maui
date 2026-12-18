@@ -3,7 +3,7 @@
 
 use std::{borrow::Cow, fmt, time::Duration};
 
-use gpui::{
+use maui::{
     App, BenchAppContext, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
     Modifiers, MouseMoveEvent, ParentElement as _, PlatformInput, Render, ScrollDelta, ScrollEvent,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, point,
@@ -16,8 +16,8 @@ const HEADER_HEIGHT: f32 = 40.;
 const ROW_HEIGHT: f32 = 44.;
 
 static FONTS: &[&[u8]] = &[
-    include_bytes!("../../../assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf"),
-    include_bytes!("../../../assets/fonts/ibm-plex-sans/IBMPlexSans-SemiBold.ttf"),
+    include_bytes!("../../../../assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf"),
+    include_bytes!("../../../../assets/fonts/ibm-plex-sans/IBMPlexSans-SemiBold.ttf"),
 ];
 
 struct Row {
@@ -232,7 +232,7 @@ fn scenarios() -> Vec<Scenario> {
         .collect()
 }
 
-#[gpui::bench(inputs = scenarios(), input_name = "frame", group = "DashboardTable", fps = 144)]
+#[maui::bench(inputs = scenarios(), input_name = "frame", group = "DashboardTable", fps = 144)]
 fn table(scenario: &Scenario, cx: &mut BenchAppContext) {
     let scenario = *scenario;
     let rows = match scenario {
@@ -326,7 +326,7 @@ fn table(scenario: &Scenario, cx: &mut BenchAppContext) {
         "{scenario}: the last frame differs from a full render"
     );
     if matches!(scenario, Scenario::Hover(_)) {
-        let hovered = gpui::Background::from(gpui::Hsla::from(rgb(0xf5f5ff)));
+        let hovered = maui::Background::from(maui::Hsla::from(rgb(0xf5f5ff)));
         let has_hover = window.update(|window, _| {
             window
                 .rendered_scene()
@@ -352,8 +352,8 @@ fn table(scenario: &Scenario, cx: &mut BenchAppContext) {
     cx.run_until_idle();
     let row_under_mouse = window.update(|window, cx| {
         window.dispatch_event(
-            PlatformInput::MouseDown(gpui::MouseDownEvent {
-                button: gpui::MouseButton::Left,
+            PlatformInput::MouseDown(maui::MouseDownEvent {
+                button: maui::MouseButton::Left,
                 position: target,
                 modifiers: Modifiers::default(),
                 click_count: 1,
@@ -362,8 +362,8 @@ fn table(scenario: &Scenario, cx: &mut BenchAppContext) {
             cx,
         );
         window.dispatch_event(
-            PlatformInput::MouseUp(gpui::MouseUpEvent {
-                button: gpui::MouseButton::Left,
+            PlatformInput::MouseUp(maui::MouseUpEvent {
+                button: maui::MouseButton::Left,
                 position: target,
                 modifiers: Modifiers::default(),
                 click_count: 1,
@@ -380,7 +380,7 @@ fn table(scenario: &Scenario, cx: &mut BenchAppContext) {
     let _ = renders;
 }
 
-gpui::bench_group! {
+maui::bench_group! {
     name = benches;
     config = criterion::Criterion::default()
         .sample_size(10)
@@ -389,4 +389,4 @@ gpui::bench_group! {
         .without_plots();
     targets = table
 }
-gpui::bench_main!(benches);
+maui::bench_main!(benches);

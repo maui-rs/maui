@@ -1,5 +1,5 @@
 use super::Probe;
-use gpui::{AsyncApp, Pixels, Point, Window, WindowHandle};
+use maui::{AsyncApp, Pixels, Point, Window, WindowHandle};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::Win32::{
     Foundation::{HWND, LPARAM, WPARAM},

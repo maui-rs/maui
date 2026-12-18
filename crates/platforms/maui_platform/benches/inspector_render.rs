@@ -1,6 +1,6 @@
 use std::{fmt, time::Duration};
 
-use gpui::{
+use maui::{
     BenchAppContext, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     prelude::FluentBuilder as _, px, rgb,
@@ -58,7 +58,7 @@ fn closed_inspector_inputs(
         .collect()
 }
 
-#[gpui::bench(
+#[maui::bench(
     inputs = closed_inspector_inputs("nodes", [100, 1_000, 10_000]),
     input_name = "case",
     group = "closed_inspector_grid",
@@ -76,7 +76,7 @@ fn bare_grid(input: &ClosedInspectorInput, cx: &mut BenchAppContext) {
     );
 }
 
-#[gpui::bench(
+#[maui::bench(
     inputs = closed_inspector_inputs("rows", [50, 500]),
     input_name = "case",
     group = "closed_inspector_panel",
@@ -264,7 +264,7 @@ impl Render for Panel {
     }
 }
 
-gpui::bench_group! {
+maui::bench_group! {
     name = benches;
     config = criterion::Criterion::default()
         .sample_size(30)
@@ -273,4 +273,4 @@ gpui::bench_group! {
         .without_plots();
     targets = bare_grid, panel
 }
-gpui::bench_main!(benches);
+maui::bench_main!(benches);

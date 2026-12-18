@@ -1,6 +1,6 @@
 use super::Probe;
 use crate::macos::native_view;
-use gpui::{AsyncApp, Pixels, Point, WindowHandle};
+use maui::{AsyncApp, Pixels, Point, WindowHandle};
 use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
 use objc2_foundation::{NSPoint, NSString};
 

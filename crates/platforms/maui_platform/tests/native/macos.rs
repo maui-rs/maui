@@ -1,7 +1,7 @@
 use crate::{test, window::open_window};
 use block2::RcBlock;
 use futures::{StreamExt, channel::mpsc};
-use gpui::{AsyncApp, EmptyView, Window, WindowHandle};
+use maui::{AsyncApp, EmptyView, Window, WindowHandle};
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSApplication, NSView};
 use objc2_foundation::{NSNotification, NSNotificationCenter, NSNotificationName};
