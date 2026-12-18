@@ -28,11 +28,11 @@ jobs:
       - uses: ./.github/actions/ci-setup
       - uses: ./.github/actions/linux-deps
       - name: Run Web unit tests on the host
-        run: cargo test --locked -p gpui_platform_web --lib
+        run: cargo test --locked -p maui_platform_web --lib
       - name: Run example tests
-        run: cargo test --locked -p gpui --examples --features test-support
+        run: cargo test --locked -p maui --examples --features test-support
       - name: Run hot reload tests
-        run: 'cargo test --locked -p gpui --lib --features hot-reload hot_reload::'
+        run: 'cargo test --locked -p maui --lib --features hot-reload hot_reload::'
 
   platform:
     if: github.repository == 'zed-industries/gpui'

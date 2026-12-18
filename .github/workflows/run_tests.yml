@@ -107,7 +107,7 @@ jobs:
         with: { persist-credentials: false }
       - run: rustup toolchain install nightly-2026-09-09 --profile minimal --component miri --component rust-src
       - run: cargo +nightly-2026-09-09 miri clean
-      - run: cargo +nightly-2026-09-09 miri test --locked -p gpui_scheduler
+      - run: cargo +nightly-2026-09-09 miri test --locked -p maui_scheduler
 
   dependencies_and_licenses:
     needs: changes
@@ -176,7 +176,7 @@ jobs:
           tar -xzf "$archive" -C actionlint-bin actionlint
           echo "$RUNNER_TEMP/actionlint-bin" >> "$GITHUB_PATH"
       - run: |
-          git grep -Ilz -E '^#!(/bin/|/usr/bin/env )(sh|bash|dash)' -- script .github crates |
+          git grep -Ilz -E '^#!(/bin/|/usr/bin/env )(sh|bash|dash)' -- script .github crates tools |
             xargs -0 -r shellcheck -x -S error
           actionlint -color
       - uses: zizmorcore/zizmor-action@6599ee8b7a49aef6a770f63d261d214911a7ce02
