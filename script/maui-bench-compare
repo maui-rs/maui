@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Build two revisions once, then alternate bounded GPUI benchmark runs.
+"""Build two revisions once, then alternate bounded MAUI benchmark runs.
 
-Usage: script/gpui-bench-compare BASELINE CANDIDATE
-       script/gpui-bench-compare BASELINE CANDIDATE --filter 'TextPanels/'
+Usage: script/maui-bench-compare BASELINE CANDIDATE
+       script/maui-bench-compare BASELINE CANDIDATE --filter 'TextPanels/'
 
 The invoking checkout's benchmark files, randomized tree fixture and bench
-macro are used for BOTH revisions, so both revisions must provide the GPUI
+macro are used for BOTH revisions, so both revisions must provide the MAUI
 benchmark APIs they call. Sources, build artifacts, binaries, raw logs, Criterion
-samples and summary.json persist under target/gpui-bench-compare. Nothing
+samples and summary.json persist under target/maui-bench-compare. Nothing
 switches the invoking checkout or publishes a branch.
 
 The default core suite keeps the mixed workload (plain and with cached views),
@@ -19,7 +19,7 @@ benchmarks' own Criterion settings (including inspector's five-second
 measurement). --repetitions controls independent runs, not random seeds. Use
 --seed to compare another fixed tree.
 
-Before building, it runs the bench_metrics tests that read this machine's
+Before building, it runs the maui_bench_metrics tests that read this machine's
 counters, which CI skips.
 
 Foreground retired instructions are primary. Linux needs perf access
@@ -57,10 +57,10 @@ TARGETS = (
     "inspector_render",
 )
 FIXTURE_FILES = tuple(
-    Path("crates/gpui_platform/benches") / f"{target}.rs" for target in TARGETS
+    Path("crates/platforms/maui_platform/benches") / f"{target}.rs" for target in TARGETS
 ) + (
-    Path("crates/gpui_macros/src/bench.rs"),
-    Path("crates/gpui/src/randomized_element_tree.rs"),
+    Path("crates/core/maui_macros/src/bench.rs"),
+    Path("crates/core/maui/src/randomized_element_tree.rs"),
 )
 CORE = {
     "randomized_element_tree": (
@@ -153,14 +153,14 @@ def prepare(root, cache, revision, features, timeout, environment):
     environment = dict(environment, CARGO_TARGET_DIR=str(cache / "build" / commit))
     feature_log = artifacts / "features.log"
     run(
-        ["cargo", "tree", "--locked", "-p", "gpui_platform", "--features", features,
+        ["cargo", "tree", "--locked", "-p", "maui_platform", "--features", features,
          "-e", "normal,build,dev,features"],
         cwd=source, environment=environment, log=feature_log, timeout=timeout,
     )
     if 'feature "test-support"' in feature_log.read_text():
         raise RuntimeError(f"benchmark graph enables test-support: {feature_log}")
     command = [
-        "cargo", "bench", "--locked", "-p", "gpui_platform", "--features", features,
+        "cargo", "bench", "--locked", "-p", "maui_platform", "--features", features,
         "--no-run", "--message-format=json",
     ]
     for target in TARGETS:
@@ -189,7 +189,7 @@ def prepare(root, cache, revision, features, timeout, environment):
             binary_hashes[target] = hashlib.file_digest(executable, "sha256").hexdigest()
     return {
         "revision": revision, "commit": commit, "build_seconds": elapsed,
-        "gpui_tree": git(root, "rev-parse", f"{commit}:crates/gpui"),
+        "maui_tree": git(root, "rev-parse", f"{commit}:crates/core/maui"),
         "binary_sha256": binary_hashes,
         "benchmark_sha256": digest.hexdigest(),
         "lockfile_sha256": hashlib.sha256((source / "Cargo.lock").read_bytes()).hexdigest(),
@@ -199,11 +199,11 @@ def prepare(root, cache, revision, features, timeout, environment):
 
 def verify_distinct_artifacts(revisions):
     baseline, candidate = revisions
-    if baseline["gpui_tree"] != candidate["gpui_tree"]:
+    if baseline["maui_tree"] != candidate["maui_tree"]:
         for target in TARGETS:
             if baseline["binary_sha256"][target] == candidate["binary_sha256"][target]:
                 raise RuntimeError(
-                    f"{target} binaries are byte-identical despite different crates/gpui trees; "
+                    f"{target} binaries are byte-identical despite different crates/core/maui trees; "
                     "refusing a potentially contaminated benchmark comparison"
                 )
 
@@ -285,7 +285,7 @@ def main():
     if "bench-support" not in args.features.split(",") or "test-support" in args.features:
         parser.error("features must include bench-support and must not include test-support")
     root = Path(git(Path(__file__).resolve().parent, "rev-parse", "--show-toplevel"))
-    cache = (args.cache or root / "target/gpui-bench-compare").resolve()
+    cache = (args.cache or root / "target/maui-bench-compare").resolve()
     cache.mkdir(parents=True, exist_ok=True)
     lock = (cache / "compare.lock").open("w")
     try:
@@ -300,7 +300,7 @@ def main():
     # CI skips the tests that read this machine's counters, since shared runners
     # make them flaky; check here that the counters behave before trusting them.
     print("Checking this machine's measurement counters...", flush=True)
-    run(["cargo", "test", "--locked", "-p", "gpui_bench_metrics", "--lib", "--",
+    run(["cargo", "test", "--locked", "-p", "maui_bench_metrics", "--lib", "--",
          "--include-ignored"],
         cwd=root, environment=environment, log=output / "bench-metrics-tests.log",
         timeout=args.timeout)
