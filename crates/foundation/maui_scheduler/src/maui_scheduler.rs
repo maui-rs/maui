@@ -282,7 +282,7 @@ fn spawn_dedicated_os_thread(thread_name: String, thread_body: impl FnOnce() + S
     {
         let _ = (thread_name, thread_body);
         panic!(
-            "spawn_dedicated on wasm requires the gpui_scheduler crate's `wasm-threads` feature"
+            "spawn_dedicated on wasm requires the maui_scheduler crate's `wasm-threads` feature"
         );
     }
 }
