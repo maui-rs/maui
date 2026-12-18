@@ -1,0 +1,145 @@
+use super::*;
+
+#[test]
+fn validates_the_reference_vector_at_the_c_boundary() {
+    let validate = |data: &[u8]| {
+        // SAFETY: The input slice is alive throughout the call.
+        unsafe { maui_validate_batch(data.as_ptr(), data.len()) }
+    };
+    let mut batch = *include_bytes!("../../maui_protocol/tests/set_text.bin");
+    assert_eq!(validate(&batch), 0);
+    batch[56] = 0xff;
+    assert_eq!(validate(&batch), 1);
+    batch[4] = 2;
+    assert_eq!(validate(&batch), 2);
+    // SAFETY: A null pointer is explicitly allowed and rejected before access.
+    assert_eq!(unsafe { maui_validate_batch(std::ptr::null(), 0) }, 1);
+}
+
+fn submit(window: u64, revision: u64, ops: &[(u16, u32, u32, u32)], text: &str) -> i32 {
+    let mut batch = b"MAUI\x01\0\0\0".to_vec();
+    for n in [window, 123, revision] {
+        batch.extend(n.to_le_bytes());
+    }
+    batch.extend((ops.len() as u32).to_le_bytes());
+    batch.extend((text.len() as u32).to_le_bytes());
+    for &(op, id, a, b) in ops {
+        batch.extend(op.to_le_bytes());
+        batch.extend([0, 0]);
+        for n in [id, a, b] {
+            batch.extend(n.to_le_bytes());
+        }
+    }
+    batch.extend(text.as_bytes());
+    // SAFETY: The vector remains immutable and live for the whole call.
+    unsafe { maui_submit(batch.as_ptr(), batch.len()) }
+}
+
+#[test]
+fn submits_polls_and_closes_without_crossing_window_boundaries() {
+    assert_eq!(std::mem::size_of::<MauiEvent>(), 40);
+    let id = maui_window_create();
+    let other = maui_window_create();
+    assert_ne!(id, 0);
+    assert_ne!(id, other);
+    assert_eq!(
+        submit(
+            id,
+            0,
+            &[(1, 3, 3, 0), (5, 3, 0, 0), (20, 3, 0, 3), (30, 3, 1, 42)],
+            "abc"
+        ),
+        0
+    );
+    assert_eq!(
+        submit(id, 0, &[(20, 3, 0, 1)], "x"),
+        Status::RevisionConflict as i32
+    );
+    assert_eq!(
+        submit(id, 1, &[(20, 3, 0, 1), (2, 9, 0, 0)], "x"),
+        Status::InvalidNode as i32
+    );
+    assert_eq!(maui_activate(other, 3), Status::InvalidNode as i32);
+    let mut event = MauiEvent::default();
+    let mut revision = 0;
+    let mut length = 0;
+    let mut data = [0; 3];
+    // SAFETY: All outputs are disjoint live values, and capacities fit the array.
+    unsafe {
+        assert_eq!(maui_window_revision(id, &mut revision), 0);
+        assert_eq!(revision, 1);
+        assert_eq!(
+            maui_read_text(id, 3, std::ptr::null_mut(), 0, &mut length),
+            0
+        );
+        assert_eq!(length, 3);
+        assert_eq!(
+            maui_read_text(id, 3, data.as_mut_ptr(), 2, &mut length),
+            Status::BufferTooSmall as i32
+        );
+        assert_eq!(data, [0; 3]);
+        assert_eq!(maui_read_text(id, 3, data.as_mut_ptr(), 3, &mut length), 0);
+        assert_eq!(&data, b"abc");
+        assert_eq!(maui_poll_event(id, &mut event), Status::NoEvent as i32);
+        for _ in 0..256 {
+            assert_eq!(maui_activate(id, 3), 0);
+        }
+        assert_eq!(maui_activate(id, 3), Status::QueueFull as i32);
+        assert_eq!(
+            maui_poll_event(id, std::ptr::null_mut()),
+            Status::InvalidArgument as i32
+        );
+        assert_eq!(maui_poll_event(id, &mut event), 0);
+    }
+    assert_eq!(
+        (
+            event.kind,
+            event.window,
+            event.request,
+            event.revision,
+            event.node,
+            event.binding
+        ),
+        (1, id, 123, 1, 3, 42)
+    );
+    assert_eq!(maui_window_destroy(id), 0);
+    assert_eq!(maui_window_destroy(id), Status::InvalidWindow as i32);
+    assert_eq!(maui_activate(id, 3), Status::InvalidWindow as i32);
+    assert_eq!(maui_window_destroy(other), 0);
+}
+
+#[cfg(feature = "view")]
+#[maui::test]
+fn embedded_view_wakes_once_and_releases_its_event_queue(cx: &mut maui::TestAppContext) {
+    use std::{cell::Cell, rc::Rc};
+    let id = maui_window_create();
+    let view = cx.update(|app| bind_view(id, app)).unwrap();
+    assert!(matches!(
+        cx.update(|app| bind_view(id, app)),
+        Err(Status::Busy)
+    ));
+    let surface = lookup(id).unwrap();
+    assert_eq!(surface.event(false).unwrap().kind, 2);
+    let notices = Rc::new(Cell::new(0));
+    cx.update(|app| {
+        let count = notices.clone();
+        app.observe(&view, move |_, _| count.set(count.get() + 1))
+            .detach();
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        submit(id, 0, &[(1, 3, 2, 0), (5, 3, 0, 0), (20, 3, 0, 3)], "one"),
+        0
+    );
+    assert_eq!(submit(id, 1, &[(20, 3, 0, 3)], "two"), 0);
+    cx.run_until_parked();
+    assert_eq!(notices.get(), 1);
+    cx.update(|_| drop(view));
+    cx.run_until_parked();
+    assert!(matches!(surface.event(false), Err(Status::Closed)));
+    assert!(matches!(
+        cx.update(|app| bind_view(id, app)),
+        Err(Status::Closed)
+    ));
+    assert_eq!(maui_window_destroy(id), 0);
+}
