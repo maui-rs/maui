@@ -28,14 +28,14 @@ fn shader_object_name(module: &str, file_suffix: &str) -> String {
 /// Builds that target Windows embed precompiled HLSL shaders.
 ///
 /// On Windows they are compiled with `fxc.exe`. Other hosts (e.g. cross-compiling
-/// with `cargo-xwin`) have no `fxc.exe`, so set `GPUI_SHADERS_DIR` to a directory
+/// with `cargo-xwin`) have no `fxc.exe`, so set `MAUI_SHADERS_DIR` to a directory
 /// containing the `.cso` files (and optional `shaders.sha256` digest) from
 /// `maui_renderer_d3d11`'s `OUT_DIR` in a Windows build with the same HLSL sources.
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=src/shaders.hlsl");
-    println!("cargo:rerun-if-env-changed=GPUI_FXC_PATH");
-    println!("cargo:rerun-if-env-changed=GPUI_SHADERS_DIR");
+    println!("cargo:rerun-if-env-changed=MAUI_FXC_PATH");
+    println!("cargo:rerun-if-env-changed=MAUI_SHADERS_DIR");
 
     let targets_windows = env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows");
     if !targets_windows {
@@ -47,7 +47,7 @@ fn main() {
         PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("src/shaders.hlsl");
     let expected_digest = compute_shader_digest(&shader_path);
 
-    if let Some(shaders_dir) = env::var_os("GPUI_SHADERS_DIR") {
+    if let Some(shaders_dir) = env::var_os("MAUI_SHADERS_DIR") {
         copy_precompiled_shaders(Path::new(&shaders_dir), &out_dir, &expected_digest);
     } else {
         #[cfg(windows)]
@@ -64,7 +64,7 @@ fn main() {
         } else {
             panic!(
                 "Release builds for Windows compile shaders with fxc.exe, which only runs on Windows. \
-                 Set GPUI_SHADERS_DIR to a directory containing the .cso files (matching shader digest \
+                 Set MAUI_SHADERS_DIR to a directory containing the .cso files (matching shader digest \
                  {expected_digest}) from maui_renderer_d3d11's OUT_DIR in a Windows build."
             );
         }
@@ -82,9 +82,8 @@ fn copy_precompiled_shaders(shaders_dir: &Path, out_dir: &Path, expected_digest:
             actual,
             expected_digest,
             "Precompiled D3D11 shaders in {} are stale (expected digest {expected_digest}, found {actual}). \
-             Update GPUI_SHADERS_DIR to release shaders-d3d11-{}",
+             Set MAUI_SHADERS_DIR to the matching MAUI shader bundle.",
             shaders_dir.display(),
-            &expected_digest[..12],
         );
     }
     for module in SHADER_MODULES {
@@ -93,7 +92,7 @@ fn copy_precompiled_shaders(shaders_dir: &Path, out_dir: &Path, expected_digest:
             let source = shaders_dir.join(&name);
             fs::copy(&source, out_dir.join(&name)).unwrap_or_else(|e| {
                 panic!(
-                    "Failed to copy {} from GPUI_SHADERS_DIR: {e}",
+                    "Failed to copy {} from MAUI_SHADERS_DIR: {e}",
                     source.display()
                 )
             });
@@ -240,9 +239,9 @@ mod shader_compilation {
         }
     }
 
-    /// You can set the `GPUI_FXC_PATH` environment variable to specify the path to the fxc.exe compiler.
+    /// You can set the `MAUI_FXC_PATH` environment variable to specify the path to the fxc.exe compiler.
     fn find_fxc_compiler() -> PathBuf {
-        if let Ok(path) = std::env::var("GPUI_FXC_PATH")
+        if let Ok(path) = std::env::var("MAUI_FXC_PATH")
             && Path::new(&path).exists()
         {
             return PathBuf::from(path);
@@ -256,7 +255,7 @@ mod shader_compilation {
             .find(|path| path.is_file())
             .unwrap_or_else(|| {
                 panic!(
-                    "Failed to find fxc.exe in Windows SDK {}. Set GPUI_FXC_PATH to its location.",
+                    "Failed to find fxc.exe in Windows SDK {}. Set MAUI_FXC_PATH to its location.",
                     sdk.sdk_version()
                 )
             })

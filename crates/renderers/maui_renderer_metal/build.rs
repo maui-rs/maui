@@ -13,7 +13,7 @@ const SHADER_DIGEST_FILE: &str = "shaders.sha256";
 /// Builds that target Apple platforms embed compiled Metal shaders.
 ///
 /// On macOS they are compiled with `xcrun metal` and `xcrun metallib`. Other hosts
-/// (e.g. cross-compiling from Linux) have no Metal toolchain, so set `GPUI_SHADERS_DIR`
+/// (e.g. cross-compiling from Linux) have no Metal toolchain, so set `MAUI_SHADERS_DIR`
 /// to a directory containing `shaders.metallib` (and optional `shaders.sha256` digest)
 /// from `maui_renderer_metal`'s `OUT_DIR` in a macOS build, or enable the
 /// `runtime_shaders` feature to stitch `scene.h` and `shaders.metal` on any host.
@@ -21,7 +21,7 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=src/shaders.metal");
     println!("cargo:rerun-if-env-changed=DOCS_RS");
-    println!("cargo:rerun-if-env-changed=GPUI_SHADERS_DIR");
+    println!("cargo:rerun-if-env-changed=MAUI_SHADERS_DIR");
 
     let targets_apple =
         env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| matches!(os.as_str(), "macos" | "ios"));
@@ -52,7 +52,7 @@ fn main() {
         let target_platform = metal_target_platform();
         let expected_digest = compute_shader_digest(target_platform, &header_path, &shader_path);
 
-        if let Some(shaders_dir) = env::var_os("GPUI_SHADERS_DIR") {
+        if let Some(shaders_dir) = env::var_os("MAUI_SHADERS_DIR") {
             copy_precompiled_shaders(Path::new(&shaders_dir), &out_dir, &expected_digest);
             return;
         }
@@ -74,10 +74,8 @@ fn main() {
             } else {
                 panic!(
                     "Release builds for Apple targets compile Metal shaders with xcrun metal, \
-                     which only runs on macOS. Set GPUI_SHADERS_DIR to a directory containing \
-                     shaders.metallib (matching shader digest {expected_digest}, release \
-                     shaders-metal-{}) from maui_renderer_metal's OUT_DIR in a macOS build.",
-                    &expected_digest[..12],
+                     which only runs on macOS. Set MAUI_SHADERS_DIR to a directory containing \
+                     shaders.metallib from a build for this platform with shader digest {expected_digest}."
                 );
             }
         }
@@ -112,15 +110,14 @@ fn copy_precompiled_shaders(shaders_dir: &Path, out_dir: &Path, expected_digest:
             actual,
             expected_digest,
             "Precompiled Metal shaders in {} are stale (expected digest {expected_digest}, found {actual}). \
-             Update GPUI_SHADERS_DIR to release shaders-metal-{}",
+             Set MAUI_SHADERS_DIR to the matching MAUI shader bundle.",
             shaders_dir.display(),
-            &expected_digest[..12],
         );
     }
     let source = shaders_dir.join("shaders.metallib");
     fs::copy(&source, out_dir.join("shaders.metallib")).unwrap_or_else(|error| {
         panic!(
-            "Failed to copy {} from GPUI_SHADERS_DIR: {error}",
+            "Failed to copy {} from MAUI_SHADERS_DIR: {error}",
             source.display()
         )
     });
