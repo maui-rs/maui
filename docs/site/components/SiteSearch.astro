@@ -1,99 +1,85 @@
 ---
-import Button from "@/components/Button.astro";
+import { Search } from "@lucide/astro";
+import { isChinese } from "@/lib/locale";
+const chinese = isChinese(Astro.url.pathname);
+const title = chinese ? "搜索文档和插件" : "Search documentation and plugins";
+const scopes = [
+  ["", chinese ? "全部" : "All"],
+  ["docs", chinese ? "文档" : "Documentation"],
+  ["plugins", chinese ? "插件" : "Plugins"],
+];
 ---
 
-<Button
+<button
+  type="button"
   id="docs-search-trigger"
-  size="compact"
-  aria-label="Search docs"
+  aria-label={title}
   aria-haspopup="dialog"
   aria-keyshortcuts="Meta+K Control+K"
-  class="cursor-pointer gap-1.5"
+  class="search-trigger"
 >
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    stroke-width="1.75"
-    stroke-linecap="round"
-    aria-hidden="true"
-    class="size-3.5 shrink-0"
-  >
-    <circle cx="10.5" cy="10.5" r="5.75"></circle>
-    <path d="m15 15 4 4"></path>
-  </svg>
-  <span class="sm:hidden">Search</span>
-  <kbd
-    id="docs-search-shortcut"
-    aria-hidden="true"
-    class="hidden font-mono text-xs leading-4 text-neutral-600 sm:inline dark:text-neutral-400"
-    hidden></kbd>
-</Button>
+  <Search size={16} />
+  <span class="search-label">{chinese ? "搜索" : "Search"}</span>
+  <kbd id="docs-search-shortcut" aria-hidden="true" hidden></kbd>
+</button>
 
-<dialog
-  id="docs-search"
-  aria-labelledby="docs-search-title"
-  class="fixed inset-x-0 top-[min(12dvh,6rem)] mx-auto w-[min(38rem,calc(100%-2rem))] max-w-none overflow-hidden rounded-xl border bg-white text-neutral-950 shadow-xl backdrop:bg-black/30 dark:bg-neutral-900 dark:text-neutral-100 dark:backdrop:bg-black/60"
->
-  <div class="flex max-h-[76dvh] flex-col">
-    <h2 id="docs-search-title" class="sr-only">Search GPUI docs</h2>
-    <div class="flex items-center gap-3 border-b px-4">
+<dialog id="docs-search" aria-labelledby="docs-search-title">
+  <div class="search-panel">
+    <h2 id="docs-search-title" class="sr-only">
+      {title}
+    </h2>
+    <div class="search-bar">
       <input
         type="search"
         autofocus
         autocomplete="off"
         spellcheck="false"
         role="combobox"
-        aria-label="Search GPUI docs"
+        aria-label={title}
         aria-autocomplete="list"
         aria-expanded="false"
         aria-controls="docs-search-results"
-        placeholder="Search GPUI docs…"
-        class="min-w-0 flex-1 bg-transparent py-2.5 text-base placeholder:text-neutral-600 lg:pointer-fine:text-sm dark:placeholder:text-neutral-400"
+        placeholder={`${title}…`}
       />
       <form method="dialog">
         <button
           type="submit"
-          class="rounded border px-2 py-1 text-xs text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-neutral-100"
-          aria-label="Close search">Esc</button
+          aria-label={chinese ? "关闭搜索" : "Close search"}
         >
+          Esc
+        </button>
       </form>
     </div>
-    <div class="min-h-0 overflow-y-auto">
-      <p
-        id="docs-search-status"
-        role="status"
-        class="px-4 py-3 text-sm text-neutral-600 dark:text-neutral-400"
-      >
-        Search chapters, sections, and examples.
+    <div
+      class="search-scopes"
+      role="group"
+      aria-label={chinese ? "搜索范围" : "Search in"}
+    >
+      {scopes.map(([scope, label]) => (
+        <button
+          type="button"
+          data-scope={scope}
+          aria-pressed={scope === "" ? "true" : "false"}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+    <div class="search-content">
+      <p id="docs-search-status" role="status">
+        {chinese
+          ? "输入关键词查找文档、示例和插件。"
+          : "Find guides, examples, and plugins."}
       </p>
       <div
         id="docs-search-results"
         role="listbox"
-        aria-label="Search results"
-        class="divide-y"
+        aria-label={chinese ? "搜索结果" : "Search results"}
         hidden
-      >
-      </div>
+      ></div>
     </div>
   </div>
 </dialog>
-
-<style>
-  #docs-search input:focus-visible {
-    outline: none;
-  }
-
-  #docs-search input::-webkit-search-cancel-button {
-    display: none;
-  }
-
-  #docs-search-results :global(mark) {
-    background: light-dark(var(--color-blue-100), var(--color-blue-950));
-    color: light-dark(var(--color-blue-800), var(--color-blue-200));
-    font-weight: inherit;
-  }
-</style>
 
 <script>
   interface ResultSection {
@@ -112,12 +98,27 @@ import Button from "@/components/Button.astro";
     })[];
   }
 
-  interface Pagefind {
-    search(query: string): Promise<{
-      results: { data(): Promise<SearchResult> }[];
-    }>;
+  interface Hit {
+    score: number;
+    data(): Promise<SearchResult>;
   }
 
+  interface Pagefind {
+    search(query: string): Promise<{ results: Hit[] }>;
+  }
+
+  const indexes = [
+    { scope: "docs", url: "/pagefind/pagefind.js" },
+    { scope: "plugins", url: "/plugin-search/pagefind.js" },
+  ];
+
+  async function searchIndex(url: string, query: string) {
+    const engine: Pagefind = await import(/* @vite-ignore */ url);
+    const { results } = await engine.search(query);
+    return results.slice(0, 8);
+  }
+
+  const zh = document.documentElement.lang === "zh";
   const dialog = document.querySelector<HTMLDialogElement>("#docs-search")!;
   const trigger = document.querySelector<HTMLButtonElement>(
     "#docs-search-trigger",
@@ -125,6 +126,11 @@ import Button from "@/components/Button.astro";
   const input = dialog.querySelector<HTMLInputElement>("input")!;
   const results = dialog.querySelector<HTMLElement>("#docs-search-results")!;
   const status = dialog.querySelector<HTMLElement>("#docs-search-status")!;
+  const hint = status.textContent.trim();
+  const scopes = Array.from(
+    dialog.querySelectorAll<HTMLButtonElement>("[data-scope]"),
+  );
+  let scope = "";
   const shortcut = document.querySelector<HTMLElement>(
     "#docs-search-shortcut",
   )!;
@@ -133,8 +139,6 @@ import Button from "@/components/Button.astro";
     : "Ctrl K";
   shortcut.hidden = false;
 
-  const indexUrl = "/pagefind/pagefind.js";
-  let engine: Promise<Pagefind> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let revision = 0;
   let links: HTMLAnchorElement[] = [];
@@ -186,7 +190,11 @@ import Button from "@/components/Button.astro";
       const section =
         best?.anchor && best.anchor.element !== "h1" ? best : undefined;
       const url = new URL(section?.url ?? page.url, location.origin);
-      if (url.origin !== location.origin || !url.pathname.startsWith("/docs/"))
+      const plugin = /^\/(?:zh\/)?plugins\//.test(url.pathname);
+      if (
+        url.origin !== location.origin ||
+        (!plugin && !url.pathname.startsWith("/docs/"))
+      )
         continue;
 
       const link = document.createElement("a");
@@ -195,18 +203,16 @@ import Button from "@/components/Button.astro";
       link.role = "option";
       link.tabIndex = -1;
       link.setAttribute("aria-selected", "false");
-      link.className =
-        "block px-4 py-2.5 hover:bg-neutral-100 aria-selected:bg-neutral-100 dark:hover:bg-neutral-800 dark:aria-selected:bg-neutral-800";
 
       const title = document.createElement("span");
-      title.className = "block text-sm";
-      title.textContent = section
-        ? `${page.meta.title} / ${section.title}`
-        : page.meta.title;
+      title.textContent = plugin
+        ? (zh ? "插件" : "Plugin") + " · " + page.meta.title
+        : section
+          ? `${page.meta.title} / ${section.title}`
+          : page.meta.title;
 
       const excerpt = document.createElement("span");
-      excerpt.className =
-        "mt-1 block line-clamp-2 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400";
+      excerpt.className = "excerpt";
       // Pagefind HTML-encodes excerpts before inserting its own mark tags.
       excerpt.innerHTML = best?.excerpt ?? page.excerpt;
 
@@ -215,49 +221,73 @@ import Button from "@/components/Button.astro";
     }
 
     if (!links.length) {
-      resetResults("No matching docs. Try a different term.");
+      resetResults(
+        zh
+          ? "未找到匹配内容，请更换关键词。"
+          : "No results. Try a different term.",
+      );
       return;
     }
     results.replaceChildren(...links);
     results.hidden = false;
     input.setAttribute("aria-expanded", "true");
-    status.textContent = `${links.length} ${links.length === 1 ? "result" : "results"} shown.`;
+    status.textContent = zh
+      ? `显示 ${links.length} 条结果。`
+      : `${links.length} ${links.length === 1 ? "result" : "results"} shown.`;
     status.classList.add("sr-only");
     select(0);
   }
 
   async function search(query: string, requested: number) {
-    try {
-      engine ??= import(/* @vite-ignore */ indexUrl).catch((error) => {
-        engine = undefined;
-        throw error;
-      });
-      const pagefind = await engine;
-      if (requested !== revision || !dialog.open) return;
-      const { results: matches } = await pagefind.search(query);
-      if (requested !== revision || !dialog.open) return;
-      const pages = await Promise.all(
-        matches.slice(0, 8).map((hit) => hit.data()),
+    const selected = indexes.filter((index) => !scope || index.scope === scope);
+    const responses = await Promise.allSettled(
+      selected.map(({ url }) => searchIndex(url, query)),
+    );
+    if (requested !== revision || !dialog.open) return;
+
+    // A failed index or a fragment replaced during a deploy must not hide other hits.
+    const hits = responses.flatMap((response) =>
+      response.status === "fulfilled" ? response.value : [],
+    );
+    const matches = hits.sort((a, b) => b.score - a.score).slice(0, 8);
+    const fragments = await Promise.allSettled(
+      matches.map((hit) => hit.data()),
+    );
+    if (requested !== revision || !dialog.open) return;
+    const pages = fragments.flatMap((result) =>
+      result.status === "fulfilled" ? [result.value] : [],
+    );
+    if (
+      !pages.length &&
+      (hits.length || responses.some((r) => r.status === "rejected"))
+    ) {
+      resetResults(
+        zh
+          ? "搜索暂时不可用，请稍后重试。"
+          : "Search is unavailable. Try again later.",
       );
-      if (requested === revision && dialog.open) showResults(pages);
-    } catch {
-      if (requested === revision && dialog.open) {
-        resetResults(
-          "Search is unavailable. For a local preview, run pnpm build to generate the index.",
-        );
-      }
+      return;
     }
+    showResults(pages);
   }
 
-  input.addEventListener("input", () => {
+  function updateSearch() {
     clearTimeout(timer);
     const requested = ++revision;
     const query = input.value.trim();
-    resetResults(
-      query ? "Searching…" : "Search chapters, sections, and examples.",
-    );
+    resetResults(query ? (zh ? "搜索中…" : "Searching…") : hint);
     if (query) timer = setTimeout(() => void search(query, requested), 160);
-  });
+  }
+  input.addEventListener("input", updateSearch);
+  for (const button of scopes) {
+    button.addEventListener("click", () => {
+      scope = button.dataset.scope!;
+      for (const option of scopes)
+        option.setAttribute("aria-pressed", String(option === button));
+      input.focus();
+      updateSearch();
+    });
+  }
   input.addEventListener("keydown", (event) => {
     if (event.isComposing || !links.length) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -276,6 +306,7 @@ import Button from "@/components/Button.astro";
   document.addEventListener("keydown", (event) => {
     if (
       !event.defaultPrevented &&
+      !document.querySelector("dialog[open]") &&
       !event.isComposing &&
       (event.metaKey || event.ctrlKey) &&
       event.key.toLowerCase() === "k"
@@ -302,6 +333,6 @@ import Button from "@/components/Button.astro";
     clearTimeout(timer);
     revision++;
     input.value = "";
-    resetResults("Search chapters, sections, and examples.");
+    resetResults(hint);
   });
 </script>
