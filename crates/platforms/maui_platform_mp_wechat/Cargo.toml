@@ -1,0 +1,34 @@
+[package]
+name = "maui_platform_mp_wechat"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license = "Apache-2.0"
+description = "Embedded MAUI window for WeChat Mini Programs"
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[lib]
+path = "src/maui_platform_mp_wechat.rs"
+
+[features]
+default = ["runtime"]
+runtime = [
+    "dep:maui", "maui/default", "maui/plugin-host", "maui_renderer_webgl/scene",
+    "dep:unicode-bidi", "dep:unicode-script", "dep:unicode-segmentation",
+    "dep:anyhow", "dep:futures", "dep:raw-window-handle", "dep:uuid", "dep:serde_json",
+]
+
+[dependencies]
+unicode-bidi = { workspace = true, optional = true }
+unicode-script = { workspace = true, optional = true }
+unicode-segmentation = { workspace = true, optional = true }
+maui_renderer_webgl.workspace = true
+maui = { workspace = true, optional = true }
+anyhow = { workspace = true, optional = true }
+futures = { workspace = true, optional = true }
+raw-window-handle = { workspace = true, optional = true }
+uuid = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
