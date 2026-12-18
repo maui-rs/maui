@@ -1,86 +1,71 @@
-#!/usr/bin/env bash
+#!/usr/bin/env python3
+"""Check Cargo declarations and each package's copy of the Apache license."""
 
-set -euo pipefail
+import subprocess
+import tomllib
+from pathlib import Path
 
-check_manifest_for_agpl () {
-    local cargo_toml="$1"
+root = Path(__file__).resolve().parents[1]
 
-    if grep -Eiq '(agpl|affero)' "$cargo_toml"; then
-        echo "Error: $cargo_toml references an AGPL license. First-party crates must use LICENSE-GPL or LICENSE-APACHE."
-        exit 1
-    fi
-
-    if grep -Eiq '^[[:space:]]*license-file[[:space:]]*=' "$cargo_toml"; then
-        echo "Error: $cargo_toml uses license-file. First-party crates must declare LICENSE-GPL or LICENSE-APACHE via the license field and symlink."
-        exit 1
-    fi
+# These packages retain the GPUI notice. New MAUI crates use the root LICENSE.
+gpui_packages = {
+    "maui",
+    "maui_bench_metrics",
+    "maui_hello_web",
+    "maui_http_client",
+    "maui_macros",
+    "maui_platform",
+    "maui_platform_apple",
+    "maui_platform_ios",
+    "maui_platform_linux",
+    "maui_platform_macos",
+    "maui_platform_web",
+    "maui_platform_windows",
+    "maui_renderer_d3d11",
+    "maui_renderer_metal",
+    "maui_renderer_wgpu",
+    "maui_scheduler",
+    "maui_site_counter",
+    "maui_sum_tree",
+    "maui_visual_tests",
 }
+maui_license = (root / "LICENSE").read_text(encoding="utf-8")
+if maui_license.count("\n   Copyright ") != 1 or "MAUI contributors" not in maui_license:
+    raise SystemExit("Expected a single MAUI copyright line in the root LICENSE")
+gpui_license = maui_license.replace(
+    "\n   Copyright ",
+    "\n   Copyright 2022 - 2025 Zed Industries, Inc.\n   Copyright ",
+)
 
-check_no_agpl_license_file () {
-    if [[ -e "LICENSE-AGPL" || -L "LICENSE-AGPL" ]]; then
-        echo "Error: LICENSE-AGPL exists. First-party code must use LICENSE-GPL or LICENSE-APACHE."
-        exit 1
-    fi
+# Include new crates before staging. Ignore the deleted side of local renames.
+paths = subprocess.check_output(
+    ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+    cwd=root,
+).decode().split("\0")
+count = 0
+for relative in sorted(set(paths) - {""}):
+    path = root / relative
+    if path.is_symlink():
+        raise SystemExit(f"{relative} is a symlink. Use a regular file.")
+    if relative.startswith("legacy/"):
+        continue
+    if path.name.startswith("LICENSE"):
+        if path.name == "LICENSE-AGPL" and path.exists():
+            raise SystemExit(f"Unexpected first-party license at {relative}")
+        continue
+    if path.name != "Cargo.toml" or not path.is_file():
+        continue
+    package = tomllib.loads(path.read_text()).get("package")
+    if package is None:
+        continue
+    if package.get("license") != "Apache-2.0" or "license-file" in package:
+        raise SystemExit(f'{relative} must declare license = "Apache-2.0"')
+    license_path = path.with_name("LICENSE")
+    if license_path.is_symlink() or not license_path.is_file():
+        raise SystemExit(f"{relative} needs a regular LICENSE file beside it")
+    expected = gpui_license if package["name"] in gpui_packages else maui_license
+    if license_path.read_text(encoding="utf-8") != expected:
+        raise SystemExit(f"Incorrect license or attribution in {license_path.relative_to(root)}")
+    count += 1
 
-    while IFS= read -r -d '' license_file; do
-        if [[ -e "$license_file" || -L "$license_file" ]]; then
-            echo "Error: $license_file exists. First-party crates must use LICENSE-GPL or LICENSE-APACHE."
-            exit 1
-        fi
-    done < <(git ls-files -z -- "*/LICENSE-AGPL")
-}
-
-check_symlink_target () {
-    local symlink_path="$1"
-    local license_name="$2"
-
-    local target=$(readlink "$symlink_path")
-
-    local dir=$(dirname "$symlink_path")
-    local depth=$(echo "$dir" | tr '/' '\n' | wc -l)
-    local expected_prefix=""
-    for ((i = 0; i < depth; i++)); do
-        expected_prefix="../$expected_prefix"
-    done
-    local expected_target="${expected_prefix}${license_name}"
-
-    if [[ "$target" != "$expected_target" ]]; then
-        echo "Error: $symlink_path points to '$target' but should point to '$expected_target'"
-        exit 1
-    fi
-
-    if [[ ! -e "$symlink_path" ]]; then
-        echo "Error: $symlink_path is a broken symlink (target '$target' does not exist)"
-        exit 1
-    fi
-}
-
-check_license () {
-    local dir="$1"
-    local allowed_licenses=("LICENSE-GPL" "LICENSE-APACHE")
-
-    for license in "${allowed_licenses[@]}"; do
-        if [[ -L "$dir/$license" ]]; then
-            check_symlink_target "$dir/$license" "$license"
-            return 0
-        elif [[ -e "$dir/$license" ]]; then
-            echo "Error: $dir/$license exists but is not a symlink."
-            exit 1
-        fi
-    done
-
-    echo "Error: $dir does not contain a LICENSE-GPL or LICENSE-APACHE symlink"
-    exit 1
-}
-
-check_no_agpl_license_file
-
-git ls-files -z -- "Cargo.toml" "**/Cargo.toml" | while IFS= read -r -d '' cargo_toml; do
-    check_manifest_for_agpl "$cargo_toml"
-
-    if [[ "$cargo_toml" == */Cargo.toml ]]; then
-        check_license "$(dirname "$cargo_toml")"
-    fi
-done
-
-echo "check-licenses succeeded"
+print(f"Checked Apache-2.0 declarations and LICENSE files for {count} Cargo packages")

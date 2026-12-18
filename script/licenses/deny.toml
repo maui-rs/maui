@@ -9,7 +9,7 @@ include-dev = true
 private = { ignore = true }
 # This is a policy list, so it may name licenses no dependency uses right now.
 unused-allowed-license = "allow"
-# Licenses allowed in GPUI's dependencies. AGPL should not be added to this list.
+# Licenses allowed in MAUI's dependencies. AGPL should not be added to this list.
 # When adding to this list, please check the following open source license policies:
 #
 # * https://opensource.google/documentation/reference/thirdparty/licenses
