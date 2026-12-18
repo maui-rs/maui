@@ -1,0 +1,2 @@
+<button bindtap="choose" disabled="{{!canPick}}">从聊天选择文件</button>
+<text>{{fileName}}</text>

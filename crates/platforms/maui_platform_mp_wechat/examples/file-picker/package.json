@@ -1,0 +1,9 @@
+{
+  "name": "maui-mp-wechat-file-picker",
+  "version": "0.9.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --experimental-strip-types --test adapter.test.mjs"
+  }
+}
