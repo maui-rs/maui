@@ -12,8 +12,8 @@
 //! Criterion benchmark can use it:
 //!
 //! ```ignore
-//! fn benches(c: &mut Criterion<bench_metrics::BenchMeasurement>) {
-//!     let report = bench_metrics::MetricReport::new();
+//! fn benches(c: &mut Criterion<maui_bench_metrics::BenchMeasurement>) {
+//!     let report = maui_bench_metrics::MetricReport::new();
 //!     c.bench_function("append", |b| report.iter(b, || work()));
 //!     report.print("  ");
 //! }
@@ -21,7 +21,7 @@
 //! criterion_group! {
 //!     name = group;
 //!     config = Criterion::default()
-//!         .with_measurement(bench_metrics::BenchMeasurement::from_env_or_exit());
+//!         .with_measurement(maui_bench_metrics::BenchMeasurement::from_env_or_exit());
 //!     targets = benches
 //! }
 //! criterion_main!(group);
@@ -1090,8 +1090,8 @@ impl Measurement for ResourceCounter {
 ///
 /// ```ignore
 /// #[global_allocator]
-/// static ALLOCATOR: bench_metrics::CountingAllocator<mimalloc::MiMalloc> =
-///     bench_metrics::CountingAllocator::new(mimalloc::MiMalloc);
+/// static ALLOCATOR: maui_bench_metrics::CountingAllocator<mimalloc::MiMalloc> =
+///     maui_bench_metrics::CountingAllocator::new(mimalloc::MiMalloc);
 /// ```
 ///
 /// A binary has exactly one global allocator, so this can't be installed where a
@@ -1329,8 +1329,8 @@ impl AllocationCounter {
     pub fn new(metric: AllocationMetric, scope: MetricScope) -> Result<Self> {
         if !allocation_counts::installed() {
             return Err(anyhow!(
-                "this binary's global allocator is not bench_metrics::CountingAllocator \
-                 (GPUI benchmarks install it through gpui::bench_main! unless they pass \
+                "this binary's global allocator is not maui_bench_metrics::CountingAllocator \
+                 (GPUI benchmarks install it through maui::bench_main! unless they pass \
                  `allocator = none`)"
             ));
         }
@@ -2218,7 +2218,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    #[ignore = "needs this machine's counters; script/gpui-bench-compare runs it"]
+    #[ignore = "needs this machine's counters; script/maui-bench-compare runs it"]
     fn resource_counter_counts_page_faults_and_context_switches() {
         let faults = ResourceCounter::new(ResourceMetric::MinorPageFaults, MetricScope::Process)
             .expect("RUSAGE_SELF is always available");
@@ -2275,7 +2275,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs this machine's counters; script/gpui-bench-compare runs it"]
+    #[ignore = "needs this machine's counters; script/maui-bench-compare runs it"]
     fn process_counters_include_threads_spawned_after_open() {
         for event in [HardwareEvent::Instructions, HardwareEvent::Cycles] {
             let Some(measure) = background_spin(event, MetricScope::Process) else {
@@ -2292,7 +2292,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs this machine's counters; script/gpui-bench-compare runs it"]
+    #[ignore = "needs this machine's counters; script/maui-bench-compare runs it"]
     fn calling_thread_counters_exclude_other_threads() {
         for event in [HardwareEvent::Instructions, HardwareEvent::Cycles] {
             let Some(measure) = background_spin(event, MetricScope::CallingThread) else {
@@ -2320,7 +2320,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs this machine's counters; script/gpui-bench-compare runs it"]
+    #[ignore = "needs this machine's counters; script/maui-bench-compare runs it"]
     fn hardware_events_open_or_fail_actionably() {
         for event in [
             HardwareEvent::Cycles,
