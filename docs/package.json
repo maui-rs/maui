@@ -1,0 +1,42 @@
+{
+  "name": "maui-site",
+  "version": "0.9.1",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "scripts": {
+    "dev": "astro dev",
+    "plugins:sync": "python3 scripts/sync_plugins.py",
+    "fmt": "prettier --write '{site,plugins}/**/*.{ts,mjs,astro,css}' 'tests/*.mjs' 'scripts/*.mjs' 'astro*.mjs' src/ zh/ README.md",
+    "build": "astro build && pagefind --site dist --include-characters _",
+    "demo:build": "../script/sync-lockfile demos/counter && cd demos/counter && trunk build --release --locked --public-url /demos/counter/ --dist ../../public/demos/counter",
+    "test:docs": "pnpm build && node --test tests/docs*.test.mjs",
+    "preview": "node scripts/preview.mjs",
+    "astro": "astro",
+    "typecheck": "astro sync && tsc --noEmit",
+    "build:plugins": "astro build --config astro.plugins.config.mjs && pagefind --site dist-plugins --output-subdir plugin-search --include-characters _",
+    "test:plugins": "pnpm build:plugins && node --test tests/plugins*.test.mjs",
+    "typecheck:plugins": "astro sync --config astro.plugins.config.mjs && tsc --noEmit -p tsconfig.plugins.json"
+  },
+  "dependencies": {
+    "@astrojs/markdown-remark": "7.4.0",
+    "@lucide/astro": "1.94.0",
+    "astro": "7.5.2",
+    "hast-util-to-html": "9.0.7",
+    "mdast-util-from-markdown": "2.1.0",
+    "mdast-util-gfm": "3.1.0",
+    "mdast-util-to-hast": "13.2.2",
+    "micromark-extension-gfm": "3.0.0",
+    "shiki": "4.6.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "pagefind": "1.6.0",
+    "prettier": "3.10.3",
+    "prettier-plugin-astro": "1.1.2",
+    "sirv": "3.0.2",
+    "typescript": "7.0.2"
+  }
+}

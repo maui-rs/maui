@@ -12,6 +12,7 @@
 # astro
 /.astro/
 /dist/
+/dist-plugins/
 /demos/counter/target/
 /public/demos/counter/
 
@@ -33,3 +34,8 @@ yarn-error.log*
 *.env
 
 .wrangler
+
+# Generated plugin catalog and registry metadata
+/.plugins/
+/scripts/__pycache__/
+/tests/__pycache__/

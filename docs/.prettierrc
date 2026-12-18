@@ -1,4 +1,11 @@
 {
-  "printWidth": 80,
-  "endOfLine": "auto"
+  "overrides": [
+    {
+      "files": "*.astro",
+      "options": {
+        "parser": "astro",
+        "plugins": ["prettier-plugin-astro"]
+      }
+    }
+  ]
 }

@@ -1,0 +1,6 @@
+nodeLinker: hoisted
+preferSymlinkedExecutables: false
+
+allowBuilds:
+  esbuild: true
+  sharp: true
