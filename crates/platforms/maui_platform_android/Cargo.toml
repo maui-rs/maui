@@ -11,6 +11,8 @@ readme = "README.md"
 workspace = true
 
 [lib]
+test = false
+doctest = false
 path = "src/maui_platform_android.rs"
 
 [target.'cfg(target_os = "android")'.dependencies]

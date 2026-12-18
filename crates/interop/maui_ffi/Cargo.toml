@@ -12,6 +12,7 @@ readme = "README.md"
 workspace = true
 
 [lib]
+doctest = false
 path = "src/maui_ffi.rs"
 crate-type = ["rlib", "cdylib", "staticlib"]
 

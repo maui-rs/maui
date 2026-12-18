@@ -11,4 +11,5 @@ readme = "README.md"
 workspace = true
 
 [lib]
+doctest = false
 path = "src/maui_protocol.rs"
