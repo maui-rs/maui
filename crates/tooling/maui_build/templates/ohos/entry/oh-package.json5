@@ -1,0 +1,1 @@
+{"name":"entry","version":"__VERSION__","dependencies":{"libmaui_app.so":"file:./src/main/cpp/types/libmaui_app"}}
