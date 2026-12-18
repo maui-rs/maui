@@ -16,7 +16,7 @@ from urllib.request import Request, urlopen
 SDK = "maui_plugin"
 API = "https://crates.io/api/v1/crates"
 DATA = Path(__file__).resolve().parents[1] / ".plugins"
-AGENT = "maui-docs (https://github.com/rust-maui/maui)"
+AGENT = "maui-docs (https://github.com/maui-rs/maui)"
 MAX_ARCHIVE = 64 * 1024 * 1024
 MAX_TEXT = 512 * 1024
 PAGE = 100

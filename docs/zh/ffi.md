@@ -11,7 +11,7 @@ description: 从 Python 或 C 提交 MAUI 界面，接收按钮事件和释放�
 
 ## 运行 Python 计数器 {#counter}
 
-安装[桌面构建工具](./quick-start.md#create-a-project)和 Python 3。在 [MAUI 仓库](https://github.com/rust-maui/maui)根目录构建动态库并运行示例。
+安装[桌面构建工具](./quick-start.md#create-a-project)和 Python 3。在 [MAUI 仓库](https://github.com/maui-rs/maui)根目录构建动态库并运行示例。
 
 ```sh
 cargo build -p maui_ffi --features native
@@ -23,7 +23,7 @@ python3 crates/interop/maui_ffi/examples/counter.py target/debug/libmaui_ffi.dyl
 ## 提交界面 {#submit}
 
 1. 用 `maui_window_create` 创建独立的界面状态，初始修订号为 0。
-2. 参照 [`maui.h`](https://github.com/rust-maui/maui/blob/main/crates/interop/maui_ffi/include/maui.h) 组织指令批次。每批包含窗口、请求编号、预期修订号、指令和 UTF-8 数据。
+2. 参照 [`maui.h`](https://github.com/maui-rs/maui/blob/main/crates/interop/maui_ffi/include/maui.h) 组织指令批次。每批包含窗口、请求编号、预期修订号、指令和 UTF-8 数据。
 3. 调用 `maui_submit`。整批成功后修订号递增一次，失败时界面保持原样。返回后即可复用输入缓冲区。
 4. 在进程主线程调用 `maui_window_run` 打开桌面窗口，每个进程限一次。
 

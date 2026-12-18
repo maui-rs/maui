@@ -11,7 +11,7 @@ Control a MAUI interface from another language using the C API. You can create c
 
 ## Run the Python counter {#counter}
 
-Install the [desktop build tools](./quick-start.md#create-a-project) and Python 3. From the [MAUI repository](https://github.com/rust-maui/maui) root, build the library and run the example.
+Install the [desktop build tools](./quick-start.md#create-a-project) and Python 3. From the [MAUI repository](https://github.com/maui-rs/maui) root, build the library and run the example.
 
 ```sh
 cargo build -p maui_ffi --features native
@@ -23,7 +23,7 @@ The example uses macOS. Use `libmaui_ffi.so` on Linux and FreeBSD or `maui_ffi.d
 ## Submit a view {#submit}
 
 1. Create an independent UI state with `maui_window_create`. Its initial revision is 0.
-2. Use [`maui.h`](https://github.com/rust-maui/maui/blob/main/crates/interop/maui_ffi/include/maui.h) to construct a batch with a window ID, request ID, expected revision, commands and UTF-8 data.
+2. Use [`maui.h`](https://github.com/maui-rs/maui/blob/main/crates/interop/maui_ffi/include/maui.h) to construct a batch with a window ID, request ID, expected revision, commands and UTF-8 data.
 3. Call `maui_submit`. A successful batch advances the revision once. Failed batches leave the view unchanged. Reuse the input buffer after the call returns.
 4. Run `maui_window_run` on the process main thread to open a desktop window. Call it once per process.
 

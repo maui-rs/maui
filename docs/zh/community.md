@@ -13,4 +13,4 @@ description: "查找可运行的示例，了解如何反馈应用问题。"
 
 ## 反馈问题 {#report}
 
-在 [GitHub Issues](https://github.com/rust-maui/maui/issues) 反馈时，请附上能复现问题的最小示例、操作系统、`maui --version` 的输出和预期效果。分享日志前请移除私人路径、密钥和个人信息。
+在 [GitHub Issues](https://github.com/maui-rs/maui/issues) 反馈时，请附上能复现问题的最小示例、操作系统、`maui --version` 的输出和预期效果。分享日志前请移除私人路径、密钥和个人信息。

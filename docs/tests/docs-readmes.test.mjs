@@ -3,7 +3,7 @@ import { readFile, stat } from "node:fs/promises";
 import { test } from "node:test";
 
 const root = new URL("../../", import.meta.url);
-const repo = "https://github.com/rust-maui/maui";
+const repo = "https://github.com/maui-rs/maui";
 const blob = repo + "/blob/main/";
 
 test("the maui crate shares the English README and links to the root translation", async () => {

@@ -93,7 +93,7 @@ jobs:
           pnpm test:docs
           test -s dist/demos/counter/index.html
       - name: Pass the tested site to the deployment job
-        if: github.repository == 'rust-maui/maui' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: github.repository == 'maui-rs/maui' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: maui-docs
@@ -103,7 +103,7 @@ jobs:
 
   deploy:
     needs: build
-    if: github.repository == 'rust-maui/maui' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.repository == 'maui-rs/maui' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
