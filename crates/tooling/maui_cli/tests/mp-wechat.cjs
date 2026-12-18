@@ -1,0 +1,92 @@
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+assert.equal(require('./project.config.json').libVersion, '3.7.1')
+const mod = new WebAssembly.Module(fs.readFileSync('maui/app.wasm'))
+assert(
+  WebAssembly.Module.imports(mod).every((i) => i.module === 'wasi_snapshot_preview1' || i.module === 'maui'),
+)
+assert(!WebAssembly.Module.exports(mod).some((x) => x.kind === 'global'))
+const windows = []
+global.WXWebAssembly = {
+  async instantiate(path, imports) {
+    assert.equal(path, 'maui/app.wasm')
+    const instance = new WebAssembly.Instance(mod, imports)
+    windows.push(instance.exports)
+    return { instance }
+  },
+}
+let spec
+global.Page = (options) => {
+  spec = options
+}
+let sdk = '3.7.0'
+global.wx = {
+  getRandomValues: ({ length, success }) =>
+    success({ randomValues: require('node:crypto').randomBytes(length) }),
+  getAppBaseInfo: () => ({ SDKVersion: sdk }),
+  getWindowInfo: () => ({ windowWidth: 375, windowHeight: 680 }),
+}
+require('./pages/index/index')
+function page() {
+  return {
+    ...spec,
+    data: {},
+    patches: [],
+    setData(data, done) {
+      this.patches.push(data)
+      done?.()
+    },
+  }
+}
+;(async () => {
+  const unsupported = page()
+  await unsupported.onLoad({})
+  assert.match(unsupported.patches[0].mauiError, /3[.]7[.]1/)
+  sdk = '3.7.1'
+  const exports = await require('./maui/wasi').instantiate('maui/app.wasm')
+  const address = exports.maui_input(1)
+  new Uint16Array(exports.memory.buffer, address, 1)[0] = 0x7b
+  const diagnostic = exports.maui_event(1, 375, 680)
+  assert(diagnostic < 0)
+  assert.equal(
+    String.fromCharCode(...new Uint16Array(exports.memory.buffer, exports.maui_output(), -diagnostic)),
+    'invalid host JSON',
+  )
+  const first = page()
+  const second = page()
+  const stale = page()
+  const pending = stale.onLoad({})
+  stale.onUnload()
+  await pending
+  assert.deepEqual(stale.patches, [])
+  await Promise.all([first.onLoad({}), second.onLoad({})])
+  const [one, two] = windows.slice(-2)
+  const text = (page) => {
+    const wasm = page === first ? one : two
+    const data = new Float32Array(wasm.memory.buffer, wasm.maui_instances(), wasm.maui_count() * 16)
+    let label = ''
+    for (let i = 8; i < data.length; i += 16) if (data[i] >= 0) label += String.fromCodePoint(data[i])
+    return label
+  }
+  const tap = (page) => {
+    const touch = { identifier: 1, clientX: 187, clientY: 340 }
+    page.onMauiStart({ touches: [touch] })
+    page.onMauiEnd({ changedTouches: [touch] })
+  }
+  assert.equal(text(first), '共享界面🐬0')
+  tap(first)
+  assert.equal(text(first), '共享界面🐬7')
+  tap(first)
+  assert.equal(text(first), '共享界面🐬14')
+  assert.equal(text(second), '共享界面🐬0')
+  tap(second)
+  assert.equal(text(second), '共享界面🐬7')
+  first.onUnload()
+  const count = first.patches.length
+  tap(first)
+  assert.equal(first.patches.length, count)
+  second.onUnload()
+})().catch((error) => {
+  console.error(error)
+  process.exitCode = 1
+})
