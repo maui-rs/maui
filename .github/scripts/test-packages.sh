@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # Print the Cargo package arguments for the tests of the given crates.
 #
-# Takes crate directory names, as `ci-changes.sh` reports them in
-# `test_crates`, and selects those crates and every workspace crate that
-# depends on them through normal or build dependencies. The merge queue
+# Takes crate directory names, as `ci.py` reports them in
+# `packages`, and selects those crates and every workspace crate that
+# depends on them through normal or build dependencies. CI on main
 # also tests direct dev-dependents of those crates: dev-dependencies affect
 # tests but do not propagate to consumers. Without arguments, or when no
 # directory names a workspace crate, selects the whole workspace.
 #
 # `maui_visual_tests` is never selected: its tests render every scene, which
-# is slow, so only the daily Visual workflow runs them.
+# is slow, so only the Visual workflow runs them.
 set -euo pipefail
 
 workspace="--workspace --exclude maui_visual_tests"
@@ -31,7 +31,7 @@ packages=$(cargo metadata --locked --no-deps --format-version 1 |
             ($names + [$packages[] | select(any(.deps[]; IN($names[]))) | .name] | unique) as $next
             | if $next == $names then $names else dependents($next) end;
         dependents([$packages[] | select(IN(.dir; $ARGS.positional[])) | .name] | unique)
-        | if env.GITHUB_EVENT_NAME == "merge_group" then
+        | if env.GITHUB_EVENT_NAME != "pull_request" then
             . as $affected
             | (. + [$packages[] | select(any(.dev[]; IN($affected[]))) | .name] | unique)
           else . end

@@ -1,0 +1,131 @@
+name: MAUI CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: maui-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: '1'
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      plan: ${{ steps.select.outputs.plan }}
+      platforms: ${{ steps.select.outputs.platforms }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: select
+        env:
+          BEFORE: ${{ github.event.before }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+        run: python3 .github/scripts/ci.py
+
+  style:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.plan).checks, 'rust')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: cargo fmt --all -- --check
+      - run: ./script/check-todos
+      - uses: crate-ci/typos@2d0ce569feab1f8752f1dde43cc2f2aa53236e06
+        with: { config: ./.config/typos.toml }
+
+  platforms:
+    needs: changes
+    if: needs.changes.outputs.platforms == 'true'
+    uses: ./.github/workflows/platforms.yml
+    with:
+      plan: ${{ needs.changes.outputs.plan }}
+
+  dependencies:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.plan).checks, 'dependencies')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - *checkout
+      - uses: ./.github/actions/ci-setup
+      - uses: taiki-e/install-action@a6b2e2dcd845ddd7f509ce4f3ed3d922b80cc5d9
+        with: { tool: 'cargo-shear@1.14.1,cargo-deny@0.19.9' }
+      - run: ./script/check-licenses
+      - run: ./script/maui-packages
+      - run: cargo shear --locked --deny-warnings --check-test-targets
+      - run: cargo update --locked --workspace
+      - run: cargo deny --locked check licenses --config script/licenses/deny.toml
+      - if: github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@67d4f4bd7a9b17a0db54d2a7519187c65e339de8
+        with: { license-check: false }
+
+  miri:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.plan).checks, 'miri')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - *checkout
+      - run: rustup toolchain install nightly-2026-09-09 --profile minimal --component miri,rust-src
+      - run: cargo +nightly-2026-09-09 miri test --locked -p maui_scheduler
+
+  scripts:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.plan).checks, 'scripts')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - run: python3 -B -m unittest discover -s .github/scripts -p 'test_ci*.py'
+      - uses: taiki-e/install-action@a6b2e2dcd845ddd7f509ce4f3ed3d922b80cc5d9
+        with: { tool: 'shellcheck,actionlint@1.7.11' }
+      - run: |
+          git grep -Ilz -E '^#!(/bin/|/usr/bin/env )(sh|bash|dash)' -- script .github crates tools |
+            xargs -0 -r shellcheck -x -S error
+          actionlint -color
+      - uses: zizmorcore/zizmor-action@6599ee8b7a49aef6a770f63d261d214911a7ce02
+        with:
+          advanced-security: false
+          min-severity: high
+
+  tests_pass:
+    if: always()
+    needs: [changes, style, platforms, dependencies, miri, scripts]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every selected job to pass
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq 'map_values(.result)' <<< "$RESULTS"
+          jq -e '
+            .changes.outputs as $out
+            | ($out.plan | fromjson | .checks) as $checks
+            | def ok(job; enabled): .[job].result == (if enabled then "success" else "skipped" end);
+            .changes.result == "success"
+            and ok("style"; $checks | index("rust") != null)
+            and ok("platforms"; $out.platforms == "true")
+            and ok("dependencies"; $checks | index("dependencies") != null)
+            and ok("miri"; $checks | index("miri") != null)
+            and ok("scripts"; $checks | index("scripts") != null)
+          ' <<< "$RESULTS" >/dev/null

@@ -20,7 +20,6 @@ fi
 # Build all gallery bins with its atomic/shared-memory configuration. Trunk
 # reuses these artifacts, and only runs wasm-bindgen for the four bins
 # exercised by the browser tests.
-# Cargo freshness is separate from sccache hits on rebuilt artifacts.
 cargo build --locked --target wasm32-unknown-unknown --bins --message-format=json-render-diagnostics |
     jq -rs '[.[] | select(.reason == "compiler-artifact")] |
         "Gallery Cargo artifacts: \(map(select(.fresh)) | length) fresh, \(map(select(.fresh | not)) | length) rebuilt"'

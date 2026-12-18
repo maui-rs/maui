@@ -43,7 +43,7 @@ test-support = [
 bench-support = ["http", "headless-renderer", "profiler", "dep:criterion", "dep:maui_bench_metrics"]
 inspector = ["maui_macros/inspector"]
 # Tracks every entity handle so tests can assert nothing leaked. Also enabled
-# by setting `GPUI_LEAK_DETECTION` when building; see `build.rs`.
+# by setting `MAUI_LEAK_DETECTION` when building; see `build.rs`.
 leak-detection = []
 # `PlatformHeadlessRenderer`, which renderer tests and benchmarks draw scenes with.
 headless-renderer = []

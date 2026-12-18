@@ -81,7 +81,7 @@ pub(crate) mod debug_overlay;
 #[cfg(feature = "profiler")]
 pub use debug_overlay::DebugFrameOverlayMode;
 
-#[cfg(gpui_hot_reload)]
+#[cfg(maui_hot_reload)]
 pub(crate) mod hot_reload;
 pub mod queue;
 
@@ -125,7 +125,7 @@ pub use action::{
 #[doc(hidden)]
 pub use action::{MacroActionBuilder, MacroActionData};
 pub use anyhow::Result;
-#[cfg(any(test, feature = "test-support", gpui_leak_detection))]
+#[cfg(any(test, feature = "test-support", maui_leak_detection))]
 pub use app::LeakDetectorSnapshot;
 #[cfg(all(target_os = "macos", any(test, feature = "test-support")))]
 pub use app::VisualTestAppContext;

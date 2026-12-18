@@ -1,5 +1,5 @@
-name: Install GPUI Linux dependencies
-description: Install the native development libraries needed to build GPUI on Ubuntu
+name: Install MAUI Linux dependencies
+description: Install the native development libraries needed to build MAUI on Ubuntu
 
 runs:
   using: composite

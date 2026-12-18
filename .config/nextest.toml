@@ -17,3 +17,8 @@ test-group = "windows-desktop"
 platform = "cfg(target_os = \"macos\")"
 filter = "package(=maui_platform) & (binary(=lifecycle) | binary(=native))"
 test-group = "macos-frames"
+
+# CLI integration tests compile generated projects, including Wasm, on cold runners.
+[[profile.default.overrides]]
+filter = "package(=maui_cli)"
+slow-timeout = { period = "120s", terminate-after = 5 }
