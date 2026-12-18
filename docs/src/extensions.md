@@ -1,0 +1,139 @@
+---
+title: Platform Plugins
+description: Implement one interface on several platforms, inspect support and call a service.
+---
+
+# Platform Plugins
+
+English · [简体中文](../zh/extensions.md)
+
+Implement a service for several platforms behind a single Rust interface. This example reads the operating system name.
+
+## Create a plugin {#create-plugin}
+
+Run these commands next to the `hello_maui` directory from the [Quick Start](./quick-start.md).
+
+```sh
+maui create -t plugin device_info
+cd device_info
+maui plugins
+cargo test
+```
+
+The template generates Rust implementations for all nine targets. Use `--platforms=ios,android,ohos` to select a subset. iOS and iPadOS share `ios`. WeChat Mini Programs also get a TypeScript adapter. See [native plugins](./native-plugins.md) for platform APIs.
+
+## Use the plugin {#services}
+
+```sh
+cd ../hello_maui
+maui add --path ../device_info
+maui plugins --platform ios --min-version 15.0
+```
+
+In the app's `src/ui.rs`, paste this inside the click handler just before `counter.increment();`.
+
+```rust
+if let Some(info) = cx.service::<dyn device_info::DeviceInfo>() {
+    println!("{}", info.operating_system());
+}
+```
+
+Run `maui run` on desktop and click the counter. The terminal prints the OS name. If no implementation is registered for this target, `cx.service()` returns `None`.
+
+## Plugin manifest and registration {#declaration}
+
+The template sets this up for you. To turn an existing Rust library into a plugin, declare its supported platforms and add a direct dependency on `maui_plugin` in `Cargo.toml`. A dependency alone does not register a plugin.
+
+```toml
+[dependencies]
+maui_plugin = ">=0.9.1"
+
+[package.metadata.maui.plugin]
+platforms = ["android", "ios", "ohos"]
+```
+
+Declare the minimum SDK version your plugin needs. You only need a `maui`
+dependency if you use framework APIs. An app created with `maui new` uses
+`maui::plugin` and needs no direct SDK dependency.
+
+Define the public API in `src/lib.rs` and the implementations in `platforms/<platform>/mod.rs`. Export `pub fn register(services: &mut maui_plugin::Services) -> Result<(), &'static str>` from the library and register at least one typed service.
+
+The app template calls `maui_services()` before creating views. Each WeChat page has its own service registry.
+
+## Declare plugin requirements {#permissions}
+
+For a plugin that uses the camera, add the following fields to the matching platform tables in the plugin's `Cargo.toml`. For a federated plugin, declare each requirement in its implementation package.
+
+```toml
+[package.metadata.maui.plugin.android]
+permissions = ["android.permission.CAMERA"]
+
+[package.metadata.maui.plugin.ios]
+permissions = ["NSCameraUsageDescription"]
+
+[package.metadata.maui.plugin.ohos]
+permissions = ["ohos.permission.CAMERA"]
+```
+
+The app supplies [native declarations and usage descriptions](./app/platform-projects.md#permissions). Run `maui platform check android` in the app, adding `--features=feature_name` as needed. Builds also check requirements for the selected implementations.
+
+On Apple platforms, `entitlements` lists keys to enable in `Entitlements.plist`. On Windows, use MSIX capability names for `permissions`. For WeChat use `permission` scopes or `requiredPrivateInfos` entries from `app.json`. The check reads project declarations. Your app and the platform still handle runtime authorization and signing.
+
+## Separate platform dependencies {#platform-dependencies}
+
+To keep a shared API while compiling only the matching implementation, run these commands from the app directory.
+
+```sh
+maui new -t plugin ../phone_info --federated --native --platforms=android,ios,ohos,mp-wechat
+maui add --path ../phone_info
+```
+
+Add only `phone_info` to the app. Edit the interface in `api/` and the implementations in `platforms/`. On Windows, the app can still refer to `phone_info::DeviceInfo` and the lookup returns `None`.
+
+Use `maui add --path ../phone_info --platforms=android,ios,ohos` only if all references to the crate are also platform-specific. Cargo excludes the entire dependency, including the API, on other targets.
+
+### Replace a platform implementation {#override}
+
+Each `platforms/<platform>/` directory is a Cargo package. The public package selects a `default-package` for each platform. A third-party implementation declares `implements = "phone_info"` and its supported platforms. Each implementation, including WeChat, must depend directly on `maui_plugin` and the same `phone_info_api` crate and export `register`.
+
+Adding one implementation directly to the app replaces the default on its supported platforms. If several match, select the dependency by its local name in the app's `Cargo.toml`. Here the app names the replacement `custom_info`.
+
+```toml
+[package.metadata.maui.overrides.android]
+phone_info = "custom_info"
+```
+
+Selection controls registration and host export. To skip compilation of the default Android crate, add the public package with `--no-default-features --features default-ios,default-ohos,default-mp-wechat`.
+
+### Publish a plugin {#publish}
+
+Synchronize package versions and inspect dependency order from the plugin root.
+
+```sh
+maui version 0.9.1
+maui publish --plan
+```
+
+Add descriptions and licenses. When ready, set `publish = true` in the root `Cargo.toml` under `[package]` for a single crate or `[workspace.package]` for a federated plugin. Run `maui publish --dry-run` to check packaging. Only `maui publish --execute` uploads packages. Apps install the public package with `maui add phone_info`.
+
+## Check platform support {#support}
+
+```sh
+maui plugins
+maui plugins --platform ohos --min-version 22 --json
+```
+
+| Result        | Meaning                                                         |
+| ------------- | --------------------------------------------------------------- |
+| `supported`   | The plugin declares support for this target and version         |
+| `unsupported` | No declared implementation, so registration is skipped          |
+| `disabled`    | The Cargo feature for this optional plugin is off               |
+| `overridden`  | Another implementation was selected for this target             |
+| `excluded`    | Cargo excludes the dependency on this target                    |
+| `requires …`  | The deployment target is too low and the build reports an error |
+
+The JSON field `implementations` lists the selected package for each platform. Use `--features` to enable optional plugins. The report covers local project dependencies. Check service results and device permissions at runtime.
+
+## Other languages {#validate}
+
+To build UI and receive events from Python or C, see [External Languages and FFI](./ffi.md).

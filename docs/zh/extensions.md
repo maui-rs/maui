@@ -1,0 +1,138 @@
+---
+title: 平台插件
+description: 为同一个接口编写多个平台实现，查看支持范围并在应用中调用。
+---
+
+# 平台插件
+
+[English](../src/extensions.md) · 简体中文
+
+用一个 Rust 接口为不同平台提供同一种服务。这里以读取系统名称为例。
+
+## 创建插件 {#create-plugin}
+
+在[快速入门](./quick-start.md)创建的 `hello_maui` 同级目录执行以下命令。
+
+```sh
+maui create -t plugin device_info
+cd device_info
+maui plugins
+cargo test
+```
+
+默认生成全部九个平台的 Rust 实现。用 `--platforms=ios,android,ohos` 限定范围。iOS 和 iPadOS 共用 `ios`。微信小程序还会生成 TypeScript 适配器。接入原生能力请看[原生插件接入](./native-plugins.md)。
+
+## 在应用中调用 {#services}
+
+```sh
+cd ../hello_maui
+maui add --path ../device_info
+maui plugins --platform ios --min-version 15.0
+```
+
+打开应用的 `src/ui.rs`，在点击回调的 `counter.increment();` 前插入以下代码。
+
+```rust
+if let Some(info) = cx.service::<dyn device_info::DeviceInfo>() {
+    println!("{}", info.operating_system());
+}
+```
+
+在桌面端运行 `maui run`，点击计数器，终端会打印操作系统名称。当前目标未注册对应服务时，`cx.service()` 返回 `None`。
+
+## 插件声明与注册 {#declaration}
+
+模板已生成所需配置。把现有 Rust 库改成插件时，在 `Cargo.toml` 中声明支持的平台，并直接依赖 `maui_plugin`。仅添加依赖不会触发插件注册。
+
+```toml
+[dependencies]
+maui_plugin = ">=0.9.1"
+
+[package.metadata.maui.plugin]
+platforms = ["android", "ios", "ohos"]
+```
+
+插件只需声明用到的 SDK 最低版本。调用框架 API 时再依赖 `maui`。
+`maui new` 创建的应用通过 `maui::plugin` 访问 SDK，无需单独添加 `maui_plugin`。
+
+在 `src/lib.rs` 定义公共接口，在 `platforms/<平台>/mod.rs` 编写各端实现。Rust 库需要导出 `pub fn register(services: &mut maui_plugin::Services) -> Result<(), &'static str>`，并至少注册一项类型化服务。
+
+应用模板在创建视图前调用 `maui_services()`。微信小程序的每个页面都有独立的服务注册表。
+
+## 声明插件要求 {#permissions}
+
+在上例插件的 `Cargo.toml` 中，为需要相机的目标添加以下声明。已有平台表时，在原表中添加字段。分包插件在实现包中声明。
+
+```toml
+[package.metadata.maui.plugin.android]
+permissions = ["android.permission.CAMERA"]
+
+[package.metadata.maui.plugin.ios]
+permissions = ["NSCameraUsageDescription"]
+
+[package.metadata.maui.plugin.ohos]
+permissions = ["ohos.permission.CAMERA"]
+```
+
+应用开发者在[原生清单](./app/platform-projects.md#permissions)中填写权限和用途说明。在应用目录运行 `maui platform check android`，可加 `--features=功能名`。检查只针对该目标启用的实现，构建时也会执行。
+
+Apple 平台还可用 `entitlements` 列出 `Entitlements.plist` 中需要启用的键。Windows 的 `permissions` 填写 MSIX 能力名，微信小程序填写 `app.json` 中的 `permission` 作用域或 `requiredPrivateInfos` 接口名。检查只读取项目中的声明。运行时授权和签名仍由应用和平台处理。
+
+## 按平台拆分依赖 {#platform-dependencies}
+
+要让各端共用接口、只编译匹配的平台实现，可在应用目录中执行以下命令，创建并添加联邦插件。
+
+```sh
+maui new -t plugin ../phone_info --federated --native --platforms=android,ios,ohos,mp-wechat
+maui add --path ../phone_info
+```
+
+应用只需添加 `phone_info`。在 `api/` 中定义接口，在 `platforms/` 中维护实现。Windows 上仍可引用 `phone_info::DeviceInfo`，查询服务会返回 `None`。
+
+如果应用只在特定平台引用该包，可用 `maui add --path ../phone_info --platforms=android,ios,ohos`。其他平台会排除整个依赖，公共接口也不可用。
+
+### 替换平台实现 {#override}
+
+每个 `platforms/<平台>/` 都是独立的 Cargo 包。入口包通过 `default-package` 指定默认实现。第三方实现声明 `implements = "phone_info"` 和支持的平台。包括微信小程序在内的每个实现包都要直接依赖同一份 `phone_info_api` 和 `maui_plugin`，并导出 `register`。
+
+应用直接添加一个实现包时，它会在支持的平台上替换默认实现。如果同一平台有多个实现，用应用的 `Cargo.toml` 指定依赖名。下面假设应用将第三方包命名为 `custom_info`。
+
+```toml
+[package.metadata.maui.overrides.android]
+phone_info = "custom_info"
+```
+
+替换只影响注册和宿主导出。要让 Cargo 跳过默认 Android 实现，可在添加入口包时用 `--no-default-features --features default-ios,default-ohos,default-mp-wechat`。
+
+### 发布插件 {#publish}
+
+在插件根目录设置版本并检查发布顺序。
+
+```sh
+maui version 0.9.1
+maui publish --plan
+```
+
+补齐描述和许可证。确认可以公开后，将根目录 `Cargo.toml` 中的 `publish` 设为 `true`。单包插件修改 `[package]`，联邦插件修改 `[workspace.package]`。运行 `maui publish --dry-run` 验证打包。只有 `maui publish --execute` 会上传。应用通过 `maui add phone_info` 添加入口包。
+
+## 检查平台支持 {#support}
+
+```sh
+maui plugins
+maui plugins --platform ohos --min-version 22 --json
+```
+
+| 结果          | 含义                                      |
+| ------------- | ----------------------------------------- |
+| `supported`   | 插件声明支持这个目标和版本                |
+| `unsupported` | 当前目标没有声明实现，构建时跳过注册      |
+| `disabled`    | 可选插件的 Cargo 特性尚未启用             |
+| `overridden`  | 当前平台选用了其他实现                    |
+| `excluded`    | 插件支持该目标，但 Cargo 条件排除了此依赖 |
+| `requires …`  | 需要更高版本，构建时报告错误              |
+
+JSON 中的 `implementations` 列出各平台选中的实现包。可选插件可用 `--features` 启用。查询范围是当前项目的依赖。运行时还应检查服务返回值和设备权限。
+
+## 其他语言 {#validate}
+
+要从 Python 或 C 创建界面和接收事件，请参阅[外部语言与 FFI](./ffi.md)。
