@@ -13,4 +13,4 @@ displays its name. It demonstrates the host API and page lifecycle.
 
 Run `npm test` here with Node.js 22.23.4+ to check stale callbacks using a simulated host.
 
-For use from a Rust view, see [WeChat plugin adapters](https://github.com/maui-rs/maui/blob/main/docs/src/native-plugins.md).
+For use from a Rust view, see [WeChat plugin adapters](https://maui.rs/docs/native-plugins/).

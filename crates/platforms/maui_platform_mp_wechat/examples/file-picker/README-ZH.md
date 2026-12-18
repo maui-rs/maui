@@ -12,4 +12,4 @@
 
 在本目录执行 `npm test`，用模拟宿主验证过期回调会被忽略。需要 Node.js 22.23.4 或更高版本。
 
-要从 Rust 视图调用该能力，请参阅[微信小程序插件接入](https://github.com/maui-rs/maui/blob/main/docs/zh/native-plugins.md)。
+要从 Rust 视图调用该能力，请参阅[微信小程序插件接入](https://maui.rs/docs/zh/native-plugins/)。
