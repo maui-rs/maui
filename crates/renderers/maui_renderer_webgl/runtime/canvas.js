@@ -249,9 +249,9 @@ function createCanvas2D(canvas, makeSurface) {
                 const dx = sx - x,
                   dy = sy - y
                 const tile = surface([key, dx, dy, tw, th].join('/'), tw, th, (out) => {
-                  for (let iy = 0; iy < th; iy++)
-                    for (let ix = 0; ix < tw; ix++)
-                      sample(dx + ix + 0.5, dy + iy + 0.5, out, (iy * tw + ix) * 4)
+                  for (let row = 0; row < th; row++)
+                    for (let col = 0; col < tw; col++)
+                      sample(dx + col + 0.5, dy + row + 0.5, out, (row * tw + col) * 4)
                 })
                 ctx.drawImage(tile, sx, sy)
               }
