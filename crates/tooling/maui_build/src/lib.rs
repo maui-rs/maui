@@ -1,0 +1,846 @@
+//! Cargo build support for MAUI applications. Resolution happens on the host.
+mod apple;
+mod build;
+mod desktop;
+mod host;
+mod icons;
+mod mobile;
+mod mp_wechat;
+mod permissions;
+mod providers;
+mod scaffold;
+mod settings;
+pub use settings::generate_app;
+mod tools;
+mod web;
+use anyhow::{Context, Result, bail, ensure};
+pub use build::{Build, Format, Target};
+pub use mp_wechat::mp_wechat_ci;
+pub use scaffold::{DEFAULT_PROJECT_VERSION, scaffold};
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    env, fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+pub use tools::{devices, doctor, logs};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, clap::ValueEnum)]
+pub enum Platform {
+    Macos,
+    Windows,
+    Linux,
+    Freebsd,
+    Ios,
+    Android,
+    Ohos,
+    Web,
+    MpWechat,
+}
+
+impl Platform {
+    /// Desktop targets own the initial bounds of the application window.
+    pub fn is_desktop(self) -> bool {
+        match self {
+            Self::Macos | Self::Windows | Self::Linux | Self::Freebsd => true,
+            Self::Ios | Self::Android | Self::Ohos | Self::Web | Self::MpWechat => false,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Macos => "macos",
+            Self::Windows => "windows",
+            Self::Linux => "linux",
+            Self::Freebsd => "freebsd",
+            Self::Ios => "ios",
+            Self::Android => "android",
+            Self::Ohos => "ohos",
+            Self::Web => "web",
+            Self::MpWechat => "mp-wechat",
+        }
+    }
+
+    pub fn minimum(self) -> Option<&'static str> {
+        match self {
+            Self::Macos => Some("12.0"),
+            Self::Windows => Some("10"),
+            Self::Ios => Some("15.0"),
+            Self::Android => Some("21"),
+            Self::Ohos => Some("22"),
+            Self::MpWechat => Some(maui_platform_mp_wechat::MIN_VERSION),
+            Self::Linux | Self::Freebsd | Self::Web => None,
+        }
+    }
+
+    pub fn condition(self) -> Option<&'static str> {
+        Some(self.dependency_condition())
+    }
+
+    /// Rust registration and host export use the same target constraint.
+    pub fn dependency_condition(self) -> &'static str {
+        match self {
+            Self::Macos => r#"target_os = "macos""#,
+            Self::Windows => r#"target_os = "windows""#,
+            Self::Linux => r#"all(target_os = "linux", not(target_env = "ohos"))"#,
+            Self::Freebsd => r#"target_os = "freebsd""#,
+            Self::Ios => r#"target_os = "ios""#,
+            Self::Android => r#"target_os = "android""#,
+            Self::Ohos => r#"target_env = "ohos""#,
+            Self::Web => r#"all(target_arch = "wasm32",target_os = "unknown")"#,
+            Self::MpWechat => {
+                r#"all(target_arch = "wasm32", target_os = "wasi", target_env = "p1")"#
+            }
+        }
+    }
+
+    /// A target may increase its minimum to satisfy installed plugins.
+    pub fn validate_minimum(self, value: &str) -> Result<()> {
+        let parsed = version(value)?;
+        if let Some(min) = self.minimum() {
+            ensure!(
+                parsed >= version(min)?,
+                "{} requires at least {min}",
+                self.name()
+            );
+        }
+        Ok(())
+    }
+
+    fn target(self) -> &'static str {
+        match self {
+            Self::Macos => "aarch64-apple-darwin",
+            Self::Windows => "x86_64-pc-windows-msvc",
+            Self::Linux => "x86_64-unknown-linux-gnu",
+            Self::Freebsd => "x86_64-unknown-freebsd",
+            Self::Ios => {
+                cfg_select! {target_arch = "x86_64" => "x86_64-apple-ios", _ => "aarch64-apple-ios-sim"}
+            }
+            Self::Android => "aarch64-linux-android",
+            Self::Ohos => "aarch64-unknown-linux-ohos",
+            Self::Web => "wasm32-unknown-unknown",
+            Self::MpWechat => maui_platform_mp_wechat::WASM_TARGET,
+        }
+    }
+
+    fn parse(name: &str) -> Result<Self> {
+        use clap::ValueEnum;
+        Self::from_str(name, false)
+            .map_err(|_| anyhow::anyhow!("unknown MAUI plugin platform: {name}"))
+    }
+
+    fn current(os: &str, env: &str, arch: &str) -> Result<Self> {
+        match (os, env, arch) {
+            ("linux", "ohos", _) => Ok(Self::Ohos),
+            ("unknown", _, "wasm32") => Ok(Self::Web),
+            ("wasi", "p1", "wasm32") => Ok(Self::MpWechat),
+            (os, _, _) => Self::parse(os),
+        }
+    }
+}
+
+// Platform versions are numeric components, never floating-point numbers.
+fn version(s: &str) -> Result<[u32; 4]> {
+    let mut parts = [0; 4];
+    for (i, part) in s.split('.').enumerate() {
+        ensure!(
+            i < 4 && !part.is_empty() && part.bytes().all(|c| c.is_ascii_digit()),
+            "invalid platform version {s:?}"
+        );
+        parts[i] = part.parse()?;
+    }
+    Ok(parts)
+}
+
+struct Plugin {
+    id: String,
+    providers: BTreeMap<Platform, PathBuf>,
+    overridden: bool,
+    name: String,
+    alias: String,
+    interface: String,
+    manifest: PathBuf,
+    platforms: BTreeMap<String, Value>,
+    dependency: Dependency,
+    conditional_runtime: bool,
+}
+
+enum Dependency {
+    Unconditional,
+    TargetSpecific,
+    Disabled,
+}
+
+/// Check declarations from Cargo metadata, including local workspace members
+/// before publishing. The Rust compiler checks the registration function itself.
+#[doc(hidden)]
+pub fn validate_plugin_package(package: &Value) -> Result<()> {
+    Plugin::parse(package, "self").map(|_| ())
+}
+
+fn validate_service(package: &Value) -> Result<()> {
+    let name = package["name"].as_str().context("missing plugin name")?;
+    let runtime = package["dependencies"].as_array().is_some_and(|deps| {
+        deps.iter()
+            .any(|d| d["kind"].is_null() && d["name"] == "maui_plugin" && d["optional"] != true)
+    });
+    let library = package["targets"].as_array().is_some_and(|targets| {
+        targets.iter().any(|t| {
+            t["crate_types"]
+                .as_array()
+                .is_some_and(|types| types.iter().any(|k| k == "lib" || k == "rlib"))
+                && t["src_path"]
+                    .as_str()
+                    .is_some_and(|src| Path::new(src).is_file())
+        })
+    });
+    ensure!(
+        runtime && library,
+        "{name} must depend directly on maui_plugin and export register(&mut maui_plugin::Services) from a Rust library. Add the Rust service to src/lib.rs and keep native code in platforms/."
+    );
+    Ok(())
+}
+
+impl Plugin {
+    fn declarations(plugin: &Value) -> Result<BTreeMap<String, Value>> {
+        let fields = plugin
+            .as_object()
+            .context("plugin metadata must be a table")?;
+        let names = plugin["platforms"]
+            .as_array()
+            .context("expected platforms = [\"ios\", ...] in [package.metadata.maui.plugin]")?;
+        let mut platforms = BTreeMap::new();
+        for name in names {
+            let name = name.as_str().context("expected a platform name")?;
+            Platform::parse(name)?;
+            let options = fields.get(name).cloned().unwrap_or_else(|| json!({}));
+            ensure!(
+                platforms.insert(name.to_owned(), options).is_none(),
+                "duplicate plugin platform {name}"
+            );
+        }
+        for key in fields.keys() {
+            ensure!(
+                matches!(key.as_str(), "implements" | "platforms" | "api-package")
+                    || platforms.contains_key(key),
+                "unknown or undeclared MAUI plugin field {key}"
+            );
+        }
+        Ok(platforms)
+    }
+
+    fn parse(package: &Value, alias: &str) -> Result<Option<Self>> {
+        let Some(plugin) = package["metadata"]["maui"].get("plugin") else {
+            return Ok(None);
+        };
+        validate_service(package)?;
+        let name = package["name"].as_str().context("missing package name")?;
+        let interface = match plugin.get("implements") {
+            Some(v) => v
+                .as_str()
+                .filter(|s| {
+                    !s.is_empty()
+                        && s.bytes()
+                            .all(|c| c.is_ascii_alphanumeric() || b"_-.".contains(&c))
+                })
+                .context("invalid plugin implements key")?,
+            None => name,
+        };
+        let mut platforms = Self::declarations(plugin)?;
+        for (platform, options) in &mut platforms {
+            let target = Platform::parse(platform)?;
+            let fields = options
+                .as_object_mut()
+                .context("platform settings must be a table")?;
+            if let Some(dependency) = fields.get("default-package") {
+                ensure!(
+                    fields.len() == 1 && dependency.as_str().is_some_and(|s| !s.is_empty()),
+                    "default-package must name a dependency and own all {platform} settings"
+                );
+                continue;
+            }
+            let default = if target == Platform::MpWechat {
+                "typescript"
+            } else {
+                "rust"
+            };
+            let backend = fields
+                .entry("backend")
+                .or_insert_with(|| json!(default))
+                .as_str()
+                .context("backend must be a string")?;
+            ensure!(
+                matches!(
+                    (target, backend),
+                    (Platform::Ios | Platform::Macos, "swiftpm")
+                        | (Platform::Android, "kotlin")
+                        | (Platform::Ohos, "ndk")
+                        | (Platform::MpWechat, "typescript")
+                ) || backend == "rust",
+                "unknown {platform} backend: {backend}"
+            );
+            let entry = match backend {
+                "typescript" => Some("platforms/mp-wechat/index.ts"),
+                "kotlin" => Some("platforms/android/PlatformPlugin.kt"),
+                _ => None,
+            };
+            for (key, value) in fields.iter() {
+                if matches!(key.as_str(), "permissions" | "entitlements") {
+                    permissions::validate(target, key, value)?;
+                    continue;
+                }
+                ensure!(
+                    key == "min-version" || key == "backend" || (entry.is_some() && key == "entry"),
+                    "unknown {platform} field {key}"
+                );
+            }
+            if let Some(min) = target.minimum() {
+                fields.entry("min-version").or_insert_with(|| json!(min));
+            }
+            if let Some(min) = fields.get_mut("min-version") {
+                let declared = version(min.as_str().context("min-version must be a string")?)?;
+                // An adapter may work on older clients. The page hosting it
+                // also needs the MAUI runtime, including during inspection.
+                if target == Platform::MpWechat
+                    && declared < version(maui_platform_mp_wechat::MIN_VERSION)?
+                {
+                    *min = json!(maui_platform_mp_wechat::MIN_VERSION);
+                }
+            }
+            if let Some(default) = entry {
+                let entry = fields
+                    .entry("entry")
+                    .or_insert_with(|| json!(default))
+                    .as_str()
+                    .context("entry must be a path")?;
+                ensure!(
+                    !entry.is_empty()
+                        && Path::new(entry)
+                            .components()
+                            .all(|c| matches!(c, std::path::Component::Normal(_))),
+                    "invalid host entry"
+                );
+                let dir = Path::new(package["manifest_path"].as_str().context("missing path")?)
+                    .parent()
+                    .context("missing parent")?;
+                let path = dir.join(entry);
+                ensure!(
+                    path.is_file() && path.canonicalize()?.starts_with(dir.canonicalize()?),
+                    "missing or external host entry {entry}"
+                );
+            }
+        }
+        ensure!(!platforms.is_empty(), "plugin {name} declares no platforms");
+        Ok(Some(Self {
+            id: package["id"].as_str().context("missing package id")?.into(),
+            providers: BTreeMap::new(),
+            overridden: false,
+            name: name.into(),
+            alias: alias.into(),
+            interface: interface.into(),
+            manifest: PathBuf::from(package["manifest_path"].as_str().context("missing path")?),
+            platforms,
+            dependency: Dependency::Unconditional,
+            conditional_runtime: !package["dependencies"].as_array().is_some_and(|deps| {
+                deps.iter().any(|d| {
+                    d["name"] == "maui_plugin" && d["kind"].is_null() && d["target"].is_null()
+                })
+            }),
+        }))
+    }
+
+    fn status(&self, platform: Platform, minimum: Option<&str>) -> Result<Support<'_>> {
+        let Some(config) = self.platforms.get(platform.name()) else {
+            return Ok(Support::Unsupported);
+        };
+        if matches!(self.dependency, Dependency::Disabled) || config["enabled"] == false {
+            return Ok(Support::Disabled);
+        }
+        if self.overridden {
+            return Ok(Support::Overridden);
+        }
+        if let (Some(required), Some(min)) = (config["min-version"].as_str(), minimum)
+            && version(required)? > version(min)?
+        {
+            return Ok(Support::Requires(required));
+        }
+        Ok(Support::Supported)
+    }
+}
+
+enum Support<'a> {
+    Supported,
+    Unsupported,
+    Excluded,
+    Disabled,
+    Overridden,
+    Requires(&'a str),
+}
+
+impl std::fmt::Display for Support<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Supported => f.write_str("supported"),
+            Self::Unsupported => f.write_str("unsupported"),
+            Self::Excluded => f.write_str("excluded"),
+            Self::Disabled => f.write_str("disabled"),
+            Self::Overridden => f.write_str("overridden"),
+            Self::Requires(min) => write!(f, "requires {min}"),
+        }
+    }
+}
+
+enum Mode<'a> {
+    Inspect(&'a [String]),
+    AllFeatures,
+    Build,
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "Cargo metadata runs only at build time or in the CLI"
+)]
+fn read_metadata(cmd: &mut Command) -> Result<Value> {
+    let output = cmd.output().context("could not run cargo metadata")?;
+    ensure!(
+        output.status.success(),
+        "cargo metadata failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(serde_json::from_slice(&output.stdout)?)
+}
+
+fn enabled_features() -> Result<Vec<String>> {
+    // In build.rs Cargo normalizes feature names to uppercase and maps '-' to '_'.
+    // Recover the spelling from Cargo, including implicit optional dependencies.
+    if !env::vars_os().any(|(key, _)| key.as_encoded_bytes().starts_with(b"CARGO_FEATURE_")) {
+        return Ok(Vec::new());
+    }
+    let graph = read_metadata(
+        Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into())).args([
+            "metadata",
+            "--format-version=1",
+            "--locked",
+            "--offline",
+            "--no-deps",
+        ]),
+    )?;
+    let manifest =
+        PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").context("missing CARGO_MANIFEST_DIR")?)
+            .join("Cargo.toml");
+    let package = graph["packages"]
+        .as_array()
+        .context("missing local packages")?
+        .iter()
+        .find(|p| {
+            p["manifest_path"]
+                .as_str()
+                .is_some_and(|s| Path::new(s) == manifest)
+        })
+        .context("manifest missing from workspace")?;
+    let features = package["features"]
+        .as_object()
+        .context("missing features")?;
+    Ok(features
+        .keys()
+        .filter(|f| {
+            let key = format!("CARGO_FEATURE_{}", f.to_ascii_uppercase().replace('-', "_"));
+            env::var_os(key).is_some()
+        })
+        .cloned()
+        .collect())
+}
+
+struct Discovery {
+    plugins: Vec<Plugin>,
+    override_targets: BTreeSet<Platform>,
+    multiple_sdks: bool,
+}
+
+fn discover(target: Option<(&str, Platform)>, mode: Mode<'_>) -> Result<Discovery> {
+    let mut cmd = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    cmd.args(["metadata", "--format-version=1"]);
+    if let Some((target, _)) = target {
+        cmd.args(["--filter-platform", target]);
+    }
+    match mode {
+        Mode::AllFeatures => {
+            cmd.arg("--all-features");
+        }
+        Mode::Build => {
+            cmd.args(["--locked", "--offline", "--no-default-features"]);
+            let features = enabled_features()?;
+            if !features.is_empty() {
+                cmd.arg("--features").arg(features.join(","));
+            }
+        }
+        Mode::Inspect(features) => {
+            if !features.is_empty() {
+                cmd.arg("--features").arg(features.join(","));
+            }
+        }
+    }
+    let graph = read_metadata(&mut cmd)?;
+    if matches!(mode, Mode::Build) {
+        if let Some(path) = graph["workspace_root"].as_str() {
+            for file in ["Cargo.lock", "Cargo.toml"] {
+                println!(
+                    "cargo:rerun-if-changed={}",
+                    Path::new(path).join(file).display()
+                );
+            }
+        }
+    }
+    let root = graph["resolve"]["root"]
+        .as_str()
+        .context("run in an application or plugin package, not a virtual workspace")?;
+    let resolved = providers::Graph::new(&graph)?;
+    let packages = &resolved.packages;
+    let root_package = packages.get(root).context("unknown root package")?;
+    let overrides = &root_package["metadata"]["maui"]["overrides"];
+    let mut override_targets = BTreeSet::new();
+    if !overrides.is_null() {
+        for (key, entries) in overrides
+            .as_object()
+            .context("overrides must be a platform table")?
+        {
+            override_targets.insert(Platform::parse(key)?);
+            ensure!(
+                entries.is_object(),
+                "expected overrides for {key} to be a table"
+            );
+        }
+    }
+    let mut defaults = BTreeSet::new();
+    let mut result = Vec::new();
+    if !matches!(mode, Mode::Build)
+        && let Some(p) = Plugin::parse(root_package, "self")?
+    {
+        defaults.extend(
+            p.platforms
+                .values()
+                .filter_map(|v| v["default-package"].as_str().map(str::to_owned)),
+        );
+        result.push(p)
+    }
+    // Only normal, direct dependencies can be referenced in generated Rust.
+    for dep in resolved.deps(root)? {
+        let kinds = dep["dep_kinds"]
+            .as_array()
+            .context("missing dependency kinds")?;
+        if !kinds.iter().any(|k| k["kind"].is_null()) {
+            continue;
+        }
+        let package = packages
+            .get(dep["pkg"].as_str().context("missing package id")?)
+            .context("missing dependency")?;
+        if package["name"]
+            .as_str()
+            .is_some_and(|name| defaults.contains(name))
+        {
+            continue;
+        }
+        let alias = dep["name"].as_str().context("missing dependency name")?;
+        if let Some(mut plugin) =
+            Plugin::parse(package, alias).with_context(|| format!("invalid plugin {alias}"))?
+        {
+            if !kinds
+                .iter()
+                .any(|k| k["kind"].is_null() && k["target"].is_null())
+            {
+                plugin.dependency = Dependency::TargetSpecific;
+            }
+            result.push(plugin);
+        }
+    }
+    for plugin in &mut result {
+        resolved.resolve(plugin, target.map(|(_, p)| p))?;
+    }
+    if let Some((_, platform)) = target {
+        resolved.select(&mut result, platform, overrides)?;
+        resolved.check_sdks(root, &result, platform, &mode)?;
+    }
+    // Cargo omits disabled optional dependencies even in an unfiltered graph.
+    // Only read a second graph for the catalog. Never use these extra entries
+    // for code generation, host export, or the app's actual build.
+    if target.is_none()
+        && matches!(mode, Mode::Inspect(_))
+        && root_package["dependencies"].as_array().is_some_and(|deps| {
+            deps.iter()
+                .any(|d| d["kind"].is_null() && d["optional"] == true)
+        })
+    {
+        for mut extra in discover(None, Mode::AllFeatures)?.plugins {
+            if !result
+                .iter()
+                .any(|p| p.alias == extra.alias && p.manifest == extra.manifest)
+            {
+                extra.dependency = Dependency::Disabled;
+                result.push(extra);
+            }
+        }
+    }
+    result.sort_by(|a, b| a.alias.cmp(&b.alias));
+    Ok(Discovery {
+        plugins: result,
+        override_targets,
+        multiple_sdks: packages
+            .values()
+            .filter(|p| p["name"] == "maui_plugin")
+            .nth(1)
+            .is_some(),
+    })
+}
+
+// Only Cargo knows which target-specific dependencies survive resolution.
+// Never feed the unfiltered catalog to the registrant or a host exporter.
+fn inspect_target(platform: Platform, features: &[String]) -> Result<Vec<Plugin>> {
+    let host = Platform::current(env::consts::OS, "", env::consts::ARCH)?;
+    let target = if platform == host {
+        env!("MAUI_CLI_HOST")
+    } else {
+        platform.target()
+    };
+    Ok(discover(Some((target, platform)), Mode::Inspect(features))?.plugins)
+}
+
+/// Check requirements without invoking a platform SDK.
+pub fn check_platform(platform: Platform, features: &[String]) -> Result<()> {
+    let project = build::Project::open(platform, None)?;
+    project.check_host()?;
+    let plugins = inspect_target(platform, features)?;
+    permissions::check(
+        &plugins,
+        platform,
+        Some(&project.min),
+        &project.host(),
+        false,
+    )
+}
+
+/// Show all direct declarations, including dependencies disabled on this target.
+pub fn list_plugins(
+    platform: Option<Platform>,
+    minimum: Option<&str>,
+    json_output: bool,
+    export: Option<&Path>,
+    features: &[String],
+) -> Result<()> {
+    use clap::ValueEnum;
+    let matrix = platform.is_none();
+    let platform = platform.unwrap_or(Platform::current(env::consts::OS, "", env::consts::ARCH)?);
+    let minimum = minimum.or(platform.minimum());
+    if let Some(min) = minimum {
+        version(min)?;
+    }
+    let Discovery {
+        plugins,
+        override_targets,
+        multiple_sdks,
+    } = discover(None, Mode::Inspect(features))?;
+    let targets = if matrix {
+        Platform::value_variants()
+    } else {
+        std::slice::from_ref(&platform)
+    };
+    let mut rows = Vec::new();
+    let mut table = vec![vec!["plugin".to_string()]];
+    for p in targets {
+        table[0].push(p.name().to_owned());
+    }
+    let mut active = BTreeMap::new();
+    // The complete graph is enough to report unambiguous declarations. Ask
+    // Cargo again only when target filtering can change the selection, or when
+    // the caller requested the exact graph for a single target or export.
+    for &p in targets {
+        let mut interfaces = BTreeSet::new();
+        let conditional = plugins.iter().any(|plugin| {
+            plugin.platforms.contains_key(p.name())
+                && !matches!(plugin.dependency, Dependency::Disabled)
+                && (plugin.conditional_runtime
+                    || matches!(plugin.dependency, Dependency::TargetSpecific)
+                    || !interfaces.insert(&plugin.interface))
+        });
+        if !matrix
+            || conditional
+            || multiple_sdks
+            || override_targets.contains(&p)
+            || (export.is_some() && platform == p)
+        {
+            active.insert(p, inspect_target(p, features)?);
+        }
+    }
+    if let Some(dir) = export {
+        host::export(
+            active.get(&platform).map_or(&[], Vec::as_slice),
+            platform,
+            minimum,
+            dir,
+        )?;
+    }
+    for plugin in &plugins {
+        let mut cells = vec![format!("{} ({})", plugin.name, plugin.alias)];
+        let mut statuses = BTreeMap::new();
+        let mut implementations = BTreeMap::new();
+        for &p in targets {
+            let version = if p == platform { minimum } else { p.minimum() };
+            let status = match plugin.status(p, version)? {
+                status @ (Support::Disabled | Support::Unsupported) => status,
+                status if !active.contains_key(&p) => status,
+                _ => match active.get(&p).and_then(|list| {
+                    list.iter()
+                        .find(|other| other.alias == plugin.alias && other.id == plugin.id)
+                }) {
+                    Some(other) => other.status(p, version)?,
+                    None => Support::Excluded,
+                },
+            };
+            if matches!(status, Support::Supported | Support::Requires(_)) {
+                let selected = plugin.platforms[p.name()]["default-package"]
+                    .as_str()
+                    .unwrap_or(&plugin.name);
+                implementations.insert(p.name(), selected);
+            }
+            cells.push(status.to_string());
+            statuses.insert(p.name(), status.to_string());
+        }
+        let status = &statuses[platform.name()];
+        if json_output {
+            rows.push(json!({
+                "name":plugin.name, "dependency":plugin.alias, "implements":plugin.interface,
+                "platforms":plugin.platforms, "implementations":implementations, "target":platform.name(), "status":status, "matrix":statuses
+            }));
+        } else if matrix {
+            table.push(cells);
+        } else {
+            let provider = implementations
+                .get(platform.name())
+                .filter(|&&name| name != plugin.name)
+                .map(|name| format!(" via {name}"))
+                .unwrap_or_default();
+            println!(
+                "{} ({})  {}: {}{provider}  [{}]",
+                plugin.name,
+                plugin.alias,
+                platform.name(),
+                status,
+                plugin
+                    .platforms
+                    .keys()
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
+    }
+    if json_output {
+        println!("{}", serde_json::to_string_pretty(&rows)?);
+    } else if plugins.is_empty() {
+        println!("No direct MAUI plugins.");
+    } else if matrix {
+        let widths = (0..table[0].len())
+            .map(|i| table.iter().map(|r| r[i].len()).max().unwrap_or(0))
+            .collect::<Vec<_>>();
+        for row in table {
+            let line = row
+                .iter()
+                .zip(&widths)
+                .map(|(cell, width)| format!("{cell:width$}"))
+                .collect::<Vec<_>>()
+                .join("  ");
+            println!("{}", line.trim_end());
+        }
+    }
+    Ok(())
+}
+
+/// Call from the app's build.rs. Source is written only to Cargo's OUT_DIR.
+pub fn generate_plugins() -> Result<()> {
+    let target = env::var("TARGET")?;
+    let platform = Platform::current(
+        &env::var("CARGO_CFG_TARGET_OS")?,
+        &env::var("CARGO_CFG_TARGET_ENV")?,
+        &env::var("CARGO_CFG_TARGET_ARCH")?,
+    )?;
+    println!("cargo:rerun-if-env-changed=MAUI_BUILD_HOST");
+    if platform == Platform::Ohos && env::var("MAUI_BUILD_HOST").as_deref() == Ok("ohos") {
+        mobile::link_ohos()?;
+    }
+    let key = match platform {
+        Platform::Ios => "IPHONEOS_DEPLOYMENT_TARGET",
+        Platform::Macos => "MACOSX_DEPLOYMENT_TARGET",
+        Platform::Android => "ANDROID_API_LEVEL",
+        Platform::Ohos => "OHOS_API_LEVEL",
+        Platform::Freebsd
+        | Platform::Windows
+        | Platform::Linux
+        | Platform::Web
+        | Platform::MpWechat => "MAUI_MIN_VERSION",
+    };
+    println!("cargo:rerun-if-env-changed={key}");
+    println!("cargo:rerun-if-changed=Cargo.toml");
+    let provided = env::var(key).ok();
+    if let Some(value) = &provided {
+        platform.validate_minimum(value)?;
+    }
+    let minimum = provided.as_deref().or(platform.minimum());
+    let mut registrations = String::new();
+
+    let plugins = discover(Some((&target, platform)), Mode::Build)?.plugins;
+    let root =
+        PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").context("missing application directory")?);
+    permissions::check(
+        &plugins,
+        platform,
+        minimum,
+        &build::host_path(&root, platform),
+        true,
+    )?;
+    for plugin in plugins {
+        println!("cargo:rerun-if-changed={}", plugin.manifest.display());
+        for manifest in plugin.providers.values() {
+            println!("cargo:rerun-if-changed={}", manifest.display());
+        }
+        match plugin.status(platform, minimum)? {
+            Support::Overridden | Support::Disabled => continue,
+            Support::Unsupported | Support::Excluded => {
+                println!(
+                    "cargo:warning={} does not support {}, skipping registration",
+                    plugin.name,
+                    platform.name()
+                );
+                continue;
+            }
+            Support::Requires(min) => {
+                bail!("{} on {} requires {min}", plugin.name, platform.name())
+            }
+            Support::Supported => {}
+        }
+        let alias = &plugin.alias;
+        ensure!(
+            !alias.is_empty()
+                && alias
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_'),
+            "invalid Rust crate alias"
+        );
+        registrations.push_str(&format!(
+            "    services.register_plugin({:?}, ::r#{alias}::register).map_err(|_| {:?})?;\n",
+            plugin.interface, plugin.name
+        ));
+    }
+    let code = format!(
+        "pub fn maui_register_plugins(services: &mut ::maui::plugin::Services) -> Result<(), &'static str> {{\n    let _ = &services;\n{registrations}    Ok(())\n}}\n"
+    );
+    let code = if platform == Platform::MpWechat {
+        code
+    } else {
+        code + "pub fn maui_services() -> Result<::maui::plugin::Services, &'static str> {\n    let mut services = ::maui::plugin::Services::default();\n    maui_register_plugins(&mut services)?;\n    Ok(services)\n}\n"
+    };
+    fs::write(
+        PathBuf::from(env::var_os("OUT_DIR").context("missing OUT_DIR")?).join("maui_plugins.rs"),
+        code,
+    )?;
+    Ok(())
+}
