@@ -1,0 +1,4 @@
+{
+  "pages": ["pages/index/index"],
+  "subPackages": [{"root": "catalog", "pages": ["detail/index"]}]
+}
