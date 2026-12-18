@@ -1,57 +1,83 @@
 [workspace]
-resolver = "2"
+resolver = "3"
 members = [
-    "crates/bench_metrics",
-    "crates/gpui",
-    "crates/gpui_macros",
-    "crates/gpui_platform",
-    "crates/gpui_platform_apple",
-    "crates/gpui_platform_ios",
-    "crates/gpui_platform_linux",
-    "crates/gpui_platform_macos",
-    "crates/gpui_platform_web",
-    "crates/gpui_platform_windows",
-    "crates/gpui_renderer_d3d11",
-    "crates/gpui_renderer_metal",
-    "crates/gpui_renderer_wgpu",
-    "crates/gpui_scheduler",
-    "crates/gpui_shared_string",
-    "crates/gpui_util",
-    "crates/gpui_visual_tests",
-    "crates/http_client",
-    "crates/refineable",
-    "crates/refineable/derive_refineable",
-    "crates/sum_tree",
+    "crates/core/maui",
+    "crates/core/maui_macros",
+    "crates/core/maui_plugin",
+
+    "crates/foundation/maui_foundation",
+    "crates/foundation/maui_http_client",
+    "crates/foundation/maui_scheduler",
+    "crates/foundation/maui_sum_tree",
+
+    "crates/interop/maui_bridge",
+    "crates/interop/maui_ffi",
+    "crates/interop/maui_protocol",
+
+    "crates/platforms/maui_platform",
+    "crates/platforms/maui_platform_android",
+    "crates/platforms/maui_platform_apple",
+    "crates/platforms/maui_platform_ios",
+    "crates/platforms/maui_platform_linux",
+    "crates/platforms/maui_platform_macos",
+    "crates/platforms/maui_platform_mp_wechat",
+    "crates/platforms/maui_platform_ohos",
+    "crates/platforms/maui_platform_web",
+    "crates/platforms/maui_platform_windows",
+
+    "crates/renderers/maui_renderer_d3d11",
+    "crates/renderers/maui_renderer_metal",
+    "crates/renderers/maui_renderer_webgl",
+    "crates/renderers/maui_renderer_wgpu",
+
+    "crates/tooling/maui_build",
+    "crates/tooling/maui_cli",
+
+    "tools/maui_bench_metrics",
+    "tools/maui_visual_tests",
 ]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.9.1"
 publish = false
 edition = "2024"
+# Inherited by packages that rely on cfg_select!.
+rust-version = "1.95"
+
+# The fork point stays fixed. Advance synced-rev only after integrating upstream.
+[workspace.metadata.maui.upstream]
 repository = "https://github.com/zed-industries/gpui"
-homepage = "https://gpui.rs"
+branch = "main"
+fork-rev = "272c7ad7bb4aa21169708ff14cc08f085d72d1af"
+fork-version = "0.3.0"
+synced-rev = "272c7ad7bb4aa21169708ff14cc08f085d72d1af"
 
 [workspace.dependencies]
-bench_metrics = { path = "crates/bench_metrics", package = "gpui_bench_metrics", version = "=0.3.0" }
-derive_refineable = { path = "crates/refineable/derive_refineable", package = "gpui_derive_refineable", version = "=0.3.0" }
-gpui = { path = "crates/gpui", version = "=0.3.0", default-features = false }
-gpui_macros = { path = "crates/gpui_macros", package = "gpui-macros", version = "=0.3.0" }
-gpui_platform = { path = "crates/gpui_platform", version = "=0.3.0", default-features = false }
-gpui_platform_apple = { path = "crates/gpui_platform_apple", version = "=0.3.0" }
-gpui_platform_ios = { path = "crates/gpui_platform_ios", version = "=0.3.0" }
-gpui_platform_linux = { path = "crates/gpui_platform_linux", version = "=0.3.0", default-features = false }
-gpui_platform_macos = { path = "crates/gpui_platform_macos", version = "=0.3.0", default-features = false }
-gpui_platform_web = { path = "crates/gpui_platform_web", version = "=0.3.0", default-features = false }
-gpui_platform_windows = { path = "crates/gpui_platform_windows", version = "=0.3.0", default-features = false }
-gpui_renderer_d3d11 = { path = "crates/gpui_renderer_d3d11", version = "=0.3.0" }
-gpui_renderer_metal = { path = "crates/gpui_renderer_metal", version = "=0.3.0" }
-gpui_renderer_wgpu = { path = "crates/gpui_renderer_wgpu", version = "=0.3.0" }
-gpui_scheduler = { path = "crates/gpui_scheduler", version = "=0.3.0" }
-gpui_shared_string = { path = "crates/gpui_shared_string", version = "=0.3.0" }
-gpui_util = { path = "crates/gpui_util", version = "=0.3.0" }
-http_client = { path = "crates/http_client", package = "gpui_http_client", version = "=0.3.0" }
-refineable = { path = "crates/refineable", package = "gpui_refineable", version = "=0.3.0" }
-sum_tree = { path = "crates/sum_tree", package = "gpui_sum_tree", version = "=0.3.0" }
+maui = { path = "crates/core/maui", version = ">=0.9.1", default-features = false }
+maui_build = { path = "crates/tooling/maui_build", version = ">=0.9.1" }
+maui_bridge = { path = "crates/interop/maui_bridge", version = ">=0.9.1", default-features = false }
+maui_bench_metrics = { path = "tools/maui_bench_metrics", version = ">=0.9.1" }
+maui_http_client = { path = "crates/foundation/maui_http_client", version = ">=0.9.1" }
+maui_macros = { path = "crates/core/maui_macros", version = ">=0.9.1" }
+maui_platform = { path = "crates/platforms/maui_platform", version = ">=0.9.1", default-features = false }
+maui_platform_android = { path = "crates/platforms/maui_platform_android", version = ">=0.9.1" }
+maui_platform_ohos = { path = "crates/platforms/maui_platform_ohos", version = ">=0.9.1" }
+maui_platform_apple = { path = "crates/platforms/maui_platform_apple", version = ">=0.9.1" }
+maui_platform_ios = { path = "crates/platforms/maui_platform_ios", version = ">=0.9.1" }
+maui_platform_linux = { path = "crates/platforms/maui_platform_linux", version = ">=0.9.1", default-features = false }
+maui_platform_macos = { path = "crates/platforms/maui_platform_macos", version = ">=0.9.1", default-features = false }
+maui_platform_mp_wechat = { path = "crates/platforms/maui_platform_mp_wechat", version = ">=0.9.1", default-features = false }
+maui_platform_web = { path = "crates/platforms/maui_platform_web", version = ">=0.9.1" }
+maui_platform_windows = { path = "crates/platforms/maui_platform_windows", version = ">=0.9.1", default-features = false }
+maui_plugin = { path = "crates/core/maui_plugin", version = ">=0.9.1" }
+maui_protocol = { path = "crates/interop/maui_protocol", version = ">=0.9.1" }
+maui_renderer_d3d11 = { path = "crates/renderers/maui_renderer_d3d11", version = ">=0.9.1" }
+maui_renderer_metal = { path = "crates/renderers/maui_renderer_metal", version = ">=0.9.1" }
+maui_renderer_webgl = { path = "crates/renderers/maui_renderer_webgl", version = ">=0.9.1", default-features = false }
+maui_renderer_wgpu = { path = "crates/renderers/maui_renderer_wgpu", version = ">=0.9.1" }
+maui_scheduler = { path = "crates/foundation/maui_scheduler", version = ">=0.9.1" }
+maui_sum_tree = { path = "crates/foundation/maui_sum_tree", version = ">=0.9.1" }
+maui_foundation = { path = "crates/foundation/maui_foundation", version = ">=0.9.1" }
 
 font-kit = { git = "https://github.com/zed-industries/font-kit", rev = "94b0f28166665e8fd2f53ff6d268a14955c82269", package = "zed-font-kit", version = "0.14.1-zed", default-features = false }
 wasm_thread = { git = "https://github.com/zed-industries/wasm_thread", rev = "0cf96c7708dfb97ccf3da50347e25edcf75d6937", features = ["es_modules"] }
@@ -133,6 +159,7 @@ rayon = "1.8"
 resvg = { version = "0.51", default-features = false, features = ["text"] }
 rustc-hash = "2.1.0"
 schemars = { version = "1.0", default-features = false, features = ["std", "indexmap2"] }
+scopeguard = "1.2"
 semver = { version = "1.0", features = ["serde"] }
 serde = { version = "1.0", features = ["rc"] }
 serde_json = { version = "1.0.144", features = ["preserve_order", "raw_value"] }
@@ -162,9 +189,6 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gd
 windows-core = "0.62"
 windows-registry = "0.6.0"
 xkbcommon = { version = "0.9", default-features = false }
-
-[workspace.lints.cargo]
-unused_dependencies = "allow"
 
 [workspace.lints.rust]
 unexpected_cfgs = { level = "allow" }

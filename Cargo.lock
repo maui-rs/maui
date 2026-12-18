@@ -2138,489 +2138,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gpui"
-version = "0.3.0"
-dependencies = [
- "accesskit",
- "anyhow",
- "async-channel",
- "async-io",
- "async-task",
- "async-tungstenite",
- "backtrace",
- "bitflags",
- "criterion",
- "derive_more",
- "dioxus-cli-config",
- "dioxus-devtools-types",
- "env_logger",
- "etagere",
- "futures",
- "futures-concurrency",
- "getrandom 0.3.4",
- "gpui-macros",
- "gpui_bench_metrics",
- "gpui_http_client",
- "gpui_platform",
- "gpui_platform_web",
- "gpui_refineable",
- "gpui_scheduler",
- "gpui_shared_string",
- "gpui_sum_tree",
- "gpui_util",
- "hdrhistogram",
- "heapless",
- "icu_segmenter",
- "image",
- "inventory",
- "itertools 0.14.0",
- "jiff",
- "libc",
- "log",
- "lyon_extra",
- "lyon_path",
- "num_cpus",
- "objc2 0.6.5",
- "objc2-core-foundation",
- "objc2-core-video",
- "objc2-metal 0.3.2",
- "parking",
- "parking_lot",
- "pin-project",
- "pollster 1.0.3",
- "postage",
- "profiling",
- "proptest",
- "rand 0.9.5",
- "raw-window-handle",
- "resvg",
- "schemars",
- "seahash",
- "serde",
- "serde_json",
- "skrifa 0.50.0",
- "slotmap",
- "smallvec",
- "spin 0.10.1",
- "stacksafe",
- "static_assertions",
- "strum",
- "subsecond",
- "taffy",
- "thiserror 2.0.21",
- "tiny-skia-path",
- "unicode-segmentation",
- "url",
- "usvg",
- "uuid",
- "waker-fn",
- "wasm-bindgen",
- "web-sys",
- "web-time",
- "windows",
-]
-
-[[package]]
-name = "gpui-macros"
-version = "0.3.0"
-dependencies = [
- "gpui",
- "heck",
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "gpui_bench_metrics"
-version = "0.3.0"
-dependencies = [
- "anyhow",
- "criterion",
- "libc",
- "perf-event2",
- "windows",
-]
-
-[[package]]
-name = "gpui_derive_refineable"
-version = "0.3.0"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "gpui_http_client"
-version = "0.3.0"
-dependencies = [
- "anyhow",
- "bytes",
- "futures",
- "http",
- "http-body",
- "log",
- "parking_lot",
- "serde",
- "serde_json",
- "serde_urlencoded",
- "url",
-]
-
-[[package]]
-name = "gpui_platform"
-version = "0.3.0"
-dependencies = [
- "anyhow",
- "async-io",
- "async-process",
- "block2 0.6.2",
- "console_error_panic_hook",
- "criterion",
- "futures",
- "gpui",
- "gpui-macros",
- "gpui_bench_metrics",
- "gpui_platform",
- "gpui_platform_ios",
- "gpui_platform_linux",
- "gpui_platform_macos",
- "gpui_platform_web",
- "gpui_platform_windows",
- "gpui_renderer_wgpu",
- "inventory",
- "libtest-mimic",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
- "raw-window-handle",
- "windows",
-]
-
-[[package]]
-name = "gpui_platform_apple"
-version = "0.3.0"
-dependencies = [
- "anyhow",
- "async-task",
- "block2 0.6.2",
- "core-foundation",
- "core-foundation-sys",
- "core-graphics",
- "core-text",
- "dispatch2",
- "futures",
- "gpui",
- "gpui_util",
- "libc",
- "log",
- "mach2",
- "objc2 0.6.5",
- "objc2-core-foundation",
- "objc2-core-text",
- "objc2-foundation 0.3.2",
- "objc2-quartz-core 0.3.2",
- "objc2-security",
- "parking_lot",
- "pathfinder_geometry",
- "smallvec",
- "thiserror 2.0.21",
- "zed-font-kit",
-]
-
-[[package]]
-name = "gpui_platform_ios"
-version = "0.3.0"
-dependencies = [
- "anyhow",
- "block2 0.6.2",
- "futures",
- "gpui",
- "gpui_platform",
- "gpui_platform_apple",
- "gpui_renderer_metal",
- "log",
- "objc2 0.6.5",
- "objc2-core-foundation",
- "objc2-foundation 0.3.2",
- "objc2-quartz-core 0.3.2",
- "objc2-ui-kit",
- "parking_lot",
- "raw-window-handle",
- "slotmap",
- "uuid",
-]
-
-[[package]]
-name = "gpui_platform_linux"
-version = "0.3.0"
-dependencies = [
- "accesskit",
- "accesskit_unix",
- "anyhow",
- "as-raw-xcb-connection",
- "ashpd",
- "async-io",
- "async-process",
- "bytemuck",
- "calloop",
- "calloop-wayland-source",
- "filedescriptor",
- "futures",
- "gpui",
- "gpui_http_client",
- "gpui_renderer_wgpu",
- "gpui_util",
- "libc",
- "log",
- "memmap2",
- "notify-rust",
- "oo7",
- "open",
- "parking_lot",
- "raw-window-handle",
- "smallvec",
- "url",
- "uuid",
- "wayland-backend",
- "wayland-client",
- "wayland-cursor",
- "wayland-protocols",
- "wayland-protocols-plasma",
- "wayland-protocols-wlr",
- "x11rb",
- "xkbcommon",
- "zed-xim",
-]
-
-[[package]]
-name = "gpui_platform_macos"
-version = "0.3.0"
-dependencies = [
- "accesskit",
- "accesskit_macos",
- "anyhow",
- "block2 0.6.2",
- "core-foundation",
- "core-foundation-sys",
- "core-graphics",
- "ctor",
- "dispatch2",
- "foreign-types",
- "futures",
- "gpui",
- "gpui_platform_apple",
- "gpui_renderer_metal",
- "gpui_scheduler",
- "gpui_util",
- "itertools 0.14.0",
- "log",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-core-graphics",
- "objc2-core-video",
- "objc2-foundation 0.3.2",
- "objc2-uniform-type-identifiers",
- "objc2-user-notifications",
- "parking_lot",
- "raw-window-handle",
- "semver",
- "serde_json",
- "smallvec",
- "strum",
- "uuid",
-]
-
-[[package]]
-name = "gpui_platform_web"
-version = "0.3.0"
-dependencies = [
- "anyhow",
- "async-channel",
- "console_error_panic_hook",
- "futures",
- "gpui",
- "gpui_http_client",
- "gpui_renderer_wgpu",
- "gpui_scheduler",
- "gpui_util",
- "js-sys",
- "log",
- "parking_lot",
- "raw-window-handle",
- "smallvec",
- "unicode-properties",
- "unicode-script",
- "unicode-segmentation",
- "uuid",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "wasm_thread",
- "web-sys",
- "web-time",
-]
-
-[[package]]
-name = "gpui_platform_windows"
-version = "0.3.0"
-dependencies = [
- "accesskit",
- "accesskit_windows",
- "anyhow",
- "dunce",
- "embed-resource",
- "futures",
- "gpui",
- "gpui_platform_windows",
- "gpui_renderer_d3d11",
- "gpui_scheduler",
- "gpui_util",
- "image",
- "itertools 0.14.0",
- "log",
- "parking_lot",
- "rand 0.9.5",
- "raw-window-handle",
- "smallvec",
- "unicode-bidi",
- "uuid",
- "windows",
- "windows-core",
- "windows-numerics",
- "windows-registry",
-]
-
-[[package]]
-name = "gpui_refineable"
-version = "0.3.0"
-dependencies = [
- "gpui_derive_refineable",
-]
-
-[[package]]
-name = "gpui_renderer_d3d11"
-version = "0.3.0"
-dependencies = [
- "anyhow",
- "etagere",
- "find-msvc-tools",
- "gpui",
- "gpui_util",
- "itertools 0.14.0",
- "log",
- "parking_lot",
- "windows",
-]
-
-[[package]]
-name = "gpui_renderer_metal"
-version = "0.3.0"
-dependencies = [
- "anyhow",
- "block2 0.6.2",
- "cbindgen",
- "dispatch2",
- "etagere",
- "gpui",
- "log",
- "objc2 0.6.5",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-core-video",
- "objc2-foundation 0.3.2",
- "objc2-metal 0.3.2",
- "objc2-quartz-core 0.3.2",
- "parking_lot",
-]
-
-[[package]]
-name = "gpui_renderer_wgpu"
-version = "0.3.0"
-dependencies = [
- "anyhow",
- "bytemuck",
- "cosmic-text",
- "criterion",
- "etagere",
- "gpui",
- "gpui_util",
- "itertools 0.14.0",
- "js-sys",
- "log",
- "naga",
- "parking_lot",
- "profiling",
- "raw-window-handle",
- "smallvec",
- "swash",
- "unicode-bidi",
- "unicode-script",
- "unicode-segmentation",
- "web-sys",
- "wgpu",
- "zed-font-kit",
-]
-
-[[package]]
-name = "gpui_scheduler"
-version = "0.3.0"
-dependencies = [
- "async-task",
- "backtrace",
- "flume",
- "futures",
- "parking_lot",
- "rand 0.9.5",
- "wasm_thread",
- "web-time",
-]
-
-[[package]]
-name = "gpui_shared_string"
-version = "0.3.0"
-dependencies = [
- "schemars",
- "serde",
- "smol_str",
-]
-
-[[package]]
-name = "gpui_sum_tree"
-version = "0.3.0"
-dependencies = [
- "env_logger",
- "heapless",
- "log",
- "proptest",
- "rand 0.9.5",
- "rayon",
-]
-
-[[package]]
-name = "gpui_util"
-version = "0.3.0"
-dependencies = [
- "anyhow",
- "log",
- "rustc-hash 2.1.4",
- "which",
-]
-
-[[package]]
-name = "gpui_visual_tests"
-version = "0.3.0"
-dependencies = [
- "anyhow",
- "gpui",
- "gpui_platform",
- "gpui_visual_tests",
- "image",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "half"
 version = "2.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3173,6 +2690,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "json5"
+version = "1.3.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c1d229cedc4e210dd2e2a6cdc59e36ce28e7338fb69367d0d2566e26de7d599"
+dependencies = [
+ "serde",
+ "ucd-trie",
+]
+
+[[package]]
 name = "khronos-egl"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3221,6 +2748,12 @@ name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
+
+[[package]]
+name = "leb128fmt"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "09edd9e8b54e49e587e4f6295a7d29c3ea94d469cb40ab8ca70b288248a81db2"
 
 [[package]]
 name = "lebe"
@@ -3331,9 +2864,6 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
-dependencies = [
- "serde_core",
-]
 
 [[package]]
 name = "longest-increasing-subsequence"
@@ -3416,6 +2946,578 @@ name = "macro_rules_attribute-proc_macro"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fc04a4c58212d57930a24bf47d3fa87485264a3a054e9c10e042eb373573ad3c"
+
+[[package]]
+name = "maui"
+version = "0.9.1"
+dependencies = [
+ "accesskit",
+ "anyhow",
+ "async-channel",
+ "async-io",
+ "async-task",
+ "async-tungstenite",
+ "backtrace",
+ "bitflags",
+ "criterion",
+ "derive_more",
+ "dioxus-cli-config",
+ "dioxus-devtools-types",
+ "env_logger",
+ "etagere",
+ "futures",
+ "futures-concurrency",
+ "getrandom 0.3.4",
+ "hdrhistogram",
+ "heapless",
+ "icu_segmenter",
+ "image",
+ "inventory",
+ "itertools 0.14.0",
+ "jiff",
+ "libc",
+ "log",
+ "lyon_extra",
+ "lyon_path",
+ "maui_bench_metrics",
+ "maui_foundation",
+ "maui_http_client",
+ "maui_macros",
+ "maui_platform",
+ "maui_platform_web",
+ "maui_plugin",
+ "maui_scheduler",
+ "maui_sum_tree",
+ "num_cpus",
+ "objc2 0.6.5",
+ "objc2-core-foundation",
+ "objc2-core-video",
+ "objc2-metal 0.3.2",
+ "parking",
+ "parking_lot",
+ "pin-project",
+ "pollster 1.0.3",
+ "postage",
+ "profiling",
+ "proptest",
+ "rand 0.9.5",
+ "raw-window-handle",
+ "resvg",
+ "schemars",
+ "scopeguard",
+ "seahash",
+ "serde",
+ "serde_json",
+ "skrifa 0.50.0",
+ "slotmap",
+ "smallvec",
+ "spin 0.10.1",
+ "stacksafe",
+ "static_assertions",
+ "strum",
+ "subsecond",
+ "taffy",
+ "thiserror 2.0.21",
+ "tiny-skia-path",
+ "unicode-segmentation",
+ "url",
+ "usvg",
+ "uuid",
+ "waker-fn",
+ "wasm-bindgen",
+ "web-sys",
+ "web-time",
+ "windows",
+]
+
+[[package]]
+name = "maui_bench_metrics"
+version = "0.9.1"
+dependencies = [
+ "anyhow",
+ "criterion",
+ "libc",
+ "perf-event2",
+ "windows",
+]
+
+[[package]]
+name = "maui_bridge"
+version = "0.9.1"
+dependencies = [
+ "maui",
+ "maui_foundation",
+ "maui_protocol",
+]
+
+[[package]]
+name = "maui_build"
+version = "0.9.1"
+dependencies = [
+ "anyhow",
+ "cc",
+ "clap",
+ "image",
+ "json5",
+ "maui_platform_mp_wechat",
+ "roxmltree",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml 1.2.3+spec-1.1.0",
+ "wasm-encoder",
+ "wasmparser",
+]
+
+[[package]]
+name = "maui_cli"
+version = "0.9.1"
+dependencies = [
+ "anyhow",
+ "clap",
+ "maui_build",
+ "semver",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml 1.2.3+spec-1.1.0",
+ "toml_edit",
+]
+
+[[package]]
+name = "maui_ffi"
+version = "0.9.1"
+dependencies = [
+ "async-channel",
+ "maui",
+ "maui_bridge",
+ "maui_platform",
+ "maui_protocol",
+]
+
+[[package]]
+name = "maui_foundation"
+version = "0.9.1"
+dependencies = [
+ "anyhow",
+ "log",
+ "rustc-hash 2.1.4",
+ "schemars",
+ "serde",
+ "smol_str",
+]
+
+[[package]]
+name = "maui_http_client"
+version = "0.9.1"
+dependencies = [
+ "anyhow",
+ "bytes",
+ "futures",
+ "http",
+ "http-body",
+ "log",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "serde_urlencoded",
+ "url",
+]
+
+[[package]]
+name = "maui_macros"
+version = "0.9.1"
+dependencies = [
+ "heck",
+ "maui",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "maui_platform"
+version = "0.9.1"
+dependencies = [
+ "anyhow",
+ "async-io",
+ "async-process",
+ "block2 0.6.2",
+ "console_error_panic_hook",
+ "criterion",
+ "futures",
+ "inventory",
+ "libtest-mimic",
+ "maui",
+ "maui_bench_metrics",
+ "maui_macros",
+ "maui_platform",
+ "maui_platform_android",
+ "maui_platform_ios",
+ "maui_platform_linux",
+ "maui_platform_macos",
+ "maui_platform_mp_wechat",
+ "maui_platform_ohos",
+ "maui_platform_web",
+ "maui_platform_windows",
+ "maui_renderer_wgpu",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "raw-window-handle",
+ "uuid",
+ "windows",
+]
+
+[[package]]
+name = "maui_platform_android"
+version = "0.9.1"
+dependencies = [
+ "maui_renderer_wgpu",
+ "raw-window-handle",
+]
+
+[[package]]
+name = "maui_platform_apple"
+version = "0.9.1"
+dependencies = [
+ "anyhow",
+ "async-task",
+ "block2 0.6.2",
+ "core-foundation",
+ "core-foundation-sys",
+ "core-graphics",
+ "core-text",
+ "dispatch2",
+ "futures",
+ "libc",
+ "log",
+ "mach2",
+ "maui",
+ "maui_foundation",
+ "objc2 0.6.5",
+ "objc2-core-foundation",
+ "objc2-core-text",
+ "objc2-foundation 0.3.2",
+ "objc2-quartz-core 0.3.2",
+ "objc2-security",
+ "parking_lot",
+ "pathfinder_geometry",
+ "smallvec",
+ "thiserror 2.0.21",
+ "zed-font-kit",
+]
+
+[[package]]
+name = "maui_platform_ios"
+version = "0.9.1"
+dependencies = [
+ "anyhow",
+ "block2 0.6.2",
+ "futures",
+ "log",
+ "maui",
+ "maui_platform",
+ "maui_platform_apple",
+ "maui_renderer_metal",
+ "objc2 0.6.5",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+ "objc2-quartz-core 0.3.2",
+ "objc2-ui-kit",
+ "parking_lot",
+ "raw-window-handle",
+ "slotmap",
+ "uuid",
+]
+
+[[package]]
+name = "maui_platform_linux"
+version = "0.9.1"
+dependencies = [
+ "accesskit",
+ "accesskit_unix",
+ "anyhow",
+ "as-raw-xcb-connection",
+ "ashpd",
+ "async-io",
+ "async-process",
+ "bytemuck",
+ "calloop",
+ "calloop-wayland-source",
+ "filedescriptor",
+ "futures",
+ "libc",
+ "log",
+ "maui",
+ "maui_foundation",
+ "maui_renderer_wgpu",
+ "memmap2",
+ "notify-rust",
+ "oo7",
+ "open",
+ "parking_lot",
+ "raw-window-handle",
+ "smallvec",
+ "url",
+ "uuid",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-cursor",
+ "wayland-protocols",
+ "wayland-protocols-plasma",
+ "wayland-protocols-wlr",
+ "x11rb",
+ "xkbcommon",
+ "zed-xim",
+]
+
+[[package]]
+name = "maui_platform_macos"
+version = "0.9.1"
+dependencies = [
+ "accesskit",
+ "accesskit_macos",
+ "anyhow",
+ "block2 0.6.2",
+ "core-foundation",
+ "core-foundation-sys",
+ "core-graphics",
+ "ctor",
+ "dispatch2",
+ "foreign-types",
+ "futures",
+ "itertools 0.14.0",
+ "log",
+ "maui",
+ "maui_foundation",
+ "maui_platform_apple",
+ "maui_renderer_metal",
+ "maui_scheduler",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-core-graphics",
+ "objc2-core-video",
+ "objc2-foundation 0.3.2",
+ "objc2-uniform-type-identifiers",
+ "objc2-user-notifications",
+ "parking_lot",
+ "raw-window-handle",
+ "semver",
+ "serde_json",
+ "smallvec",
+ "strum",
+ "uuid",
+]
+
+[[package]]
+name = "maui_platform_mp_wechat"
+version = "0.9.1"
+dependencies = [
+ "anyhow",
+ "futures",
+ "maui",
+ "maui_renderer_webgl",
+ "raw-window-handle",
+ "serde_json",
+ "unicode-bidi",
+ "unicode-script",
+ "unicode-segmentation",
+ "uuid",
+]
+
+[[package]]
+name = "maui_platform_ohos"
+version = "0.9.1"
+dependencies = [
+ "maui_renderer_wgpu",
+ "raw-window-handle",
+]
+
+[[package]]
+name = "maui_platform_web"
+version = "0.9.1"
+dependencies = [
+ "anyhow",
+ "async-channel",
+ "console_error_panic_hook",
+ "futures",
+ "js-sys",
+ "log",
+ "maui",
+ "maui_foundation",
+ "maui_http_client",
+ "maui_renderer_wgpu",
+ "maui_scheduler",
+ "parking_lot",
+ "raw-window-handle",
+ "smallvec",
+ "unicode-properties",
+ "unicode-script",
+ "unicode-segmentation",
+ "uuid",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "wasm_thread",
+ "web-sys",
+ "web-time",
+]
+
+[[package]]
+name = "maui_platform_windows"
+version = "0.9.1"
+dependencies = [
+ "accesskit",
+ "accesskit_windows",
+ "anyhow",
+ "dunce",
+ "embed-resource",
+ "futures",
+ "image",
+ "itertools 0.14.0",
+ "log",
+ "maui",
+ "maui_foundation",
+ "maui_platform_windows",
+ "maui_renderer_d3d11",
+ "maui_scheduler",
+ "parking_lot",
+ "rand 0.9.5",
+ "raw-window-handle",
+ "smallvec",
+ "unicode-bidi",
+ "uuid",
+ "which",
+ "windows",
+ "windows-core",
+ "windows-numerics",
+ "windows-registry",
+]
+
+[[package]]
+name = "maui_plugin"
+version = "0.9.1"
+dependencies = [
+ "async-channel",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "maui_protocol"
+version = "0.9.1"
+
+[[package]]
+name = "maui_renderer_d3d11"
+version = "0.9.1"
+dependencies = [
+ "anyhow",
+ "etagere",
+ "find-msvc-tools",
+ "itertools 0.14.0",
+ "log",
+ "maui",
+ "maui_foundation",
+ "parking_lot",
+ "windows",
+]
+
+[[package]]
+name = "maui_renderer_metal"
+version = "0.9.1"
+dependencies = [
+ "anyhow",
+ "block2 0.6.2",
+ "cbindgen",
+ "dispatch2",
+ "etagere",
+ "log",
+ "maui",
+ "objc2 0.6.5",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-core-video",
+ "objc2-foundation 0.3.2",
+ "objc2-metal 0.3.2",
+ "objc2-quartz-core 0.3.2",
+ "parking_lot",
+]
+
+[[package]]
+name = "maui_renderer_webgl"
+version = "0.9.1"
+dependencies = [
+ "anyhow",
+ "maui",
+]
+
+[[package]]
+name = "maui_renderer_wgpu"
+version = "0.9.1"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "cosmic-text",
+ "criterion",
+ "etagere",
+ "itertools 0.14.0",
+ "js-sys",
+ "khronos-egl",
+ "log",
+ "maui",
+ "maui_foundation",
+ "naga",
+ "parking_lot",
+ "profiling",
+ "raw-window-handle",
+ "smallvec",
+ "swash",
+ "unicode-bidi",
+ "unicode-script",
+ "unicode-segmentation",
+ "web-sys",
+ "wgpu",
+ "zed-font-kit",
+]
+
+[[package]]
+name = "maui_scheduler"
+version = "0.9.1"
+dependencies = [
+ "async-task",
+ "backtrace",
+ "flume",
+ "futures",
+ "parking_lot",
+ "rand 0.9.5",
+ "wasm_thread",
+ "web-time",
+]
+
+[[package]]
+name = "maui_sum_tree"
+version = "0.9.1"
+dependencies = [
+ "env_logger",
+ "heapless",
+ "log",
+ "proptest",
+ "rand 0.9.5",
+ "rayon",
+]
+
+[[package]]
+name = "maui_visual_tests"
+version = "0.9.1"
+dependencies = [
+ "anyhow",
+ "image",
+ "maui",
+ "maui_platform",
+ "maui_visual_tests",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "maybe-rayon"
@@ -5740,6 +5842,7 @@ dependencies = [
  "indexmap",
  "toml_datetime 1.1.3+spec-1.1.0",
  "toml_parser",
+ "toml_writer",
  "winnow 1.0.5",
 ]
 
@@ -5821,6 +5924,12 @@ name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
+
+[[package]]
+name = "ucd-trie"
+version = "0.1.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8f20bdbfc9915686faa18fb5bbe8b4552778505defbf9f12289beefbc44092a6"
 
 [[package]]
 name = "uds_windows"
@@ -6106,6 +6215,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "wasm-encoder"
+version = "0.245.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3f9dca005e69bf015e45577e415b9af8c67e8ee3c0e38b5b0add5aa92581ed5c"
+dependencies = [
+ "leb128fmt",
+]
+
+[[package]]
 name = "wasm_thread"
 version = "0.3.3"
 source = "git+https://github.com/zed-industries/wasm_thread?rev=0cf96c7708dfb97ccf3da50347e25edcf75d6937#0cf96c7708dfb97ccf3da50347e25edcf75d6937"
@@ -6114,6 +6232,16 @@ dependencies = [
  "js-sys",
  "wasm-bindgen",
  "web-sys",
+]
+
+[[package]]
+name = "wasmparser"
+version = "0.245.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4f08c9adee0428b7bddf3890fc27e015ac4b761cc608c822667102b8bfd6995e"
+dependencies = [
+ "bitflags",
+ "indexmap",
 ]
 
 [[package]]
