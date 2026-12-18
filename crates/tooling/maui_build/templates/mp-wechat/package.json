@@ -1,0 +1,6 @@
+{
+  "name": "maui-mp-wechat-host",
+  "version": "__VERSION__",
+  "private": true,
+  "devDependencies": { "miniprogram-ci": "2.1.31", "typescript": "5.9.3" }
+}

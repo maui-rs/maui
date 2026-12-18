@@ -1,0 +1,9 @@
+<text wx:if="{{mauiError}}">{{mauiError}}</text>
+<canvas wx:elif="{{canvas2d}}" type="2d" id="maui-2d" class="maui-surface" disable-scroll="{{true}}"
+  bind:touchstart="onMauiStart" bind:touchmove="onMauiMove"
+  bind:touchend="onMauiEnd" bind:touchcancel="onMauiCancel" bind:error="onMauiCanvasError" />
+<canvas wx:else type="webgl" id="maui-canvas" class="maui-surface" disable-scroll="{{true}}"
+  bind:touchstart="onMauiStart" bind:touchmove="onMauiMove"
+  bind:touchend="onMauiEnd" bind:touchcancel="onMauiCancel" bind:error="onMauiCanvasError" />
+<input wx:if="{{keyboard !== null}}" class="maui-ime" focus="{{true}}" value="{{keyboard}}"
+  maxlength="-1" bindinput="onMauiEdit" bindblur="onMauiBlur" />

@@ -1,0 +1,8 @@
+{
+  "projectname": "__NAME__",
+  "appid": "touristappid",
+  "libVersion": "__MP_WECHAT_MIN__",
+  "compileType": "miniprogram",
+  "miniprogramRoot": "./",
+  "setting": {"es6": true, "minified": true}
+}
