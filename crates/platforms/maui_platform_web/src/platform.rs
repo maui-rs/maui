@@ -3,20 +3,21 @@ use crate::clipboard_image::{ClipboardImageType, read_preferred_image};
 use crate::dispatcher::WebDispatcher;
 use crate::display::WebDisplay;
 use crate::events::EventListenerHandle;
+#[cfg(feature = "http")]
 use crate::http_client::FetchHttpClient;
 use crate::keyboard::WebKeyboardLayout;
 use crate::text_system::WebTextSystem;
 use crate::window::WebWindow;
 use anyhow::Result;
 use futures::channel::oneshot;
-use gpui::{
+use maui::{
     ActivityGuard, AnyWindowHandle, ClipboardEntry, ClipboardImagePreferences, ClipboardItem,
     ClipboardReadError, ClipboardString, CursorStyle, ForegroundExecutor, GestureTuning,
     PathPromptOptions, Platform, PlatformDisplay, PlatformGestures, PlatformKeyboardLayout,
     PlatformTextSystem, PlatformWindow, ScrollPhysics, Task, WindowAppearance, WindowKind,
     WindowParams, popup::PopupNotSupportedError,
 };
-use gpui_renderer_wgpu::{PreparedWebGraphics, WebBackendPreference, WgpuContext, wgpu};
+use maui_renderer_wgpu::{PreparedWebGraphics, WebBackendPreference, WgpuContext, wgpu};
 use std::{
     cell::{Cell, RefCell},
     path::{Path, PathBuf},
@@ -28,10 +29,10 @@ use wasm_bindgen::prelude::*;
 /// Provides the GPUI platform implementation for web browsers.
 ///
 /// The platform starts with an empty font database. Applications must add fonts
-/// through [`gpui::App::text_system`] before opening a window.
+/// through [`maui::App::text_system`] before opening a window.
 pub struct WebPlatform {
     browser_window: web_sys::Window,
-    platform_info: gpui::PlatformInfo,
+    platform_info: maui::PlatformInfo,
     foreground_executor: ForegroundExecutor,
     text_system: Arc<dyn PlatformTextSystem>,
     active_window: Rc<RefCell<Option<AnyWindowHandle>>>,
@@ -209,11 +210,13 @@ impl WebPlatform {
     }
 
     /// Returns an HTTP client that runs browser Fetch operations on this platform's main thread.
+    #[cfg(feature = "http")]
     pub fn fetch_http_client(&self) -> FetchHttpClient {
         FetchHttpClient::new(self.foreground_executor.to_send())
     }
 
     /// Returns a browser Fetch HTTP client with the given reported user agent.
+    #[cfg(feature = "http")]
     pub fn fetch_http_client_with_user_agent(
         &self,
         user_agent: &str,
@@ -300,7 +303,7 @@ async fn initialize_graphics(
 }
 
 impl Platform for WebPlatform {
-    fn platform_info(&self) -> gpui::PlatformInfo {
+    fn platform_info(&self) -> maui::PlatformInfo {
         self.platform_info
     }
 
@@ -425,9 +428,9 @@ impl Platform for WebPlatform {
                 self.window_lifecycle.set(WebWindowLifecycle::Open);
                 *self.active_window.borrow_mut() = Some(handle);
                 match window_bounds {
-                    gpui::WindowBounds::Maximized(_) => window.zoom(),
-                    gpui::WindowBounds::Fullscreen(_) => window.toggle_fullscreen(),
-                    gpui::WindowBounds::Windowed(_) => {}
+                    maui::WindowBounds::Maximized(_) => window.zoom(),
+                    maui::WindowBounds::Fullscreen(_) => window.toggle_fullscreen(),
+                    maui::WindowBounds::Windowed(_) => {}
                 }
                 Ok(Box::new(window))
             }

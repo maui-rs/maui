@@ -1,6 +1,6 @@
 use std::{rc::Rc, time::Duration};
 
-use gpui::{
+use maui::{
     Capslock, ClipboardEntry, ClipboardItem, ClipboardString, DispatchEventResult, GestureTuning,
     Image, ImageFormat, Instant, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
     ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
@@ -506,7 +506,7 @@ impl WebWindowInner {
         // That is the only way back to a keyboard dismissed by a browser
         // that leaves the element focused, as Chrome on iOS does.
         let refocus_restarts_input =
-            platform_info(&self.browser_window).os == gpui::OperatingSystem::Ios;
+            platform_info(&self.browser_window).os == maui::OperatingSystem::Ios;
         if self.ime_mirror.is_focused() && !refocus_restarts_input {
             self.ime_mirror.blur();
         }
@@ -558,9 +558,9 @@ impl WebWindowInner {
                     return;
                 };
                 this.state.borrow_mut().mouse_position = position;
-                // Mirror the slop rule of gpui's tap recognizer: once the
+                // Mirror the slop rule of maui's tap recognizer: once the
                 // touch travels beyond it, its release must not affect the
-                // keyboard. Only gpui knows what the gesture truly resolved
+                // keyboard. Only maui knows what the gesture truly resolved
                 // to; this platform-side shadow exists because the keyboard
                 // decision must be made synchronously inside the browser's
                 // pointerup handler.
@@ -1287,42 +1287,42 @@ pub(crate) fn is_mac_platform(browser_window: &web_sys::Window) -> bool {
     // iOS hardware keyboards also use Option for text composition.
     matches!(
         platform_info(browser_window).os,
-        gpui::OperatingSystem::Mac | gpui::OperatingSystem::Ios
+        maui::OperatingSystem::Mac | maui::OperatingSystem::Ios
     )
 }
 
-pub(crate) fn platform_info(browser_window: &web_sys::Window) -> gpui::PlatformInfo {
+pub(crate) fn platform_info(browser_window: &web_sys::Window) -> maui::PlatformInfo {
     let navigator = browser_window.navigator();
     let user_agent = navigator.user_agent().unwrap_or_default();
     #[allow(deprecated)]
     // navigator.platform() is deprecated but navigator.userAgentData is not widely available yet
     let platform = navigator.platform().unwrap_or_default();
     let os = if user_agent.contains("Android") {
-        gpui::OperatingSystem::Android
+        maui::OperatingSystem::Android
     } else if user_agent.contains("iPhone")
         || user_agent.contains("iPad")
         || user_agent.contains("iPod")
         || (platform.contains("Mac") && navigator.max_touch_points() > 1)
     {
         // iPadOS can advertise a desktop Mac user agent.
-        gpui::OperatingSystem::Ios
+        maui::OperatingSystem::Ios
     } else if platform.contains("Mac") || user_agent.contains("Mac") {
-        gpui::OperatingSystem::Mac
+        maui::OperatingSystem::Mac
     } else if platform.contains("Win") || user_agent.contains("Windows") {
-        gpui::OperatingSystem::Windows
+        maui::OperatingSystem::Windows
     } else if platform.contains("FreeBSD") || user_agent.contains("FreeBSD") {
-        gpui::OperatingSystem::FreeBsd
+        maui::OperatingSystem::FreeBsd
     } else if platform.contains("Linux")
         || user_agent.contains("Linux")
         || user_agent.contains("CrOS")
     {
-        gpui::OperatingSystem::Linux
+        maui::OperatingSystem::Linux
     } else {
-        gpui::OperatingSystem::Unknown
+        maui::OperatingSystem::Unknown
     };
-    gpui::PlatformInfo {
+    maui::PlatformInfo {
         os,
-        target: gpui::PlatformTarget::Web,
+        target: maui::PlatformTarget::Web,
     }
 }
 

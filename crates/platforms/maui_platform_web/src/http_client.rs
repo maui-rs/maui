@@ -1,7 +1,7 @@
 use anyhow::{Context as _, anyhow};
 use futures::{AsyncRead, AsyncReadExt as _, FutureExt as _, TryStreamExt as _, channel::oneshot};
-use gpui::SendForegroundExecutor;
-use http_client::{AsyncBody, HttpClient, RedirectPolicy, RequestTimeout};
+use maui::SendForegroundExecutor;
+use maui_http_client::{AsyncBody, HttpClient, RedirectPolicy, RequestTimeout};
 use std::{
     io,
     pin::Pin,
@@ -18,7 +18,7 @@ extern "C" {
 
 pub struct FetchHttpClient {
     foreground_executor: SendForegroundExecutor,
-    user_agent: Option<http_client::http::header::HeaderValue>,
+    user_agent: Option<maui_http_client::http::header::HeaderValue>,
     credentials: FetchCredentials,
 }
 
@@ -51,7 +51,7 @@ impl FetchHttpClient {
     ) -> anyhow::Result<Self> {
         Ok(Self {
             foreground_executor,
-            user_agent: Some(http_client::http::header::HeaderValue::from_str(
+            user_agent: Some(maui_http_client::http::header::HeaderValue::from_str(
                 user_agent,
             )?),
             credentials: FetchCredentials::default(),
@@ -65,19 +65,21 @@ impl FetchHttpClient {
 }
 
 impl HttpClient for FetchHttpClient {
-    fn user_agent(&self) -> Option<&http_client::http::header::HeaderValue> {
+    fn user_agent(&self) -> Option<&maui_http_client::http::header::HeaderValue> {
         self.user_agent.as_ref()
     }
 
-    fn proxy(&self) -> Option<&http_client::Url> {
+    fn proxy(&self) -> Option<&maui_http_client::Url> {
         None
     }
 
     fn send(
         &self,
-        req: http_client::http::Request<AsyncBody>,
-    ) -> futures::future::BoxFuture<'static, anyhow::Result<http_client::http::Response<AsyncBody>>>
-    {
+        req: maui_http_client::http::Request<AsyncBody>,
+    ) -> futures::future::BoxFuture<
+        'static,
+        anyhow::Result<maui_http_client::http::Response<AsyncBody>>,
+    > {
         let (parts, body) = req.into_parts();
         let credentials = self.credentials;
         let foreground_executor = self.foreground_executor.clone();
@@ -121,11 +123,11 @@ impl HttpClient for FetchHttpClient {
 }
 
 async fn fetch(
-    parts: http_client::http::request::Parts,
+    parts: maui_http_client::http::request::Parts,
     body_bytes: Option<Vec<u8>>,
     credentials: FetchCredentials,
     cancel_signal: web_sys::AbortSignal,
-) -> anyhow::Result<http_client::http::Response<AsyncBody>> {
+) -> anyhow::Result<maui_http_client::http::Response<AsyncBody>> {
     let init = web_sys::RequestInit::new();
     init.set_method(parts.method.as_str());
     init.set_credentials(match credentials {
@@ -185,7 +187,7 @@ async fn fetch(
         .map_err(|error| anyhow!("fetch result is not a Response: {error:?}"))?;
 
     let status = web_response.status();
-    let mut builder = http_client::http::Response::builder().status(status);
+    let mut builder = maui_http_client::http::Response::builder().status(status);
 
     // `Headers` is a JS iterable yielding `[name, value]` pairs.
     // `js_sys::Array::from` calls `Array.from()` which accepts any iterable.

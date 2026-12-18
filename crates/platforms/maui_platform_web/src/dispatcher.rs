@@ -1,4 +1,4 @@
-use gpui::{
+use maui::{
     PlatformDispatcher, Priority, PriorityQueueReceiver, PriorityQueueSender, RunnableVariant,
 };
 use std::cell::{Cell, RefCell};

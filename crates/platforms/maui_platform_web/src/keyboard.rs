@@ -1,4 +1,4 @@
-use gpui::PlatformKeyboardLayout;
+use maui::PlatformKeyboardLayout;
 
 pub struct WebKeyboardLayout;
 

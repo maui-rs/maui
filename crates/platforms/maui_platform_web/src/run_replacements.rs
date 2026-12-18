@@ -1,5 +1,5 @@
 use crate::canvas_fallback::classify_canvas_fallback;
-use gpui::{FontId, FontRun, LineLayout, Pixels, Point, ShapedGlyph, ShapedGlyphs, ShapedRun};
+use maui::{FontId, FontRun, LineLayout, Pixels, Point, ShapedGlyph, ShapedGlyphs, ShapedRun};
 use smallvec::SmallVec;
 use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
@@ -226,7 +226,7 @@ pub(crate) fn apply_replacements(layout: &mut LineLayout, replacements: Vec<Repl
 mod tests {
     use super::*;
     use anyhow::{Context as _, Result};
-    use gpui::{GlyphId, point, px};
+    use maui::{GlyphId, point, px};
 
     fn source_glyph(index: usize, x: f32, id: u32, color: bool) -> ShapedGlyph {
         ShapedGlyph {

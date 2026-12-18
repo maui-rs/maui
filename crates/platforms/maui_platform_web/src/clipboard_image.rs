@@ -1,4 +1,4 @@
-use gpui::{ClipboardImagePreferences, Image, ImageFormat};
+use maui::{ClipboardImagePreferences, Image, ImageFormat};
 
 pub(crate) struct ClipboardImageType {
     format: ImageFormat,

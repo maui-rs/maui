@@ -3,14 +3,14 @@ use crate::canvas_text::{self, CanvasTextMetrics};
 use crate::glyph_cache::{CanvasGlyph, GlyphCache};
 use crate::run_replacements::{Replacement, apply_replacements, collect_candidates};
 use anyhow::{Context as _, Result, ensure};
-use gpui::{
+use maui::{
     Bounds, DevicePixels, Font, FontData, FontId, FontMetrics, FontRun, FontStyle,
     GenericFontFamily, GlyphId, Hsla, LineLayout, MissingGlyphSink, Pixels, PlatformTextSystem,
     RenderGlyphParams, SUBPIXEL_VARIANTS_X, SUBPIXEL_VARIANTS_Y, ShapedGlyph, SharedString, Size,
     TextRenderingMode, point, px, size,
 };
-use gpui_renderer_wgpu::CosmicTextSystem;
-use gpui_util::collections::FxHashMap;
+use maui_foundation::collections::FxHashMap;
+use maui_renderer_wgpu::CosmicTextSystem;
 use parking_lot::RwLock;
 use std::{borrow::Cow, sync::Arc};
 

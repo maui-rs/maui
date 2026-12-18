@@ -1,5 +1,5 @@
-use gpui::{Modifiers, TouchId};
-use gpui_util::collections::FxHashMap;
+use maui::{Modifiers, TouchId};
+use maui_foundation::collections::FxHashMap;
 
 #[derive(Default)]
 pub(crate) struct TouchIds {

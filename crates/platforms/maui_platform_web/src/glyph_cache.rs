@@ -1,6 +1,6 @@
 use anyhow::Result;
-use gpui::{FontId, GlyphId, SharedString};
-use gpui_util::collections::FxHashMap;
+use maui::{FontId, GlyphId, SharedString};
+use maui_foundation::collections::FxHashMap;
 
 #[derive(Clone)]
 pub(crate) struct CanvasGlyph {
