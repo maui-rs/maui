@@ -1,6 +1,6 @@
 name: Visual
 
-# Renders the scenes of `gpui_visual_tests` on Linux, macOS and Windows once a
+# Renders the scenes of `maui_visual_tests` on Linux, macOS and Windows once a
 # day and compares them with a baseline in two ways:
 #
 # - Each platform's images with the same platform's baseline images. Any pixel
@@ -73,11 +73,11 @@ jobs:
         uses: ./.github/actions/linux-deps
       - name: Download the CJK font
         shell: bash
-        run: bash crates/gpui_visual_tests/fonts/fetch-cjk-font.sh
+        run: bash tools/maui_visual_tests/fonts/fetch-cjk-font.sh
       # The invariants need no baseline: rendering is repeatable, translating a
       # scene translates its pixels, and so on.
       - name: Run the visual tests
-        run: cargo test --locked --release -p gpui_visual_tests
+        run: cargo test --locked --release -p maui_visual_tests
       - name: Upload invariant failures
         if: failure() && !cancelled()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -89,7 +89,7 @@ jobs:
       - name: Render the scenes
         if: ${{ !cancelled() }}
         shell: bash
-        run: cargo run --locked --release -p gpui_visual_tests --features test-support --bin render_scenes -- --out "target/visual-scenes/${{ runner.os }}"
+        run: cargo run --locked --release -p maui_visual_tests --features test-support --bin render_scenes -- --out "target/visual-scenes/${{ runner.os }}"
       - name: Upload the images
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -127,7 +127,7 @@ jobs:
       - name: Compare
         shell: bash
         run: |
-          cargo run --locked --release -p gpui_visual_tests --bin compare_scenes -- \
+          cargo run --locked --release -p maui_visual_tests --bin compare_scenes -- \
             --baseline visual/baseline --current visual/current --out visual/report
       # Only seed a baseline when every platform passed its tests and rendered.
       - name: Start the baseline
@@ -225,7 +225,7 @@ jobs:
         run: |
           python3 -m pip install -r .github/scripts/visual-site-requirements.txt
           python3 .github/scripts/test_visual_comparisons.py
-          node --test crates/gpui_visual_tests/tests/suite.test.mjs
+          node --test tools/maui_visual_tests/tests/suite.test.mjs
       - name: Build the site
         env:
           GH_TOKEN: ${{ github.token }}

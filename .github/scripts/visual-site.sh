@@ -3,7 +3,7 @@
 #
 #   visual-site.sh DIR
 #
-# Copies the pages in crates/gpui_visual_tests/site into DIR and downloads what they show into
+# Copies the pages in tools/maui_visual_tests/site into DIR and downloads what they show into
 # DIR/data, from the scheduled and manually started Visual runs on main:
 #
 #   data/latest/      the images of the newest run that has any
@@ -25,7 +25,7 @@ source "$scripts/visual-artifacts.sh"
 budget=$((${IMAGE_BUDGET_MB:-600} * 1024 * 1024))
 
 dir=${1:?usage: $0 DIR}
-pages=crates/gpui_visual_tests/site
+pages=tools/maui_visual_tests/site
 mkdir -p "$dir/data/runs"
 cp "$pages"/* "$dir"/
 
