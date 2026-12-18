@@ -1,6 +1,6 @@
 use std::hash::{BuildHasher, RandomState};
 
-use gpui::{
+use maui::{
     FontId, FontWeight, GlyphId, HighlightStyle, LinearColorStop, RenderGlyphParams, ScaledPixels,
     TransformationMatrix, linear_gradient, point, px,
 };
