@@ -1,131 +1,143 @@
-name: Build and deploy GPUI website
+name: Build and deploy MAUI documentation
 
 on:
-  pull_request:
-    paths:
-      - "RELEASE_NOTES.md"
-      # Fragment-only PRs use check_release_notes.yml. Publish them on main.
-      - "script/release-notes"
-      - "script/lib/release-notes*.mjs"
-      - "website/**"
-      - "docs/**"
-      - "crates/gpui/examples/**"
-      - ".github/workflows/deploy_docs.yml"
   push:
     branches: [main]
     paths:
-      - "RELEASE_NOTES.md"
-      - "release_notes/**"
-      - "script/release-notes"
-      - "script/lib/release-notes*.mjs"
-      - "website/**"
       - "docs/**"
-      - "crates/gpui/examples/**"
+      - "!docs/plugins/**"
+      - "!docs/astro.plugins.config.mjs"
+      - "!docs/tsconfig.plugins.json"
+      - "!docs/scripts/*_plugins.py"
+      - "!docs/tests/test_*plugins.py"
+      - "!docs/tests/plugins*.test.mjs"
+      - "!docs/tests/fixtures/plugins.json"
+      - "README*.md"
+      - "crates/core/maui/README*.md"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "crates/platforms/maui_platform_ohos/Cargo.toml"
+      - "crates/core/maui/examples/**"
+      - "script/sync-lockfile"
+      - ".github/workflows/deploy_docs.yml"
+  pull_request:
+    paths:
+      - "docs/**"
+      - "!docs/plugins/**"
+      - "!docs/astro.plugins.config.mjs"
+      - "!docs/tsconfig.plugins.json"
+      - "!docs/scripts/*_plugins.py"
+      - "!docs/tests/test_*plugins.py"
+      - "!docs/tests/plugins*.test.mjs"
+      - "!docs/tests/fixtures/plugins.json"
+      - "README*.md"
+      - "crates/core/maui/README*.md"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "crates/platforms/maui_platform_ohos/Cargo.toml"
+      - "crates/core/maui/examples/**"
+      - "script/sync-lockfile"
       - ".github/workflows/deploy_docs.yml"
   workflow_dispatch:
-    inputs:
-      target:
-        description: Cloudflare Pages deployment target
-        type: choice
-        options: [preview, production]
-        default: preview
-        required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: gpui-website-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || inputs.target == 'preview' && 'preview' || 'production' }}
-  cancel-in-progress: false
+  group: maui-docs-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  website:
-    if: github.event_name != 'workflow_dispatch' || (github.repository == 'zed-industries/gpui' && github.ref == 'refs/heads/main')
+  build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MAUI_SITE_URL: https://maui.rs
+      ASTRO_TELEMETRY_DISABLED: "1"
+      NO_COLOR: "true"
     defaults:
       run:
         shell: bash
-        working-directory: website
+        working-directory: docs
     steps:
-      # This job holds the Cloudflare credentials, so record its outbound traffic.
-      - uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411
-        with: { egress-policy: audit }
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
-        with: { persist-credentials: false }
-
-      - uses: pnpm/action-setup@7088e561eb65bb68695d245aa206f005ef30921d # v4.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          version: "10.12.1"
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
-          node-version: "22.23.4"
+          version: "10.19.0"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
           cache: pnpm
-          cache-dependency-path: website/pnpm-lock.yaml
-
-      - name: Validate release notes and migration links
-        if: github.event_name != 'pull_request'
-        working-directory: .
-        run: |
-          ./script/release-notes check
-          node --test script/lib/release-notes.test.mjs
-
-      - name: Install Trunk
+          cache-dependency-path: docs/pnpm-lock.yaml
+      - name: Install site dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build the Rust browser demo
         run: |
           archive=trunk-x86_64-unknown-linux-gnu.tar.gz
-          curl --fail --silent --show-error --location \
+          curl --fail --silent --show-error --location --retry 3 \
             "https://github.com/trunk-rs/trunk/releases/download/v0.21.14/$archive" \
             --output "$RUNNER_TEMP/$archive"
           printf '%s  %s\n' f2b4680cd239693a646a2795e4633c625328d7b2a044fbe749fa3a2fe9e7036b \
             "$RUNNER_TEMP/$archive" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/trunk-bin"
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/trunk-bin" trunk
-          echo "$RUNNER_TEMP/trunk-bin" >> "$GITHUB_PATH"
-
-      - name: Install website dependencies
-        run: pnpm install --frozen-lockfile
-      - name: Build the browser demo
-        run: |
+          export PATH="$RUNNER_TEMP/trunk-bin:$PATH"
+          export RUSTFLAGS="--remap-path-prefix=$HOME=/build --remap-path-prefix=$GITHUB_WORKSPACE=/maui"
           rustup target add wasm32-unknown-unknown
           pnpm demo:build
-      - name: Build and check the site and docs
-        env:
-          GITHUB_PERSONAL_ACCESS_TOKEN: ${{ github.token }}
+      - name: Build and test both languages
         run: |
+          pnpm typecheck
           pnpm test:docs
           test -s dist/demos/counter/index.html
+      - name: Pass the tested site to the deployment job
+        if: github.repository == 'rust-maui/maui' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: maui-docs
+          path: docs/dist/
+          if-no-files-found: error
+          retention-days: 1
 
-      - name: Publish to Cloudflare Pages
-        if: >-
-          github.repository == 'zed-industries/gpui' &&
-          github.ref == 'refs/heads/main' &&
-          (github.event_name == 'workflow_dispatch' ||
-           (github.event_name == 'push' && vars.GPUI_SITE_AUTO_DEPLOY == 'true'))
+  deploy:
+    needs: build
+    if: github.repository == 'rust-maui/maui' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: maui-docs
+          path: site
+      - name: Publish static files to Caddy
+        shell: bash
         env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
-          TARGET: ${{ inputs.target || 'production' }}
+          MAUI_DOCS_SSH_KEY: ${{ secrets.MAUI_DOCS_SSH_KEY }}
+          MAUI_DOCS_KNOWN_HOSTS: ${{ secrets.MAUI_DOCS_KNOWN_HOSTS }}
         run: |
-          : "${CLOUDFLARE_ACCOUNT_ID:?Set the CLOUDFLARE_ACCOUNT_ID Actions secret}"
-          : "${CLOUDFLARE_API_TOKEN:?Set the CLOUDFLARE_API_TOKEN Actions secret}"
-          : "${CLOUDFLARE_PAGES_PROJECT:?Set the CLOUDFLARE_PAGES_PROJECT Actions variable}"
-
-          project=$(curl --fail --silent --show-error \
-            --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$CLOUDFLARE_PAGES_PROJECT")
-          production_branch=$(jq -er '.result.production_branch | select(type == "string" and length > 0)' <<< "$project")
-          case "$TARGET" in
-            preview)
-              branch=launch-preview
-              if [[ "$branch" == "$production_branch" ]]; then
-                echo "::error::launch-preview is the production branch of this Pages project."
-                exit 1
-              fi
-              ;;
-            production) branch=$production_branch ;;
-            *) echo "::error::Unknown Pages deployment target."; exit 1 ;;
-          esac
-
-          pnpm exec wrangler pages deploy dist \
-            --project-name="$CLOUDFLARE_PAGES_PROJECT" --branch="$branch" \
-            --commit-hash="$GITHUB_SHA" --commit-dirty=false
+          set -euo pipefail
+          for file in index.html zh/index.html docs/index.html docs/zh/index.html pagefind/pagefind-entry.json demos/counter/index.html; do
+            test -s "site/$file"
+          done
+          umask 077
+          keys=$(mktemp -d "$RUNNER_TEMP/maui-docs.XXXXXXXX")
+          trap 'unlink "$keys/key"; unlink "$keys/known_hosts"; rmdir "$keys"' EXIT
+          printf '%s\n' "${MAUI_DOCS_SSH_KEY:?Missing deployment key}" > "$keys/key"
+          printf '%s\n' "${MAUI_DOCS_KNOWN_HOSTS:?Missing SSH host key}" > "$keys/known_hosts"
+          unset MAUI_DOCS_SSH_KEY MAUI_DOCS_KNOWN_HOSTS
+          export RSYNC_RSH="ssh -F /dev/null -i $keys/key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$keys/known_hosts -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=15 -o ServerAliveInterval=20 -o ServerAliveCountMax=3"
+          # The docs key can write only the main site. Keep plugin paths reserved.
+          rsync -rcz --delay-updates --delete-delay --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r \
+            --exclude=/plugins/ --exclude=/zh/plugins/ --exclude=/plugin-assets/ \
+            --exclude=/plugin-search/ --exclude=/plugin-data/ site/ doc-bot@maui.rs:./
+      - name: Verify the live site
+        shell: bash
+        run: |
+          for page in '' zh/ docs/ docs/zh/ demos/counter/; do
+            curl -fsS --retry 3 --max-time 20 "https://maui.rs/$page" | cmp - "site/${page}index.html"
+          done
+          redirect=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code} %{redirect_url}' \
+            'https://www.maui.rs/docs/zh/?from=www')
+          test "$redirect" = '308 https://maui.rs/docs/zh/?from=www'
