@@ -15,11 +15,11 @@ cargo run -p maui --example hello_world
 | [grid_layout](https://github.com/maui-rs/maui/blob/main/crates/core/maui/examples/grid_layout.rs) | Placing elements in rows and columns |
 | [testing](https://github.com/maui-rs/maui/blob/main/crates/core/maui/examples/testing.rs) | Updating a view after a background task |
 
-Browse the [example gallery](https://maui.rs/docs/examples/) or run the
-[browser examples](https://maui.rs/docs/platforms/web/).
+Browse the [example gallery](https://maui.rs/docs/examples) or run the
+[browser examples](https://maui.rs/docs/platforms/web).
 
 ## Asset credits
 
 - [IBM Plex Sans](https://github.com/maui-rs/maui/blob/main/crates/core/maui/assets/fonts/ibm-plex-sans/license.txt) and [Lilex](https://github.com/maui-rs/maui/blob/main/crates/core/maui/assets/fonts/lilex/OFL.txt) include their font licenses.
-- The [dragon](https://github.com/maui-rs/maui/blob/main/crates/core/maui/examples/svg/dragon.svg) comes from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Dragon_clip_art.svg) under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).
+- The [dragon](https://github.com/maui-rs/maui/blob/main/crates/core/maui/examples/svg/dragon.svg) comes from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Dragon_clip_art.svg) under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0).
 - The [color sample](https://github.com/maui-rs/maui/blob/main/crates/core/maui/examples/image/color.svg) adapts [Lucide Grip](https://lucide.dev/icons/grip). See the [license notice](https://github.com/maui-rs/maui/blob/main/crates/core/maui/examples/image/color.svg.LICENSE).

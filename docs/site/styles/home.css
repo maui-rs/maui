@@ -244,17 +244,20 @@
   background: var(--soft);
 }
 .targets table {
+  --category-width: 17%;
   width: 100%;
+  table-layout: fixed;
   border-spacing: 0;
-  text-align: start;
+  text-align: center;
   font-size: 15px;
   color: var(--secondary);
   font-variant-numeric: tabular-nums;
 }
 .targets th,
 .targets td {
-  text-align: start;
-  padding: 17px 16px 17px 0;
+  text-align: center;
+  vertical-align: middle;
+  padding: 17px 8px;
   font-weight: 400;
 }
 .targets thead th {
@@ -262,11 +265,18 @@
   font-weight: 550;
   font-size: 14px;
 }
-.targets thead th:first-child {
-  width: 32%;
+.targets .target-category {
+  width: var(--category-width);
+}
+.targets .target-platform {
+  width: 29%;
 }
 .targets thead th:nth-child(2) {
-  width: 27%;
+  width: 23%;
+}
+.targets th[scope="rowgroup"] {
+  font-weight: 600;
+  color: var(--ink);
 }
 .targets tbody tr {
   position: relative;
@@ -275,12 +285,13 @@
   border-top: 1px solid var(--line);
 }
 .targets td:last-child {
-  padding-right: 28px;
+  padding-inline: 22px;
 }
 .targets a {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(19px, 1fr) auto minmax(19px, 1fr);
   align-items: center;
-  gap: 13px;
+  gap: 10px;
   color: var(--ink);
   font-weight: 580;
   text-wrap: balance;
@@ -290,8 +301,12 @@
   position: absolute;
   inset: 0;
 }
-.targets svg {
-  flex-shrink: 0;
+/* A merged category belongs to the group, outside each row's link. */
+.targets tbody:has(th[scope="rowgroup"]) a::after {
+  inset-inline-start: var(--category-width);
+}
+.targets a > svg:first-child {
+  justify-self: end;
 }
 .targets .target-arrow {
   position: absolute;
@@ -337,6 +352,20 @@
   }
   .guide-cards h3 {
     font-size: 20px;
+  }
+}
+@media (max-width: 830px), (hover: none) and (pointer: coarse) {
+  .targets table {
+    --category-width: 26%;
+  }
+  .targets .target-platform {
+    width: 36%;
+  }
+  .targets thead th:nth-child(2) {
+    width: auto;
+  }
+  .targets tr > :last-child {
+    display: none;
   }
 }
 @media (max-width: 830px) {
@@ -398,6 +427,9 @@
   .targets table {
     font-size: 14px;
   }
+  .targets :is(th, td) {
+    padding-inline: 4px;
+  }
   .targets thead th {
     font-size: 13px;
   }
@@ -406,31 +438,28 @@
   }
 }
 @media (max-width: 640px) {
+  .platforms.wrap {
+    width: calc(100% - 24px);
+  }
   .targets {
     padding-inline: 12px;
     border-radius: 18px;
   }
   .targets table {
-    table-layout: fixed;
-    font-size: 13px;
+    --category-width: 28%;
+    font-size: clamp(12px, 3.35vw, 13px);
     line-height: 1.45;
   }
   .targets thead th {
     font-size: 12px;
     text-wrap: balance;
   }
-  .targets thead th:first-child {
+  .targets .target-platform {
     width: 32%;
   }
-  .targets thead th:nth-child(2) {
-    width: 30%;
-  }
   .targets :is(th, td) {
-    padding: 14px 8px 14px 0;
-  }
-  .targets :is(th, td):last-child {
-    padding-right: 0;
-    overflow-wrap: anywhere;
+    padding: 14px 3px;
+    text-wrap: balance;
   }
   .targets svg {
     display: none;
@@ -438,6 +467,21 @@
   .targets a {
     display: block;
     color: var(--accent);
+  }
+}
+@media (max-width: 374px) {
+  .platforms.wrap {
+    width: calc(100% - 12px);
+  }
+  .targets {
+    padding-inline: 8px;
+  }
+  .targets table {
+    --category-width: 30%;
+    letter-spacing: -0.015em;
+  }
+  .targets :is(th, td) {
+    padding-inline: 2px;
   }
 }
 @media (max-width: 540px) {
