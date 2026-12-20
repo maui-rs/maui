@@ -18,11 +18,13 @@ use std::{
 
 cfg_select! {
     target_os="android" => {
-        use maui_platform_android::AndroidWindow as Native;
+        use maui_platform_android::{AndroidWindow as Native, system_font_paths};
+        const UI_FONTS: &[&str] = &["Roboto", "Noto Sans"];
         const OS: OperatingSystem = OperatingSystem::Android;
     },
     _ => {
-        use maui_platform_ohos::OhosWindow as Native;
+        use maui_platform_ohos::{OhosWindow as Native, system_font_paths};
+        const UI_FONTS: &[&str] = &["HarmonyOS Sans", "HarmonyOS Sans SC", "Huawei Sans", "Noto Sans"];
         const OS: OperatingSystem = OperatingSystem::Ohos;
     }
 }
@@ -101,13 +103,18 @@ struct Mobile {
     lifecycle: Callback<dyn FnMut(AppLifecyclePhase)>,
     exit: Callback<dyn FnMut() -> bool>,
 }
+
+pub(crate) fn text_system() -> Arc<CosmicTextSystem> {
+    Arc::new(CosmicTextSystem::new_mobile(
+        system_font_paths(),
+        UI_FONTS,
+        "IBM Plex Sans",
+        include_bytes!("../fonts/IBMPlexSans-Regular.ttf"),
+    ))
+}
+
 impl Mobile {
     fn new() -> Self {
-        let text = CosmicTextSystem::new_without_system_fonts("IBM Plex Sans");
-        text.add_fonts(vec![std::borrow::Cow::Borrowed(include_bytes!(
-            "../fonts/IBMPlexSans-Regular.ttf"
-        ))])
-        .expect("embedded font");
         Self {
             renderer: Default::default(),
             context: Default::default(),
@@ -116,7 +123,7 @@ impl Mobile {
                 pixels: size(DevicePixels(1), DevicePixels(1)),
                 scale: 1.,
             }))),
-            text: Arc::new(text),
+            text: text_system(),
             executor: ForegroundExecutor::new(HOST.with(|host| host.dispatcher.clone())),
             handle: Cell::new(None),
             active: Cell::new(false),

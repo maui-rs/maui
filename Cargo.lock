@@ -3102,6 +3102,7 @@ dependencies = [
 name = "maui_platform_android"
 version = "0.9.1"
 dependencies = [
+ "libloading",
  "maui_renderer_wgpu",
  "raw-window-handle",
 ]
@@ -3257,6 +3258,7 @@ dependencies = [
 name = "maui_platform_ohos"
 version = "0.9.1"
 dependencies = [
+ "libloading",
  "maui_renderer_wgpu",
  "raw-window-handle",
 ]

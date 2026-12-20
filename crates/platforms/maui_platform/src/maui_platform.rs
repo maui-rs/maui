@@ -119,6 +119,7 @@ pub fn bench_text_system() -> std::sync::Arc<dyn maui::PlatformTextSystem> {
 #[cfg(not(target_os = "wasi"))]
 pub fn current_text_system() -> std::sync::Arc<dyn maui::PlatformTextSystem> {
     cfg_select! {
+        any(target_os = "android", target_env = "ohos") => mobile::text_system(),
         target_os = "linux" => {
             std::sync::Arc::new(maui_renderer_wgpu::CosmicTextSystem::new("IBM Plex Sans"))
         }

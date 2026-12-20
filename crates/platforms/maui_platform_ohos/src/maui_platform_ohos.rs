@@ -1,6 +1,9 @@
 #![doc = include_str!("../README.md")]
 #![cfg(target_env = "ohos")]
 
+mod fonts;
+pub use fonts::system_font_paths;
+
 use raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, OhosNdkWindowHandle,
     WindowHandle,

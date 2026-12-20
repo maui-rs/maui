@@ -1,6 +1,9 @@
 #![doc = include_str!("../README.md")]
 #![cfg(target_os = "android")]
 
+mod fonts;
+pub use fonts::system_font_paths;
+
 use raw_window_handle::{
     AndroidNdkWindowHandle, DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle,
     WindowHandle,
