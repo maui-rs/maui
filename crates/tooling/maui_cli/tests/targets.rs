@@ -94,8 +94,9 @@ touch "$TOOLS/lib/$3/libcore-test.rlib" "$TOOLS/lib/$3/libstd-test.rlib"
         assert!(calls().ends_with(&format!("target add {target}\n")));
     }
     #[cfg(target_os = "macos")]
-    for (format, target) in [
+    for (os, format, target) in [
         (
+            "ios",
             "app",
             if cfg!(target_arch = "x86_64") {
                 "x86_64-apple-ios"
@@ -103,9 +104,13 @@ touch "$TOOLS/lib/$3/libcore-test.rlib" "$TOOLS/lib/$3/libstd-test.rlib"
                 "aarch64-apple-ios-sim"
             },
         ),
-        ("ipa", "aarch64-apple-ios"),
+        ("ios", "ipa", "aarch64-apple-ios"),
+        ("tvos", "app", "aarch64-apple-tvos-sim"),
+        ("tvos", "ipa", "aarch64-apple-tvos"),
+        ("watchos", "app", "aarch64-apple-watchos-sim"),
+        ("watchos", "ipa", "aarch64-apple-watchos"),
     ] {
-        let out = invoke(&["build", "ios", "--format", format], true);
+        let out = invoke(&["build", os, "--format", format], true);
         assert!(!out.status.success());
         assert!(
             calls().ends_with(&format!("target add {target}\n")),

@@ -26,7 +26,7 @@ __TARGETS__
     let scratch = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("swift");
     let profile = if env::var("PROFILE").unwrap() == "release" { "release" } else { "debug" };
     let mut build = Command::new("xcrun");
-    // Package.swift runs on the build host even when the library targets iOS.
+    // Package.swift runs on the build host even when the library targets an Apple device or simulator.
     build.env_remove("SDKROOT").args(["--sdk", "macosx", "swift", "build", "--package-path", package, "--scratch-path"])
         .arg(&scratch).args(["--configuration", profile, "--triple", &triple, "--sdk", &sdk_path]);
     output(build.arg("--product").arg("__MODULE__"));

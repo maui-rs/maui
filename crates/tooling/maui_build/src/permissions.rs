@@ -7,7 +7,7 @@ use std::{collections::BTreeSet, fs, path::Path};
 
 pub(super) fn validate(platform: Platform, key: &str, list: &Value) -> Result<()> {
     let allowed = match platform {
-        Platform::Macos | Platform::Ios => true,
+        Platform::Macos | Platform::Ios | Platform::Tvos | Platform::Watchos => true,
         Platform::Android | Platform::Ohos | Platform::Windows | Platform::MpWechat => {
             key == "permissions"
         }
@@ -68,7 +68,7 @@ pub(super) fn names(
                 }
             }
         }
-        Platform::Macos | Platform::Ios => {
+        Platform::Macos | Platform::Ios | Platform::Tvos | Platform::Watchos => {
             let doc = roxmltree::Document::parse_with_options(
                 input,
                 roxmltree::ParsingOptions {
@@ -170,8 +170,12 @@ pub(super) fn check(
             continue;
         }
         let file = match platform {
-            Platform::Macos | Platform::Ios if key == "entitlements" => "Entitlements.plist",
-            Platform::Macos | Platform::Ios => "Info.plist",
+            Platform::Macos | Platform::Ios | Platform::Tvos | Platform::Watchos
+                if key == "entitlements" =>
+            {
+                "Entitlements.plist"
+            }
+            Platform::Macos | Platform::Ios | Platform::Tvos | Platform::Watchos => "Info.plist",
             Platform::Android => "app/src/main/AndroidManifest.xml",
             Platform::Ohos => "entry/src/main/module.json5",
             Platform::Windows => "AppxManifest.xml",

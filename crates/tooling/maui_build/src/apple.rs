@@ -44,17 +44,32 @@ pub(super) fn write_info(p: &Project, bundle: &Path) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn ios(b: &Build, p: &Project) -> Result<PathBuf> {
+pub(super) fn sdk_name(platform: super::Platform, device: bool) -> Result<&'static str> {
+    Ok(match (platform, device) {
+        (super::Platform::Ios, true) => "iphoneos",
+        (super::Platform::Ios, false) => "iphonesimulator",
+        (super::Platform::Tvos, true) => "appletvos",
+        (super::Platform::Tvos, false) => "appletvsimulator",
+        (super::Platform::Watchos, true) => "watchos",
+        (super::Platform::Watchos, false) => "watchsimulator",
+        _ => anyhow::bail!("unsupported Apple target"),
+    })
+}
+
+pub(super) fn package(b: &Build, p: &Project) -> Result<PathBuf> {
     let device = p.format == Format::Ipa;
+    let prefix = format!("MAUI_{}", p.platform.name().to_ascii_uppercase());
+    let sdk = sdk_name(p.platform, device)?;
     let identity = if device {
-        env::var("MAUI_IOS_SIGN_IDENTITY").context("set MAUI_IOS_SIGN_IDENTITY")?
+        env::var(format!("{prefix}_SIGN_IDENTITY"))
+            .with_context(|| format!("set {prefix}_SIGN_IDENTITY"))?
     } else {
         "-".into()
     };
     let binary = b.artifact(
         p,
         p.rust_target(),
-        b.cargo("build").env("IPHONEOS_DEPLOYMENT_TARGET", &p.min),
+        b.cargo("build").env(p.platform.minimum_env(), &p.min),
     )?;
     let temp = tempfile::tempdir_in(&p.out)?;
     let app = format!("{}.app", p.name);
@@ -63,23 +78,14 @@ pub(super) fn ios(b: &Build, p: &Project) -> Result<PathBuf> {
     fs::create_dir_all(&bundle)?;
     write_info(p, &bundle)?;
     if let Some(icon) = p.app_icon()? {
-        icon.ios(
-            temp.path(),
-            &bundle,
-            if device {
-                "iphoneos"
-            } else {
-                "iphonesimulator"
-            },
-            &p.min,
-        )?;
+        icon.apple(temp.path(), &bundle, sdk, &p.min)?;
     }
     fs::copy(&binary, bundle.join(&p.name))?;
     let mut sign = Command::new("codesign");
     sign.args(["--force", "--sign", &identity]);
     if device {
-        let profile = configured("MAUI_IOS_PROFILE")
-            .context("set MAUI_IOS_PROFILE to a matching provisioning profile")?;
+        let profile = configured(&format!("{prefix}_PROFILE"))
+            .with_context(|| format!("set {prefix}_PROFILE to a matching provisioning profile"))?;
         let embedded = bundle.join("embedded.mobileprovision");
         fs::copy(profile, &embedded)?;
         let decoded = temp.path().join("profile.plist");
@@ -150,7 +156,7 @@ pub(super) fn ios(b: &Build, p: &Project) -> Result<PathBuf> {
         .args(["--verify", "--strict"])
         .arg(&bundle))?;
     if device {
-        let out = p.out.join("ios");
+        let out = p.out.join(p.platform.name());
         fs::create_dir_all(&out)?;
         let dest = out.join(format!("{}.ipa", p.name));
         run(Command::new("ditto")
@@ -159,7 +165,6 @@ pub(super) fn ios(b: &Build, p: &Project) -> Result<PathBuf> {
             .arg(&dest))?;
         Ok(dest)
     } else {
-        // Preserve the simulator output path used by earlier MAUI projects.
         let dest = binary.with_extension("app");
         if dest.exists() {
             ensure!(

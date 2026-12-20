@@ -246,8 +246,13 @@ fn main() -> Result<ExitCode> {
                 let mut build = options.build;
                 if options.physical {
                     ensure!(
-                        build.target.0 == Some(Platform::Ios) && build.format.is_none(),
-                        "--physical requires 'maui run ios -d <id>'"
+                        build
+                            .target
+                            .0
+                            .and_then(Platform::apple_device_target)
+                            .is_some()
+                            && build.format.is_none(),
+                        "--physical requires an ios, tvos or watchos target and -d <id>"
                     );
                     build.format = Some(maui_build::Format::Ipa);
                 }
@@ -437,12 +442,14 @@ fn create(
                 && selected.iter().any(|p| matches!(
                     p,
                     Platform::Ios
+                        | Platform::Tvos
+                        | Platform::Watchos
                         | Platform::Macos
                         | Platform::Android
                         | Platform::Ohos
                         | Platform::MpWechat
                 ))),
-        "--native requires a plugin targeting macos, ios, android, ohos or mp-wechat"
+        "--native requires a plugin targeting macos, ios, tvos, watchos, android, ohos or mp-wechat"
     );
     ensure!(
         layout == Layout::Single || matches!(template, Template::Plugin),

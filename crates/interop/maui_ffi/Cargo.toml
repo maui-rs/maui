@@ -29,7 +29,7 @@ maui_bridge.workspace = true
 maui_protocol.workspace = true
 maui = { workspace = true, optional = true }
 
-[target.'cfg(any(target_os = "macos", target_os = "ios", target_os = "windows", target_os = "freebsd", all(target_os = "linux", not(target_env = "ohos"))))'.dependencies]
+[target.'cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos", target_os = "watchos", target_os = "windows", target_os = "freebsd", all(target_os = "linux", not(target_env = "ohos"))))'.dependencies]
 maui_platform = { workspace = true, features = ["runtime_shaders", "x11", "wayland"], optional = true }
 
 [dev-dependencies]

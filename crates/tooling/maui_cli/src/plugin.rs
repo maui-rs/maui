@@ -42,10 +42,22 @@ fn swift_build(root: &Path, platforms: &[Platform], ident: &str, layout: Layout)
         "aarch64-apple-ios-sim" | "x86_64-apple-ios" => ("iphonesimulator", "ios15.0", "-simulator", "platforms/ios"),
 "#);
     }
+    if platforms.contains(&Platform::Tvos) {
+        targets.push_str(r#"        "aarch64-apple-tvos" => ("appletvos", "tvos15.0", "", "platforms/tvos"),
+        "aarch64-apple-tvos-sim" => ("appletvsimulator", "tvos15.0", "-simulator", "platforms/tvos"),
+"#);
+    }
+    if platforms.contains(&Platform::Watchos) {
+        targets.push_str(r#"        "aarch64-apple-watchos" => ("watchos", "watchos26.0", "", "platforms/watchos"),
+        "aarch64-apple-watchos-sim" => ("watchsimulator", "watchos26.0", "-simulator", "platforms/watchos"),
+"#);
+    }
     if !targets.is_empty() {
         if layout == Layout::Federated {
             targets = targets
                 .replace("platforms/ios", ".")
+                .replace("platforms/watchos", ".")
+                .replace("platforms/tvos", ".")
                 .replace("platforms/macos", ".");
         }
         write_new(
@@ -76,7 +88,10 @@ fn platform_source(
                 include_str!("../templates/mp-wechat.rs").to_owned(),
             )
         }
-        (Implementation::Native, Platform::Ios | Platform::Macos) => {
+        (
+            Implementation::Native,
+            Platform::Ios | Platform::Tvos | Platform::Watchos | Platform::Macos,
+        ) => {
             swift_package(dir, ident)?;
             if layout == Layout::Federated {
                 swift_build(dir, &[platform], ident, layout)?;

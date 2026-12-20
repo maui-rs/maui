@@ -219,7 +219,9 @@ pub fn doctor(platform: Option<Platform>) -> Result<()> {
             Platform::Ohos => &["ohpm", "hvigorw", "hdc"],
             Platform::MpWechat => &["node", "npm"],
             Platform::Web => &["wasm-bindgen"],
-            Platform::Ios | Platform::Macos => &["xcrun", "codesign"],
+            Platform::Ios | Platform::Tvos | Platform::Watchos | Platform::Macos => {
+                &["xcrun", "codesign"]
+            }
             Platform::Windows => &["link"],
             Platform::Linux | Platform::Freebsd => &["cc"],
         };
@@ -246,6 +248,8 @@ pub fn doctor(platform: Option<Platform>) -> Result<()> {
                         | Platform::Web
                         | Platform::MpWechat
                         | Platform::Ios
+                        | Platform::Tvos
+                        | Platform::Watchos
                 )
             {
                 println!("  [auto] {name} will be installed on the first build that needs it");
@@ -255,8 +259,8 @@ pub fn doctor(platform: Option<Platform>) -> Result<()> {
             Ok(())
         };
         check_target(rust)?;
-        if p == Platform::Ios {
-            check_target("aarch64-apple-ios")?;
+        if let Some(target) = p.apple_device_target() {
+            check_target(target)?;
         }
         for name in names {
             check(name, tool(name).is_ok())
@@ -293,7 +297,24 @@ pub fn doctor(platform: Option<Platform>) -> Result<()> {
             Platform::Windows | Platform::Linux | Platform::Macos | Platform::Freebsd => {
                 check("native build host", p.name() == env::consts::OS)
             }
-            Platform::Web | Platform::Ios => {}
+            Platform::Ios | Platform::Tvos | Platform::Watchos => {
+                for device in [false, true] {
+                    let sdk = super::apple::sdk_name(p, device)?;
+                    check(
+                        sdk,
+                        capture(Command::new("xcrun").args(["--sdk", sdk, "--show-sdk-path"]))
+                            .is_ok(),
+                    );
+                }
+                if tool("xcrun").is_ok() {
+                    let runtime = list_apple(true)
+                        .and_then(|list| select_simulator(p, None, p.minimum().unwrap(), &list));
+                    if let Err(error) = runtime {
+                        println!("  [simulator] {error}");
+                    }
+                }
+            }
+            Platform::Web => {}
         }
     }
     ensure!(
@@ -316,8 +337,144 @@ fn device(p: Platform, id: Option<&str>) -> Result<Command> {
     Ok(c)
 }
 
+#[derive(Debug, Eq, PartialEq)]
+struct AppleDevice {
+    name: String,
+    id: String,
+    state: String,
+    version: String,
+}
+
+fn apple_devices(
+    platform: Platform,
+    sim: bool,
+    list: &serde_json::Value,
+) -> Result<Vec<AppleDevice>> {
+    let mut found = Vec::new();
+    if sim {
+        for (runtime, devices) in list["devices"]
+            .as_object()
+            .context("invalid simctl device list")?
+        {
+            let Some((os, version)) = runtime.rsplit('.').next().and_then(|s| s.split_once('-'))
+            else {
+                continue;
+            };
+            if !os.eq_ignore_ascii_case(platform.name()) {
+                continue;
+            }
+            let version = version.replace('-', ".");
+            for device in devices.as_array().context("invalid simctl runtime")? {
+                if device["isAvailable"] == false {
+                    continue;
+                }
+                found.push(AppleDevice {
+                    name: device["name"].as_str().context("simulator name")?.into(),
+                    id: device["udid"].as_str().context("simulator UDID")?.into(),
+                    state: device["state"].as_str().unwrap_or_default().into(),
+                    version: version.clone(),
+                });
+            }
+        }
+    } else {
+        for device in list["result"]["devices"]
+            .as_array()
+            .context("invalid devicectl device list")?
+        {
+            let hardware = &device["hardwareProperties"];
+            if !hardware["platform"]
+                .as_str()
+                .is_some_and(|os| os.eq_ignore_ascii_case(platform.name()))
+            {
+                continue;
+            }
+            let props = &device["deviceProperties"];
+            found.push(AppleDevice {
+                name: props["name"].as_str().unwrap_or("Apple device").into(),
+                id: device["identifier"].as_str().context("device ID")?.into(),
+                state: device["connectionProperties"]["tunnelState"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .into(),
+                version: props["osVersionNumber"].as_str().unwrap_or_default().into(),
+            });
+        }
+    }
+    Ok(found)
+}
+
+fn list_apple(sim: bool) -> Result<serde_json::Value> {
+    if sim {
+        Ok(serde_json::from_slice(&capture(
+            Command::new("xcrun").args(["simctl", "list", "devices", "available", "-j"]),
+        )?)?)
+    } else {
+        let temp = tempfile::tempdir()?;
+        let json = temp.path().join("devices.json");
+        capture(
+            Command::new("xcrun")
+                .args(["devicectl", "list", "devices", "--json-output"])
+                .arg(&json),
+        )?;
+        Ok(serde_json::from_slice(&fs::read(json)?)?)
+    }
+}
+
+fn select_simulator(
+    platform: Platform,
+    id: Option<&str>,
+    minimum: &str,
+    list: &serde_json::Value,
+) -> Result<AppleDevice> {
+    let minimum = super::version(minimum)?;
+    let mut devices = apple_devices(platform, true, list)?;
+    devices.retain(|device| {
+        let v = device
+            .version
+            .split('.')
+            .take_while(|s| s.bytes().all(|c| c.is_ascii_digit()))
+            .collect::<Vec<_>>()
+            .join(".");
+        super::version(&v).is_ok_and(|v| v >= minimum)
+            && match id {
+                Some("booted") => device.state == "Booted",
+                Some(id) => device.id.eq_ignore_ascii_case(id) || device.name == id,
+                None => true,
+            }
+    });
+    if devices.len() > 1 && id.is_none() {
+        if devices.iter().any(|s| s.state == "Booted") {
+            devices.retain(|s| s.state == "Booted");
+        } else {
+            // A fresh Xcode runtime creates several models. Prefer the newest
+            // installed OS and its first device when no simulator is running.
+            devices.sort_by_key(|device| std::cmp::Reverse(super::version(&device.version).ok()));
+            devices.truncate(1);
+        }
+    }
+    ensure!(
+        !devices.is_empty(),
+        "no matching {} simulator. Check maui emulators {}",
+        platform.name(),
+        platform.name()
+    );
+    ensure!(
+        devices.len() == 1,
+        "multiple {} simulators match. Use -d with a simulator UDID",
+        platform.name()
+    );
+    Ok(devices.remove(0))
+}
+
 pub fn devices(selected: Option<Platform>, emulators: bool) -> Result<()> {
-    for p in [Platform::Android, Platform::Ohos, Platform::Ios] {
+    let mut apple_list = None;
+    for p in [
+        Platform::Android,
+        Platform::Ohos,
+        Platform::Ios,
+        Platform::Tvos,
+        Platform::Watchos,
+    ] {
         if selected.is_some_and(|s| s != p) {
             continue;
         }
@@ -326,8 +483,22 @@ pub fn devices(selected: Option<Platform>, emulators: bool) -> Result<()> {
             (Platform::Android, false) => ("adb", &["devices", "-l"]),
             (Platform::Ohos, false) => ("hdc", &["list", "targets"]),
             (Platform::Ohos, true) => ("harmony-emulator", &["-list"]),
-            (Platform::Ios, true) => ("xcrun", &["simctl", "list", "devices", "available"]),
-            (Platform::Ios, false) => ("xcrun", &["xctrace", "list", "devices"]),
+            (Platform::Ios | Platform::Tvos | Platform::Watchos, _) => {
+                if selected.is_none() && tool("xcrun").is_err() {
+                    continue;
+                }
+                if apple_list.is_none() {
+                    apple_list = Some(list_apple(emulators)?);
+                }
+                println!("{}", p.name());
+                for device in apple_devices(p, emulators, apple_list.as_ref().unwrap())? {
+                    println!(
+                        "  {} {} ({}) {}",
+                        device.name, device.version, device.id, device.state
+                    );
+                }
+                continue;
+            }
             _ => unreachable!(),
         };
         if selected.is_none() && tool(name).is_err() {
@@ -337,8 +508,11 @@ pub fn devices(selected: Option<Platform>, emulators: bool) -> Result<()> {
         run(Command::new(tool(name)?).args(args))?;
     }
     ensure!(
-        selected.is_none_or(|s| matches!(s, Platform::Android | Platform::Ohos | Platform::Ios)),
-        "choose android, ohos or ios"
+        selected.is_none_or(|s| matches!(
+            s,
+            Platform::Android | Platform::Ohos | Platform::Ios | Platform::Tvos | Platform::Watchos
+        )),
+        "choose android, ohos, ios, tvos or watchos"
     );
     Ok(())
 }
@@ -347,14 +521,20 @@ pub fn logs(p: Platform, id: Option<&str>) -> Result<()> {
     match p {
         Platform::Android => run(device(p, id)?.arg("logcat")),
         Platform::Ohos => run(device(p, id)?.arg("shell").arg("hilog")),
-        Platform::Ios => run(Command::new("xcrun").args([
+        Platform::Ios | Platform::Tvos | Platform::Watchos => run(Command::new("xcrun").args([
             "simctl",
             "spawn",
-            id.unwrap_or("booted"),
+            &select_simulator(
+                p,
+                id.or(Some("booted")),
+                p.minimum().unwrap(),
+                &list_apple(true)?,
+            )?
+            .id,
             "log",
             "stream",
         ])),
-        _ => bail!("choose android, ohos or ios"),
+        _ => bail!("choose android, ohos, ios, tvos or watchos"),
     }
 }
 
@@ -438,7 +618,7 @@ pub(super) fn launch(p: &Project, artifact: &Path, id: Option<&str>, threads: bo
                 bundle,
             ]))
         }
-        Platform::Ios if p.format == super::Format::Ipa => {
+        Platform::Ios | Platform::Tvos | Platform::Watchos if p.format == super::Format::Ipa => {
             let id = id.context("missing physical device ID")?;
             let tmp = tempfile::tempdir_in(&p.out)?;
             run(Command::new("ditto")
@@ -459,9 +639,10 @@ pub(super) fn launch(p: &Project, artifact: &Path, id: Option<&str>, threads: bo
                 &super::apple::bundle_id(&app)?,
             ]))
         }
-        Platform::Ios => {
-            let id = id.unwrap_or("booted");
-            if id != "booted" {
+        Platform::Ios | Platform::Tvos | Platform::Watchos => {
+            let selected = select_simulator(p.platform, id, &p.min, &list_apple(true)?)?;
+            let id = selected.id.as_str();
+            if selected.state != "Booted" {
                 run(Command::new("xcrun").args(["simctl", "bootstatus", id, "-b"]))?;
             }
             run(Command::new("xcrun")
@@ -523,5 +704,53 @@ mod tests {
             "org.example.demo/org.product.Launcher"
         );
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod apple_device_tests {
+    use super::*;
+    #[test]
+    fn simulator_selection_is_scoped_to_os_and_minimum() {
+        let devices = serde_json::json!({"devices":{
+            "com.apple.CoreSimulator.SimRuntime.iOS-26-0":[{"udid":"iphone","name":"Phone","state":"Booted"}],
+            "com.apple.CoreSimulator.SimRuntime.tvOS-26-0":[{"udid":"tv","name":"TV","state":"Shutdown"}],
+            "com.apple.CoreSimulator.SimRuntime.watchOS-11-0":[{"udid":"old","name":"Watch 1"}],
+            "com.apple.CoreSimulator.SimRuntime.watchOS-26-0":[{"udid":"watch","name":"Watch 2","state":"Booted"}]
+        }});
+        assert_eq!(
+            select_simulator(Platform::Tvos, None, "15.0", &devices)
+                .unwrap()
+                .id,
+            "tv"
+        );
+        assert_eq!(
+            select_simulator(Platform::Watchos, None, "26.0", &devices)
+                .unwrap()
+                .id,
+            "watch"
+        );
+        assert!(select_simulator(Platform::Watchos, Some("iphone"), "26.0", &devices).is_err());
+        assert!(select_simulator(Platform::Watchos, Some("old"), "26.0", &devices).is_err());
+    }
+
+    #[test]
+    fn prefer_a_running_device_then_the_newest_runtime() {
+        let mut list = serde_json::json!({"devices":{
+            "com.apple.CoreSimulator.SimRuntime.tvOS-26-0":[{"udid":"old","name":"TV","state":"Shutdown"}],
+            "com.apple.CoreSimulator.SimRuntime.tvOS-27-0":[{"udid":"new","name":"TV","state":"Shutdown"}]
+        }});
+        let choose = |id: Option<&str>, list: &serde_json::Value| {
+            select_simulator(Platform::Tvos, id, "15.0", list).map(|device| device.id)
+        };
+        assert_eq!(choose(None, &list).unwrap(), "new");
+        assert_eq!(choose(Some("old"), &list).unwrap(), "old");
+        assert!(choose(Some("TV"), &list).is_err());
+        list["devices"]["com.apple.CoreSimulator.SimRuntime.tvOS-26-0"][0]["state"] =
+            "Booted".into();
+        assert_eq!(choose(None, &list).unwrap(), "old");
+        list["devices"]["com.apple.CoreSimulator.SimRuntime.tvOS-27-0"][0]["state"] =
+            "Booted".into();
+        assert!(choose(None, &list).is_err());
     }
 }
