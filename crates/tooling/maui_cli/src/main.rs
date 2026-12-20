@@ -623,7 +623,7 @@ mod tests {
             for &package in crates {
                 let dependency = &manifest["dependencies"][package];
                 let expected = if package == "maui_plugin" {
-                    ">=0.9.2"
+                    ">=0.9.3"
                 } else {
                     &version
                 };
