@@ -24,6 +24,7 @@ default = ["wayland", "x11"]
 test-support = ["maui/test-support"]
 wayland = [
     "dep:accesskit_unix",
+    "dep:async-process",
     "maui_renderer_wgpu",
     "ashpd/wayland",
 
@@ -43,6 +44,7 @@ wayland = [
 ]
 x11 = [
     "dep:accesskit_unix",
+    "dep:async-process",
     "maui_renderer_wgpu",
     "ashpd",
 
@@ -58,10 +60,11 @@ x11 = [
 accesskit.workspace = true
 accesskit_unix = { workspace = true, optional = true }
 anyhow.workspace = true
-async-process.workspace = true
+async-process = { workspace = true, optional = true }
 bytemuck.workspace = true
 futures.workspace = true
 maui.workspace = true
+maui_scheduler.workspace = true
 maui_foundation = { workspace = true, features = ["collections", "diagnostics"] }
 maui_renderer_wgpu = { workspace = true, optional = true }
 libc.workspace = true

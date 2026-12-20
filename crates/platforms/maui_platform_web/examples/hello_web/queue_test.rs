@@ -7,7 +7,46 @@ use std::sync::{
 };
 use wasm_bindgen::prelude::*;
 
-fn main() {}
+fn main() {
+    assert!(
+        web_sys::window().is_some(),
+        "a worker must not enter the app's main function"
+    );
+}
+
+/// Return a bit for each workload that ran off the browser thread.
+#[wasm_bindgen]
+pub async fn executor_probe() -> u32 {
+    use std::time::Duration;
+    let dispatcher = Arc::new(maui_platform_web::WebDispatcher::new(
+        web_sys::window().unwrap(),
+        true,
+    ));
+    let foreground = maui::ForegroundExecutor::new(dispatcher);
+    let background = foreground.background_executor();
+    let task = background.spawn(async { u32::from(web_sys::window().is_none()) });
+    let session = background
+        .dedicated()
+        .name("probe")
+        .spawn(|local| async move {
+            let local_data = std::rc::Rc::new(2);
+            local
+                .spawn(async move {
+                    if web_sys::window().is_none() {
+                        *local_data
+                    } else {
+                        0
+                    }
+                })
+                .await
+        });
+    let timer = background.timer(Duration::from_millis(10));
+    let realtime = background.spawn_with_priority(Priority::RealtimeAudio, async move {
+        timer.await;
+        4
+    });
+    task.await + session.await + realtime.await
+}
 
 /// Exercises both directions of a queue shared by the browser and real workers.
 #[wasm_bindgen]
@@ -16,7 +55,7 @@ pub struct QueueStress {
     receiver: PriorityQueueReceiver<usize>,
     ready: Arc<AtomicUsize>,
     stopped: Arc<AtomicUsize>,
-    workers: Vec<wasm_thread::JoinHandle<()>>,
+    worker_count: usize,
     seen: Vec<bool>,
     sent: usize,
     received: usize,
@@ -32,27 +71,29 @@ impl QueueStress {
         let reply_sender = Arc::new(reply_sender);
         let ready = Arc::new(AtomicUsize::new(0));
         let stopped = Arc::new(AtomicUsize::new(0));
-        let workers = (0..worker_count)
-            .map(|_| {
-                let mut receiver = receiver.clone();
-                let reply_sender = reply_sender.clone();
-                let ready = ready.clone();
-                let stopped = stopped.clone();
-                wasm_thread::spawn(move || {
+        for index in 0..worker_count {
+            let mut receiver = receiver.clone();
+            let reply_sender = reply_sender.clone();
+            let ready = ready.clone();
+            let stopped = stopped.clone();
+            maui_platform_web::worker::launch(
+                format!("queue-test-{index}"),
+                Box::new(move |mode| {
+                    assert_eq!(mode, maui::WorkerMode::Dedicated);
                     ready.fetch_add(1, Ordering::Release);
                     while let Some(item) = receiver.pop().expect("receive work") {
                         reply_sender.send(priority(item), item).expect("send reply");
                     }
                     stopped.fetch_add(1, Ordering::Release);
-                })
-            })
-            .collect();
+                }),
+            );
+        }
         Self {
             sender,
             receiver: reply_receiver,
             ready,
             stopped,
-            workers,
+            worker_count,
             seen: vec![false; item_count],
             sent: 0,
             received: 0,
@@ -60,7 +101,7 @@ impl QueueStress {
     }
 
     pub fn ready(&self) -> bool {
-        self.ready.load(Ordering::Acquire) == self.workers.len()
+        self.ready.load(Ordering::Acquire) == self.worker_count
     }
 
     pub fn send_batch(&mut self, count: usize) {
@@ -92,7 +133,7 @@ impl QueueStress {
         assert_eq!(self.received, self.sent);
         assert!(self.seen.iter().all(|seen| *seen));
         // The queue's existing disconnect behavior does not wake empty receivers.
-        for _ in &self.workers {
+        for _ in 0..self.worker_count {
             self.sender
                 .spin_send(Priority::Low, None)
                 .expect("stop worker");
@@ -100,7 +141,7 @@ impl QueueStress {
     }
 
     pub fn stopped(&self) -> bool {
-        self.stopped.load(Ordering::Acquire) == self.workers.len()
+        self.stopped.load(Ordering::Acquire) == self.worker_count
     }
 }
 

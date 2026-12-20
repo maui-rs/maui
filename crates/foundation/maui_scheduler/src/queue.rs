@@ -197,6 +197,12 @@ impl<T> Drop for PriorityQueueSender<T> {
             // means any receiver that saw a live sender is already waiting, so the
             // notification below reaches it; without this, a receiver between its check
             // and its wait would miss the wake-up and block forever.
+            // The browser UI thread is forbidden to park even during shutdown.
+            #[cfg(target_family = "wasm")]
+            while matches!(self.state.queues.try_lock(), Err(TryLockError::WouldBlock)) {
+                std::hint::spin_loop();
+            }
+            #[cfg(not(target_family = "wasm"))]
             drop(
                 self.state
                     .queues
@@ -248,7 +254,7 @@ impl<T> PriorityQueueReceiver<T> {
     /// # Examples
     ///
     /// ```
-    /// use maui::{Priority, queue::PriorityQueueReceiver};
+    /// use maui_scheduler::{Priority, queue::PriorityQueueReceiver};
     ///
     /// let (sender, mut receiver) = PriorityQueueReceiver::new();
     /// sender.send(Priority::Medium, 42).unwrap();
@@ -288,7 +294,7 @@ impl<T> PriorityQueueReceiver<T> {
     }
 
     /// Returns the number of queued elements across all priorities.
-    pub(crate) fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         let queues = self
             .state
             .queues
@@ -474,7 +480,7 @@ impl<T> FusedIterator for TryIter<T> {}
 
 #[cfg(test)]
 mod tests {
-    use maui_foundation::collections::FxHashSet;
+    use std::collections::HashSet;
 
     use super::*;
 
@@ -538,8 +544,8 @@ mod tests {
         drop(tx);
 
         assert_eq!(
-            rx.iter().collect::<FxHashSet<_>>(),
-            [30, 31, 20, 21, 10].into_iter().collect::<FxHashSet<_>>()
+            rx.iter().collect::<HashSet<_>>(),
+            [30, 31, 20, 21, 10].into_iter().collect::<HashSet<_>>()
         )
     }
 

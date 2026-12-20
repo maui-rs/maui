@@ -96,7 +96,7 @@ impl From<&BackgroundExecutor> for maui_scheduler::BackgroundExecutor {
 }
 
 impl BackgroundExecutor {
-    /// Configures work on a dedicated thread, or a simulated session in tests.
+    /// Configures a pinned session. A single-threaded host runs it cooperatively.
     pub fn dedicated(&self) -> DedicatedBuilder {
         self.inner.dedicated()
     }
@@ -132,8 +132,8 @@ impl BackgroundExecutor {
 
     /// Enqueues the given future to be run to completion on a background thread with the given priority.
     ///
-    /// When `Priority::RealtimeAudio` is used, the task runs on a dedicated thread with
-    /// realtime scheduling priority, suitable for audio processing.
+    /// `Priority::RealtimeAudio` requests a realtime thread. Web and Mini
+    /// Program event loops poll these futures at high priority.
     #[track_caller]
     pub fn spawn_with_priority<R>(
         &self,

@@ -83,7 +83,7 @@ pub use debug_overlay::DebugFrameOverlayMode;
 
 #[cfg(maui_hot_reload)]
 pub(crate) mod hot_reload;
-pub mod queue;
+pub use maui_scheduler::queue;
 
 #[cfg(any(test, feature = "bench-support"))]
 pub mod randomized_element_tree;
@@ -260,7 +260,7 @@ pub use platform::{
     TextInputStateChange, TextRenderingMode, ThermalState, Tiling, TitlebarOptions, UTF16Selection,
     WindowAppearance, WindowBackgroundAppearance, WindowBounds, WindowButton, WindowButtonLayout,
     WindowControls, WindowDecorations, WindowInsets, WindowKind, WindowOptions, WindowParams,
-    WindowVisibility, WindowingRequest, get_gamma_correction_ratios, popup,
+    WindowVisibility, WindowingRequest, WorkerJob, WorkerMode, get_gamma_correction_ratios, popup,
     refresh_interval_from_hz,
 };
 #[doc(hidden)]

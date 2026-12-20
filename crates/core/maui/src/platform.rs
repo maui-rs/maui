@@ -43,7 +43,7 @@ use async_task::Runnable;
 use futures::channel::oneshot;
 use maui_foundation::collections::FxHashMap;
 use maui_scheduler::Instant;
-pub use maui_scheduler::RunnableMeta;
+pub use maui_scheduler::{RunnableMeta, WorkerJob, WorkerMode};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use schemars::JsonSchema;
 use seahash::SeaHasher;
@@ -1641,6 +1641,11 @@ pub trait PlatformDispatcher: Send + Sync {
 
     fn idle_time_remaining(&self) -> Option<Duration> {
         None
+    }
+
+    /// Run a long-lived session. Message-only hosts use their local event loop.
+    fn spawn_worker(&self, name: String, job: WorkerJob) {
+        maui_scheduler::spawn_native_worker(name, job);
     }
 
     fn spawn_realtime(&self, f: Box<dyn FnOnce() + Send>);
