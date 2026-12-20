@@ -140,9 +140,20 @@ async fn minimize(handle: WindowHandle<EmptyView>, cx: &mut AsyncApp) {
     wait_for_visibility(handle, WindowVisibility::Hidden, cx).await;
 }
 
-async fn minimize_and_reactivate(handle: WindowHandle<EmptyView>, cx: &mut AsyncApp) {
-    let (initial, was_maximized) = handle
-        .update(cx, |_, window, _| (window.bounds(), window.is_maximized()))
+async fn minimize_and_reactivate(
+    handle: WindowHandle<EmptyView>,
+    was_maximized: bool,
+    cx: &mut AsyncApp,
+) {
+    // On macOS the Dock can change the work area after maximize() confirms
+    // the zoom. A fresh is_maximized() would compare against the new area.
+    let (initial, initial_area) = handle
+        .update(cx, |_, window, cx| {
+            (
+                window.bounds(),
+                window.display(cx).map(|d| d.visible_bounds()),
+            )
+        })
         .unwrap();
     minimize(handle, cx).await;
     // A Dock tile can change the usable screen area while the window is hidden.
@@ -186,8 +197,11 @@ async fn minimize_and_reactivate(handle: WindowHandle<EmptyView>, cx: &mut Async
             // AppKit can fit a zoomed window to the work area before the Dock
             // removes the tile. Accept only exact frames observed in this transition.
             assert!(
-                restored == initial || Some(restored) == minimized_area || restored == visible,
-                "unexpected restored frame {restored:?}, initial {initial:?}, minimized area {minimized_area:?}, visible area {visible:?}"
+                restored == initial
+                    || Some(restored) == initial_area
+                    || Some(restored) == minimized_area
+                    || restored == visible,
+                "unexpected restored frame {restored:?}, initial {initial:?}, initial area {initial_area:?}, minimized area {minimized_area:?}, visible area {visible:?}"
             );
         } else {
             assert_eq!(restored, initial);
@@ -209,9 +223,12 @@ async fn activation_restores_a_minimized_window_and_resumes_frames(
         );
     }
     let handle = open_managed_window(cx).await;
-    minimize_and_reactivate(handle, cx).await;
-    maximize(handle, cx).await;
-    minimize_and_reactivate(handle, cx).await;
+    for maximized in [false, true] {
+        if maximized {
+            maximize(handle, cx).await;
+        }
+        minimize_and_reactivate(handle, maximized, cx).await;
+    }
     Completion::Completed
 }
 
