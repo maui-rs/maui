@@ -1112,7 +1112,24 @@ fn mini_program_runs_the_same_render_view_in_separate_windows() {
         &ui,
         original
             .replace("MAUI  +  {}", "共享界面 🐬 {}")
-            .replace("+= 1", "+= 7"),
+            .replace("+= 1", "+= 7")
+            .replace(
+                "counter.increment();",
+                r#"
+                counter.increment();
+                if counter.count == 7 {
+                    cx.write_to_clipboard(maui::ClipboardItem::new_string("MAUI 🐬".into()));
+                    let read = cx.read_from_clipboard_async();
+                    cx.spawn(async move |counter, cx| {
+                        let text = read.await.unwrap().unwrap().text().unwrap();
+                        counter.update(cx, |counter, cx| {
+                            counter.count = if text == "粘贴 🐬" { 70 } else { 99 };
+                            cx.notify();
+                        }).unwrap();
+                    }).detach();
+                }
+            "#,
+            ),
     )
     .unwrap();
     ok(&app, &["build", "mp-wechat"]);

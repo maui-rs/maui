@@ -20,7 +20,11 @@ global.Page = (options) => {
   spec = options
 }
 let sdk = '3.7.0'
+const writes = []
+const reads = []
 global.wx = {
+  setClipboardData(options) { writes.push(options) },
+  getClipboardData(options) { reads.push(options) },
   getRandomValues: ({ length, success }) =>
     success({ randomValues: require('node:crypto').randomBytes(length) }),
   getAppBaseInfo: () => ({ SDKVersion: sdk }),
@@ -76,8 +80,17 @@ function page() {
   assert.equal(text(first), '共享界面🐬0')
   tap(first)
   assert.equal(text(first), '共享界面🐬7')
+  assert.equal(writes.length, 1)
+  assert.equal(writes[0].data, 'MAUI 🐬')
+  assert.equal(reads.length, 0)
+  writes[0].success()
+  await new Promise(setImmediate)
+  assert.equal(reads.length, 1)
+  reads[0].success({data: '粘贴 🐬'})
+  await new Promise(setImmediate)
+  assert.equal(text(first), '共享界面🐬70')
   tap(first)
-  assert.equal(text(first), '共享界面🐬14')
+  assert.equal(text(first), '共享界面🐬77')
   assert.equal(text(second), '共享界面🐬0')
   tap(second)
   assert.equal(text(second), '共享界面🐬7')
@@ -85,7 +98,11 @@ function page() {
   const count = first.patches.length
   tap(first)
   assert.equal(first.patches.length, count)
+  assert.equal(writes.length, 2)
   second.onUnload()
+  writes[1].success()
+  await new Promise(setImmediate)
+  assert.equal(reads.length, 1)
 })().catch((error) => {
   console.error(error)
   process.exitCode = 1
