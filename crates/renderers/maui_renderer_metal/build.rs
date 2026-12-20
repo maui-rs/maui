@@ -23,8 +23,8 @@ fn main() {
     println!("cargo:rerun-if-env-changed=DOCS_RS");
     println!("cargo:rerun-if-env-changed=MAUI_SHADERS_DIR");
 
-    let targets_apple =
-        env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| matches!(os.as_str(), "macos" | "ios"));
+    let targets_apple = env::var("CARGO_CFG_TARGET_OS")
+        .is_ok_and(|os| matches!(os.as_str(), "macos" | "ios" | "tvos"));
     if !targets_apple {
         return;
     }
@@ -92,6 +92,8 @@ fn metal_target_platform() -> &'static str {
         ("macos", _) => "macos",
         ("ios", "sim") => "ios-sim",
         ("ios", "") => "ios",
+        ("tvos", "sim") => "tvos-sim",
+        ("tvos", "") => "tvos",
         _ => panic!(
             "unsupported Metal shader target: target_os={target_os}, target_env={target_env}"
         ),
@@ -351,6 +353,8 @@ mod apple_build {
             ("macos", _) => ("macosx", "-mmacosx-version-min=12.0"),
             ("ios", "sim") => ("iphonesimulator", "-mios-simulator-version-min=15.0"),
             ("ios", "") => ("iphoneos", "-mios-version-min=15.0"),
+            ("tvos", "sim") => ("appletvsimulator", "-mtvos-simulator-version-min=15.0"),
+            ("tvos", "") => ("appletvos", "-mtvos-version-min=15.0"),
             _ => {
                 println!(
                     "cargo::error=unsupported Metal shader target: target_os={target_os}, target_env={target_env}"

@@ -24,7 +24,7 @@ test-support = ["maui/test-support", "headless-renderer"]
 headless-renderer = ["maui/headless-renderer"]
 runtime_shaders = []
 
-[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+[target.'cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))'.dependencies]
 anyhow.workspace = true
 block2.workspace = true
 dispatch2 = { workspace = true, features = ["block2"] }
@@ -65,7 +65,7 @@ parking_lot.workspace = true
 [build-dependencies]
 cbindgen.workspace = true
 
-[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dev-dependencies]
+[target.'cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))'.dev-dependencies]
 maui = { workspace = true, features = ["test-support"] }
 objc2-core-foundation = { workspace = true, features = ["CFDictionary"] }
 objc2-core-video = { workspace = true, features = ["CVBase"] }
