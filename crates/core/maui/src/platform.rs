@@ -434,7 +434,9 @@ pub trait Platform: 'static {
 
     fn on_text_scale_factor_change(&self, _callback: Box<dyn FnMut()>) {}
 
-    fn open_url(&self, url: &str);
+    fn open_url(&self, _url: &str) {
+        log::warn!("Opening external URLs is unavailable on this platform");
+    }
     fn on_open_urls(&self, callback: Box<dyn FnMut(Vec<String>)>);
     fn register_url_scheme(&self, url: &str) -> Task<Result<()>>;
 

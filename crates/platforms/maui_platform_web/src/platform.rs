@@ -458,8 +458,10 @@ impl Platform for WebPlatform {
     }
 
     fn open_url(&self, url: &str) {
-        if let Err(error) = self.browser_window.open_with_url(url) {
-            log::warn!("Failed to open URL '{url}': {error:?}");
+        match self.browser_window.open_with_url(url) {
+            Ok(Some(_)) => {}
+            Ok(None) => log::warn!("The browser blocked opening an external URL"),
+            Err(error) => log::warn!("Failed to open external URL: {error:?}"),
         }
     }
 
@@ -468,7 +470,9 @@ impl Platform for WebPlatform {
     }
 
     fn register_url_scheme(&self, _url: &str) -> Task<Result<()>> {
-        Task::ready(Ok(()))
+        Task::ready(Err(anyhow::anyhow!(
+            "URL scheme registration is not supported on the web"
+        )))
     }
 
     fn prompt_for_paths(

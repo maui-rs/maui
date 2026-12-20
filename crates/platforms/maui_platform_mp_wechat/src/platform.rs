@@ -321,7 +321,6 @@ impl Platform for PagePlatform {
     fn window_appearance(&self) -> WindowAppearance {
         WindowAppearance::Light
     }
-    fn open_url(&self, _: &str) {}
     fn on_open_urls(&self, _: Box<dyn FnMut(Vec<String>)>) {}
     fn register_url_scheme(&self, _: &str) -> Task<Result<()>> {
         unsupported()

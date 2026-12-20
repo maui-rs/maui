@@ -294,8 +294,7 @@ impl Platform for IosPlatform {
     }
 
     fn register_url_scheme(&self, _url: &str) -> Task<Result<()>> {
-        // URL schemes on iOS are registered in Info.plist, not programmatically
-        Task::ready(Ok(()))
+        Task::ready(Err(anyhow!("Declare iOS URL schemes in Info.plist")))
     }
 
     fn prompt_for_paths(
