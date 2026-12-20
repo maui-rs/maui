@@ -1,9 +1,8 @@
 //! A seeded, mutable element tree for benchmarks and tests of MAUI rendering.
 //!
 //! `ITERATIONS=100 cargo test -p maui --lib match_forced_refresh -- --skip workspace --skip controls`
-//! exercises small histories without a GPU. The reference always refreshes and clears
-//! layout; the candidate draws only when dirty. Use `--ignored` for the known-broken
-//! cached-view combinations and workspace invalidation, and `SEED` to replay a failure.
+//! exercises small histories without a GPU. The reference clears layout and redraws
+//! every frame. The candidate draws only when dirty. Use `SEED` to replay a failure.
 //! The workspace benchmark and its test use the same seeded model and event stream.
 //! Scene equality isn't pixel equality: the test platform doesn't rasterize glyphs,
 //! and tile allocation IDs are not comparable across windows.
@@ -4021,7 +4020,6 @@ mod tests {
     }
 
     #[maui::test(iterations = 2)]
-    #[ignore = "cached entity replay is not yet reliable"]
     fn cached_controls_match_forced_refresh(mut rng: StdRng, cx: &mut TestAppContext) {
         let config =
             RandomizedElementTreeConfig::controls(rng.random(), 128).with_cached_views(true);
@@ -4065,7 +4063,6 @@ mod tests {
     }
 
     #[maui::test(iterations = 4)]
-    #[ignore = "cached entity replay is not yet reliable"]
     fn cached_updates_match_forced_refresh(mut rng: StdRng, cx: &mut TestAppContext) {
         let config = RandomizedElementTreeConfig::oracle(rng.random())
             .with_cached_views(true)
@@ -4074,13 +4071,9 @@ mod tests {
         compare_frames(config, FrameDriver::CachedUpdates, &mut rng, cx);
     }
 
-    // Keep the strict case reproducible. The existing range cache can replay
-    // stale deferred dispatch IDs (seed 2), old group-hover opacity (7) or
-    // lose output across visibility (16).
-    // Run against frame records with --ignored; compare every frame, not just
-    // the settled result after a compensating refresh.
-    #[maui::test(seeds(2, 7, 16))]
-    #[ignore = "existing cached view replay diverges from a forced refresh"]
+    // Exercise hidden ancestors, inherited hover opacity, and scroll events
+    // delivered at a new pointer position without a preceding mouse move.
+    #[maui::test(seeds(2, 7, 11, 16, 38))]
     fn cached_frames_match_forced_refresh(mut rng: StdRng, cx: &mut TestAppContext) {
         let config = RandomizedElementTreeConfig::oracle(rng.random()).with_cached_views(true);
         compare_frames(config, FrameDriver::WhenDirty, &mut rng, cx);
@@ -4097,7 +4090,6 @@ mod tests {
     }
 
     #[maui::test(seed = 29)]
-    #[ignore = "hover after layout changes can leave the displayed frame stale"]
     fn workspace_invalidation_matches_forced_refresh(mut rng: StdRng, cx: &mut TestAppContext) {
         compare_frames(
             RandomizedElementTreeConfig::workspace(rng.random(), 64),
@@ -4307,7 +4299,6 @@ mod tests {
     }
 
     #[maui::test(iterations = 2)]
-    #[ignore = "cached entity replay is not yet reliable"]
     fn cached_entities_match_rebuilding_layout(mut rng: StdRng, cx: &mut TestAppContext) {
         compare_layout_cache(&mut rng, cx, true);
     }
