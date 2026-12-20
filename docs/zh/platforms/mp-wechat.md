@@ -53,7 +53,7 @@ maui build mp-wechat --release
 
 ```sh
 maui preview mp-wechat
-maui upload mp-wechat --version 0.9.2
+maui upload mp-wechat --version 0.1.0
 ```
 
 [官方 miniprogram-ci](https://www.npmjs.com/package/miniprogram-ci) 可以无界面运行。预览二维码保存在 `build/preview.png`，上传生成开发版本。提审和发布需要单独操作。

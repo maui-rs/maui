@@ -56,7 +56,7 @@ Run `npm install --prefix platforms/mp-wechat`. Set `MAUI_MP_WECHAT_APPID` and p
 
 ```sh
 maui preview mp-wechat
-maui upload mp-wechat --version 0.9.2
+maui upload mp-wechat --version 0.1.0
 ```
 
 [Official miniprogram-ci](https://www.npmjs.com/package/miniprogram-ci) runs without a GUI. Preview writes `build/preview.png`. Upload creates a development version. Submit it for review and publish separately.
