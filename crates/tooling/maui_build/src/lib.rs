@@ -33,6 +33,8 @@ pub enum Platform {
     Linux,
     Freebsd,
     Ios,
+    Tvos,
+    Watchos,
     Android,
     Ohos,
     Web,
@@ -40,11 +42,43 @@ pub enum Platform {
 }
 
 impl Platform {
+    /// Rust target used by a signed Apple device build.
+    pub fn apple_device_target(self) -> Option<&'static str> {
+        match self {
+            Self::Ios => Some("aarch64-apple-ios"),
+            Self::Tvos => Some("aarch64-apple-tvos"),
+            Self::Watchos => Some("aarch64-apple-watchos"),
+            _ => None,
+        }
+    }
+
+    fn minimum_env(self) -> &'static str {
+        match self {
+            Platform::Tvos => "TVOS_DEPLOYMENT_TARGET",
+            Platform::Watchos => "WATCHOS_DEPLOYMENT_TARGET",
+            Platform::Ios => "IPHONEOS_DEPLOYMENT_TARGET",
+            Platform::Macos => "MACOSX_DEPLOYMENT_TARGET",
+            Platform::Android => "ANDROID_API_LEVEL",
+            Platform::Ohos => "OHOS_API_LEVEL",
+            Platform::Freebsd
+            | Platform::Windows
+            | Platform::Linux
+            | Platform::Web
+            | Platform::MpWechat => "MAUI_MIN_VERSION",
+        }
+    }
+
     /// Desktop targets own the initial bounds of the application window.
     pub fn is_desktop(self) -> bool {
         match self {
             Self::Macos | Self::Windows | Self::Linux | Self::Freebsd => true,
-            Self::Ios | Self::Android | Self::Ohos | Self::Web | Self::MpWechat => false,
+            Self::Ios
+            | Self::Tvos
+            | Self::Watchos
+            | Self::Android
+            | Self::Ohos
+            | Self::Web
+            | Self::MpWechat => false,
         }
     }
 
@@ -55,6 +89,8 @@ impl Platform {
             Self::Linux => "linux",
             Self::Freebsd => "freebsd",
             Self::Ios => "ios",
+            Self::Tvos => "tvos",
+            Self::Watchos => "watchos",
             Self::Android => "android",
             Self::Ohos => "ohos",
             Self::Web => "web",
@@ -66,7 +102,8 @@ impl Platform {
         match self {
             Self::Macos => Some("12.0"),
             Self::Windows => Some("10"),
-            Self::Ios => Some("15.0"),
+            Self::Ios | Self::Tvos => Some("15.0"),
+            Self::Watchos => Some("26.0"),
             Self::Android => Some("21"),
             Self::Ohos => Some("22"),
             Self::MpWechat => Some(maui_platform_mp_wechat::MIN_VERSION),
@@ -86,6 +123,8 @@ impl Platform {
             Self::Linux => r#"all(target_os = "linux", not(target_env = "ohos"))"#,
             Self::Freebsd => r#"target_os = "freebsd""#,
             Self::Ios => r#"target_os = "ios""#,
+            Self::Tvos => r#"target_os = "tvos""#,
+            Self::Watchos => r#"target_os = "watchos""#,
             Self::Android => r#"target_os = "android""#,
             Self::Ohos => r#"target_env = "ohos""#,
             Self::Web => r#"all(target_arch = "wasm32",target_os = "unknown")"#,
@@ -117,6 +156,8 @@ impl Platform {
             Self::Ios => {
                 cfg_select! {target_arch = "x86_64" => "x86_64-apple-ios", _ => "aarch64-apple-ios-sim"}
             }
+            Self::Tvos => "aarch64-apple-tvos-sim",
+            Self::Watchos => "aarch64-apple-watchos-sim",
             Self::Android => "aarch64-linux-android",
             Self::Ohos => "aarch64-unknown-linux-ohos",
             Self::Web => "wasm32-unknown-unknown",
@@ -273,8 +314,10 @@ impl Plugin {
             ensure!(
                 matches!(
                     (target, backend),
-                    (Platform::Ios | Platform::Macos, "swiftpm")
-                        | (Platform::Android, "kotlin")
+                    (
+                        Platform::Ios | Platform::Tvos | Platform::Watchos | Platform::Macos,
+                        "swiftpm"
+                    ) | (Platform::Android, "kotlin")
                         | (Platform::Ohos, "ndk")
                         | (Platform::MpWechat, "typescript")
                 ) || backend == "rust",
@@ -767,17 +810,7 @@ pub fn generate_plugins() -> Result<()> {
     if platform == Platform::Ohos && env::var("MAUI_BUILD_HOST").as_deref() == Ok("ohos") {
         mobile::link_ohos()?;
     }
-    let key = match platform {
-        Platform::Ios => "IPHONEOS_DEPLOYMENT_TARGET",
-        Platform::Macos => "MACOSX_DEPLOYMENT_TARGET",
-        Platform::Android => "ANDROID_API_LEVEL",
-        Platform::Ohos => "OHOS_API_LEVEL",
-        Platform::Freebsd
-        | Platform::Windows
-        | Platform::Linux
-        | Platform::Web
-        | Platform::MpWechat => "MAUI_MIN_VERSION",
-    };
+    let key = platform.minimum_env();
     println!("cargo:rerun-if-env-changed={key}");
     println!("cargo:rerun-if-changed=Cargo.toml");
     let provided = env::var(key).ok();

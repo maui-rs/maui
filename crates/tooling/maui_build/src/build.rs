@@ -41,7 +41,7 @@ pub enum Format {
 
 #[derive(Debug, Clone, clap::Args)]
 pub struct Build {
-    /// desktop, macos, ios, android, ohos, windows, linux, freebsd, web or mp-wechat
+    /// desktop, macos, ios, tvos, watchos, android, ohos, windows, linux, freebsd, web or mp-wechat
     #[arg(default_value = "desktop")]
     pub target: Target,
     /// Build a shared-memory WebAssembly app using the active nightly toolchain.
@@ -245,7 +245,7 @@ impl Project {
         let supported: &[Format] = match platform {
             Platform::Android => &[Apk, Aab],
             Platform::Ohos => &[Hap, App],
-            Platform::Ios => &[App, Ipa],
+            Platform::Ios | Platform::Tvos | Platform::Watchos => &[App, Ipa],
             Platform::Macos => &[App, Dmg],
             Platform::Windows => &[Exe, Msix],
             Platform::Linux => &[Bin, Deb, Rpm],
@@ -302,17 +302,7 @@ impl Project {
                 platform.name()
             );
         }
-        let key = match platform {
-            Platform::Android => "ANDROID_API_LEVEL",
-            Platform::Ohos => "OHOS_API_LEVEL",
-            Platform::Ios => "IPHONEOS_DEPLOYMENT_TARGET",
-            Platform::Macos => "MACOSX_DEPLOYMENT_TARGET",
-            Platform::Windows
-            | Platform::Linux
-            | Platform::Freebsd
-            | Platform::Web
-            | Platform::MpWechat => "MAUI_MIN_VERSION",
-        };
+        let key = platform.minimum_env();
         let min = env::var(key).unwrap_or_else(|_| platform.minimum().unwrap_or("0").into());
         platform.validate_minimum(&min)?;
         if matches!(platform, Platform::Android | Platform::Ohos) {
@@ -345,6 +335,8 @@ impl Project {
             ],
             Platform::MpWechat => &["app.json", "project.config.json", "app.js", "wasm/lib.rs"],
             Platform::Ios
+            | Platform::Tvos
+            | Platform::Watchos
             | Platform::Macos
             | Platform::Windows
             | Platform::Linux
@@ -377,8 +369,12 @@ impl Project {
 
     pub(super) fn rust_target(&self) -> Option<&'static str> {
         match self.platform {
-            Platform::Ios if self.format == Format::Ipa => Some("aarch64-apple-ios"),
+            p if self.format == Format::Ipa && p.apple_device_target().is_some() => {
+                p.apple_device_target()
+            }
             Platform::Ios
+            | Platform::Tvos
+            | Platform::Watchos
             | Platform::Android
             | Platform::Ohos
             | Platform::Web
@@ -493,11 +489,18 @@ impl Build {
         if run_app {
             ensure!(
                 p.format != Format::Ipa || device.is_some(),
-                "supply an iOS device ID with -d"
+                "supply an Apple device ID with -d"
             );
             ensure!(
                 device.is_none()
-                    || matches!(platform, Platform::Android | Platform::Ohos | Platform::Ios),
+                    || matches!(
+                        platform,
+                        Platform::Android
+                            | Platform::Ohos
+                            | Platform::Ios
+                            | Platform::Tvos
+                            | Platform::Watchos
+                    ),
                 "-d requires a device platform"
             );
             ensure!(
@@ -513,10 +516,10 @@ impl Build {
                 "use the default format for run"
             );
         }
-        if platform == Platform::Ios {
+        if platform.apple_device_target().is_some() {
             ensure!(
                 cfg!(target_os = "macos"),
-                "iOS builds require Xcode on macOS"
+                "Apple device and simulator builds require Xcode on macOS"
             );
         }
         if let Some(target) = p.rust_target() {
@@ -524,7 +527,7 @@ impl Build {
         }
         let artifact = match platform {
             Platform::Android | Platform::Ohos => super::mobile::build(self, &p)?,
-            Platform::Ios => super::apple::ios(self, &p)?,
+            Platform::Ios | Platform::Tvos | Platform::Watchos => super::apple::package(self, &p)?,
             Platform::MpWechat => super::mp_wechat::build(self, &p)?,
             Platform::Web => super::web::web(self, &p)?,
             Platform::Macos | Platform::Linux | Platform::Windows | Platform::Freebsd => {

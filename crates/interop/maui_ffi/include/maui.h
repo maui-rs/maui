@@ -73,7 +73,7 @@ MauiStatus maui_activate(MauiWindow window, uint32_t node);
 MauiStatus maui_poll_event(MauiWindow window, MauiEvent *event);
 /* Foreign worker threads only. Destroying the window wakes pending waits. */
 MauiStatus maui_wait_event(MauiWindow window, MauiEvent *event);
-/* Native desktop or iOS application entry point. Call once on the main thread. */
+/* Native desktop, iOS, tvOS or watchOS application entry point. Call once on the main thread. */
 MauiStatus maui_window_run(MauiWindow window);
 
 #ifdef __cplusplus

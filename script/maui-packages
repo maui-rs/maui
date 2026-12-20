@@ -10,6 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 TARGETS = [
     ("macOS", "aarch64-apple-darwin", []),
     ("iOS", "aarch64-apple-ios", []),
+    ("tvOS", "aarch64-apple-tvos", []),
+    ("watchOS", "aarch64-apple-watchos", []),
     ("Windows", "x86_64-pc-windows-msvc", []),
     ("X11", "x86_64-unknown-linux-gnu", ["--no-default-features", "--features", "x11"]),
     ("Wayland", "x86_64-unknown-linux-gnu", ["--no-default-features", "--features", "wayland"]),
@@ -89,6 +91,11 @@ def main():
         packages = tree & members
         used.update(packages)
         print(f"{label} ({len(packages)}): + {', '.join(sorted(packages - common))}")
+        if label in {"tvOS", "watchOS"}:
+            expected = "maui_renderer_metal" if label == "tvOS" else "maui_renderer_coregraphics"
+            renderers = {name for name in packages if name.startswith("maui_renderer_")}
+            if renderers != {expected} or "maui_platform_apple" not in packages:
+                raise SystemExit(f"Incorrect Apple backend for {label}: {sorted(renderers)}")
         if missing := common - packages:
             print(f"  omitted: {', '.join(sorted(missing))}")
         if tools := packages & {"maui_bench_metrics", "maui_visual_tests", "maui_cli", "maui_build"}:

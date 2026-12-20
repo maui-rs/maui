@@ -43,7 +43,11 @@ impl AppIdentifier {
                         .bytes()
                         .all(|b| b.is_ascii_alphanumeric() || b == b'_')
             }
-            Platform::Ios | Platform::Macos | Platform::Windows => {
+            Platform::Ios
+            | Platform::Tvos
+            | Platform::Watchos
+            | Platform::Macos
+            | Platform::Windows => {
                 !label.is_empty()
                     && label
                         .bytes()
@@ -63,7 +67,13 @@ impl AppIdentifier {
 fn has_identifier(platform: Platform) -> bool {
     matches!(
         platform,
-        Platform::Android | Platform::Ohos | Platform::Macos | Platform::Ios | Platform::Windows
+        Platform::Android
+            | Platform::Ohos
+            | Platform::Macos
+            | Platform::Ios
+            | Platform::Tvos
+            | Platform::Watchos
+            | Platform::Windows
     )
 }
 

@@ -270,6 +270,8 @@ fn apps_keep_platform_sources_and_defaults_in_one_place() {
     let app = tmp.path().join("sample");
     for platform in [
         "ios",
+        "tvos",
+        "watchos",
         "macos",
         "windows",
         "linux",
@@ -283,6 +285,11 @@ fn apps_keep_platform_sources_and_defaults_in_one_place() {
         assert!(!app.join(platform).exists());
     }
     let manifest = fs::read_to_string(app.join("Cargo.toml")).unwrap();
+    let tv = fs::read_to_string(app.join("platforms/tvos/Info.plist")).unwrap();
+    assert!(tv.contains("UIApplicationSceneManifest"));
+    assert!(tv.contains("MAUITVSceneDelegate"));
+    let watch = fs::read_to_string(app.join("platforms/watchos/Info.plist")).unwrap();
+    assert!(watch.contains("WKWatchOnly"));
     assert!(!manifest.contains("default-features"));
     let config = manifest.parse::<toml::Table>().unwrap();
     assert!(config.get("features").and_then(|f| f.get("http")).is_none());
@@ -324,4 +331,37 @@ fn apps_keep_platform_sources_and_defaults_in_one_place() {
     let out = maui(&app, &["build", "macos"]);
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("window.width"));
+}
+
+#[test]
+fn tv_and_watch_plugins_have_independent_native_targets() {
+    let temp = tempfile::tempdir().unwrap();
+    success(maui(
+        temp.path(),
+        &[
+            "new",
+            "motion",
+            "-t",
+            "plugin",
+            "--native",
+            "--platforms",
+            "watchos,tvos,ohos",
+        ],
+    ));
+    let root = temp.path().join("motion");
+    let manifest = fs::read_to_string(root.join("Cargo.toml")).unwrap();
+    let build = fs::read_to_string(root.join("build.rs")).unwrap();
+    for os in ["tvos", "watchos"] {
+        assert!(manifest.contains(&format!("[package.metadata.maui.plugin.{os}]")));
+        assert!(
+            root.join("platforms")
+                .join(os)
+                .join("Package.swift")
+                .is_file()
+        );
+        assert!(build.contains(&format!("aarch64-apple-{os}-sim")));
+    }
+    assert!(!build.contains("apple-ios"));
+    assert!(!root.join("platforms/ios").exists());
+    assert!(manifest.contains("[package.metadata.maui.plugin.ohos]"));
 }

@@ -124,9 +124,96 @@ impl Icon {
         Ok(())
     }
 
-    pub(super) fn ios(&self, root: &Path, bundle: &Path, sdk: &str, minimum: &str) -> Result<()> {
+    // tvOS requires a layered icon and wide Top Shelf artwork. Keep the logo
+    // within the parallax safe area and preserve its aspect ratio.
+    fn tv_assets(&self, catalog: &Path) -> Result<()> {
+        let info = json!({"version":1,"author":"MAUI"});
+        let mut assets = vec![];
+        for (name, role, w, h, layered) in [
+            ("Small", "primary-app-icon", 400, 240, true),
+            ("Large", "primary-app-icon", 1280, 768, true),
+            ("TopShelf", "top-shelf-image", 1920, 720, false),
+            ("Wide", "top-shelf-image-wide", 2320, 720, false),
+        ] {
+            let filename = format!("{name}.{}", if layered { "imagestack" } else { "imageset" });
+            let path = catalog.join(&filename);
+            fs::create_dir_all(&path)?;
+            assets.push(
+                json!({"idiom":"tv","role":role,"size":format!("{w}x{h}"),"filename":filename}),
+            );
+            let mut layers = vec![];
+            for foreground in [true, false] {
+                if !layered && !foreground {
+                    break;
+                }
+                let layer = if foreground {
+                    "Logo.imagestacklayer"
+                } else {
+                    "Background.imagestacklayer"
+                };
+                let imageset = if layered {
+                    let dir = path.join(layer);
+                    fs::create_dir_all(dir.join("Content.imageset"))?;
+                    fs::write(dir.join("Contents.json"), json!({"info":info}).to_string())?;
+                    layers.push(json!({"filename":layer}));
+                    dir.join("Content.imageset")
+                } else {
+                    path.clone()
+                };
+                let mut images = vec![];
+                for factor in 1..=if w == 1280 { 1 } else { 2 } {
+                    let (width, height) = (w * factor, h * factor);
+                    let mut image = image::RgbaImage::from_pixel(
+                        width,
+                        height,
+                        if foreground && layered {
+                            image::Rgba([0, 0, 0, 0])
+                        } else {
+                            image::Rgba([20, 29, 48, 255])
+                        },
+                    );
+                    if foreground {
+                        let side = height * 3 / 4;
+                        let logo = self.0.thumbnail_exact(side, side).to_rgba8();
+                        image::imageops::overlay(
+                            &mut image,
+                            &logo,
+                            ((width - side) / 2).into(),
+                            ((height - side) / 2).into(),
+                        );
+                    }
+                    let png = format!("icon@{factor}x.png");
+                    image.save(imageset.join(&png))?;
+                    images.push(json!({"idiom":"tv","scale":format!("{factor}x"),"filename":png}));
+                }
+                fs::write(
+                    imageset.join("Contents.json"),
+                    json!({"info":info,"images":images}).to_string(),
+                )?;
+            }
+            if layered {
+                fs::write(
+                    path.join("Contents.json"),
+                    json!({"info":info,"layers":layers}).to_string(),
+                )?;
+            }
+        }
+        fs::write(
+            catalog.join("Contents.json"),
+            json!({"info":info,"assets":assets}).to_string(),
+        )?;
+        Ok(())
+    }
+
+    pub(super) fn apple(&self, root: &Path, bundle: &Path, sdk: &str, minimum: &str) -> Result<()> {
         let assets = root.join("Assets.xcassets");
-        let catalog = assets.join("AppIcon.appiconset");
+        let tv = sdk.starts_with("appletv");
+        let watch = sdk.starts_with("watch");
+        let catalog = assets.join(if tv {
+            "AppIcon.brandassets"
+        } else {
+            "AppIcon.appiconset"
+        });
         fs::create_dir_all(&catalog)?;
         let info = json!({"version":1,"author":"MAUI"});
         fs::write(
@@ -135,38 +222,48 @@ impl Icon {
         )?;
         let mut images = Vec::new();
         let icon = Self(DynamicImage::ImageRgb8(self.0.to_rgb8()));
-        for (idiom, points, scales) in [
-            ("iphone", &[20., 29., 40., 60.][..], &[2, 3][..]),
-            ("ipad", &[20., 29., 40., 76.], &[1, 2]),
-            ("ipad", &[83.5], &[2]),
-            ("ios-marketing", &[1024.], &[1]),
-        ] {
-            for pt in points {
-                for scale in scales {
-                    let side = (*pt * (*scale as f64)) as u32;
-                    let filename = format!("{idiom}-{pt}@{scale}x.png");
-                    icon.save(&catalog.join(&filename), side)?;
-                    images.push(json!({"idiom":idiom,"size":format!("{pt}x{pt}"),"scale":format!("{scale}x"),"filename":filename}));
+        if tv {
+            self.tv_assets(&catalog)?;
+        } else if watch {
+            icon.save(&catalog.join("watch.png"), 1024)?;
+            images.push(json!({"idiom":"universal","platform":"watchos","size":"1024x1024","filename":"watch.png"}));
+        } else {
+            for (idiom, points, scales) in [
+                ("iphone", &[20., 29., 40., 60.][..], &[2, 3][..]),
+                ("ipad", &[20., 29., 40., 76.], &[1, 2]),
+                ("ipad", &[83.5], &[2]),
+                ("ios-marketing", &[1024.], &[1]),
+            ] {
+                for pt in points {
+                    for scale in scales {
+                        let side = (*pt * (*scale as f64)) as u32;
+                        let filename = format!("{idiom}-{pt}@{scale}x.png");
+                        icon.save(&catalog.join(&filename), side)?;
+                        images.push(json!({"idiom":idiom,"size":format!("{pt}x{pt}"),"scale":format!("{scale}x"),"filename":filename}));
+                    }
                 }
             }
         }
-        fs::write(
-            catalog.join("Contents.json"),
-            json!({"info":info,"images":images}).to_string(),
-        )?;
+        if !tv {
+            fs::write(
+                catalog.join("Contents.json"),
+                json!({"info":info,"images":images}).to_string(),
+            )?;
+        }
+        let devices: &[&str] = if tv {
+            &["--target-device", "tv"]
+        } else if watch {
+            &["--target-device", "watch"]
+        } else {
+            &["--target-device", "iphone", "--target-device", "ipad"]
+        };
         let partial = root.join("icon.plist");
         run(Command::new("xcrun")
             .args(["actool", "--compile"])
             .arg(bundle)
+            .args(["--app-icon", "AppIcon", "--platform", sdk])
+            .args(devices)
             .args([
-                "--app-icon",
-                "AppIcon",
-                "--platform",
-                sdk,
-                "--target-device",
-                "iphone",
-                "--target-device",
-                "ipad",
                 "--minimum-deployment-target",
                 minimum,
                 "--output-partial-info-plist",
