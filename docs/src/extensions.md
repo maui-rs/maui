@@ -46,7 +46,7 @@ The template sets this up for you. To turn an existing Rust library into a plugi
 
 ```toml
 [dependencies]
-maui_plugin = ">=0.9.1"
+maui_plugin = ">=0.9.2"
 
 [package.metadata.maui.plugin]
 platforms = ["android", "ios", "ohos"]
@@ -110,7 +110,7 @@ Selection controls registration and host export. To skip compilation of the defa
 Synchronize package versions and inspect dependency order from the plugin root.
 
 ```sh
-maui version 0.9.1
+maui version 0.9.2
 maui publish --plan
 ```
 

@@ -64,7 +64,7 @@ fn editable_hosts_share_a_single_rust_registration() {
         "ohos/entry/oh-package.json5",
     ] {
         assert!(
-            get(&format!("platforms/{file}")).contains("0.9.1"),
+            get(&format!("platforms/{file}")).contains(maui_build::DEFAULT_PROJECT_VERSION),
             "{file}"
         );
     }

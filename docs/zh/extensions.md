@@ -46,7 +46,7 @@ if let Some(info) = cx.service::<dyn device_info::DeviceInfo>() {
 
 ```toml
 [dependencies]
-maui_plugin = ">=0.9.1"
+maui_plugin = ">=0.9.2"
 
 [package.metadata.maui.plugin]
 platforms = ["android", "ios", "ohos"]
@@ -109,7 +109,7 @@ phone_info = "custom_info"
 在插件根目录设置版本并检查发布顺序。
 
 ```sh
-maui version 0.9.1
+maui version 0.9.2
 maui publish --plan
 ```
 

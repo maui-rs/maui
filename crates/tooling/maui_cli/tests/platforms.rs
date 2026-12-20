@@ -954,12 +954,12 @@ fn plugin_workspace_versions_and_publication_order_stay_together() {
     assert_eq!(fs::read_to_string(&file).unwrap(), original);
     let first: toml::Table = original.parse().unwrap();
     let deps = &first["workspace"]["dependencies"];
-    assert_eq!(deps["maui_plugin"]["version"].as_str(), Some(">=0.9.1"));
-    assert_eq!(deps["phone_api"]["version"].as_str(), Some(">=0.9.1"));
+    assert_eq!(deps["maui_plugin"]["version"].as_str(), Some(">=0.9.2"));
+    assert_eq!(deps["phone_api"]["version"].as_str(), Some(">=0.9.2"));
     ok(&root, &["version", "1.2.3"]);
     let updated: toml::Table = fs::read_to_string(&file).unwrap().parse().unwrap();
     let deps = &updated["workspace"]["dependencies"];
-    assert_eq!(deps["maui_plugin"]["version"].as_str(), Some(">=0.9.1"));
+    assert_eq!(deps["maui_plugin"]["version"].as_str(), Some(">=0.9.2"));
     for member in ["phone_api", "phone_ios", "phone_android", "phone_mp_wechat"] {
         assert_eq!(deps[member]["version"].as_str(), Some(">=1.2.3"));
     }
@@ -1483,7 +1483,7 @@ fn registration_checks_the_resolved_sdk_for_active_providers_only() {
     fs::write(sdk.join("src/lib.rs"), "").unwrap();
     fs::write(
         sdk.join("Cargo.toml"),
-        "[package]\nname='maui_plugin'\nversion='0.9.2'\nedition='2024'\n[workspace]\n",
+        "[package]\nname='maui_plugin'\nversion='0.9.1'\nedition='2024'\n[workspace]\n",
     )
     .unwrap();
     let provider = root.join("phone/platforms/android/Cargo.toml");

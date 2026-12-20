@@ -11,7 +11,7 @@ pub(super) enum Layout {
 }
 
 // Minimum API required by the bundled plugin templates. Do not derive it from the CLI.
-pub(super) const SDK_MINIMUM: &str = "0.9.1";
+pub(super) const SDK_MINIMUM: &str = "0.9.2";
 
 const INTERFACE: &str = include_str!("../templates/api.rs");
 
