@@ -39,7 +39,7 @@ use crate::display::{
 };
 use crate::graphics::{GraphicsRenderer, WindowGraphics};
 use crate::keyboard::{current_capslock, current_modifiers};
-use crate::messages::{WM_GPUI_SHOW_WINDOW_MENU, WM_GPUI_START_EXTERNAL_DRAG};
+use crate::messages::{WM_MAUI_SHOW_WINDOW_MENU, WM_MAUI_START_EXTERNAL_DRAG};
 use crate::platform::WindowsPlatformInner;
 use crate::system_settings::WindowsSystemSettings;
 use crate::util::{
@@ -103,7 +103,7 @@ struct DrawCoordinator {
     /// re-enter the window procedure while a draw is in progress (e.g.
     /// cross-thread `SendMessage` dispatch during message pumping, or modal
     /// message loops entered by COM calls), and drawing re-entrantly would
-    /// nest GPUI draws. Nested draws are wasted work whose output is
+    /// nest MAUI draws. Nested draws are wasted work whose output is
     /// immediately redrawn, so we defer them instead.
     drawing: Cell<bool>,
 }
@@ -116,10 +116,10 @@ impl DrawCoordinator {
     }
 
     fn try_begin_draw(&self) -> Option<DrawWindowGuard<'_>> {
-        // This only covers the `draw_window` span (which extends past the GPUI
+        // This only covers the `draw_window` span (which extends past the MAUI
         // draw, through presentation and IME updates). Requests that arrive
-        // re-entrantly during GPUI-initiated draws (e.g. key dispatch or
-        // opening a window draws synchronously) are deferred by GPUI's
+        // re-entrantly during MAUI-initiated draws (e.g. key dispatch or
+        // opening a window draws synchronously) are deferred by MAUI's
         // `on_request_frame` callback itself, which no-ops in that case.
         if self.drawing.get() {
             None
@@ -179,7 +179,7 @@ struct WindowsWindowState {
     renderer: RefCell<GraphicsRenderer>,
     /// Set when the next `draw_window` call must be treated as a forced
     /// render. Used after a GPU device-lost recovery, where the next frame
-    /// must both re-enable drawing (via `mark_drawable`) and bypass the GPUI
+    /// must both re-enable drawing (via `mark_drawable`) and bypass the MAUI
     /// view cache (which would otherwise replay stale atlas tile references
     /// from the previous frame),
     /// and when a forced render was requested while another draw was in
@@ -201,7 +201,7 @@ struct WindowsWindowState {
     a11y: A11yState,
     mouse_position: Cell<Point<Pixels>>,
     /// The `CF_HDROP` data of a drag that `start_external_drag` accepted, waiting for
-    /// `WM_GPUI_START_EXTERNAL_DRAG` to start the OS drag outside of GPUI's update.
+    /// `WM_MAUI_START_EXTERNAL_DRAG` to start the OS drag outside of MAUI's update.
     pending_external_drag: RefCell<Option<Owned<HGLOBAL>>>,
 }
 
@@ -474,8 +474,8 @@ impl WindowsWindowState {
 
     /// get the logical size of the app's drawable area.
     ///
-    /// Currently, GPUI uses the logical size of the app to handle mouse interactions (such as
-    /// whether the mouse collides with other elements of GPUI).
+    /// Currently, MAUI uses the logical size of the app to handle mouse interactions (such as
+    /// whether the mouse collides with other elements of MAUI).
     fn content_size(&self) -> Size<Pixels> {
         self.client_size.get().to_pixels(self.scale_factor.get())
     }
@@ -589,12 +589,12 @@ impl WindowsWindowInner {
     }
 
     fn request_window_menu(&self, screen_position: LPARAM) {
-        // TrackPopupMenu pumps messages. Start it outside the GPUI update that requested it.
+        // TrackPopupMenu pumps messages. Start it outside the MAUI update that requested it.
         // SAFETY: The message carries only the window token and signed screen coordinates.
         unsafe {
             PostMessageW(
                 Some(self.hwnd),
-                WM_GPUI_SHOW_WINDOW_MENU,
+                WM_MAUI_SHOW_WINDOW_MENU,
                 WPARAM(self.resources.validation_number),
                 screen_position,
             )
@@ -940,7 +940,7 @@ impl Drop for WindowsWindow {
         }
         self.inner.unregister();
         // Hiding the HWND can report deactivation and visibility changes after
-        // the GPUI window is gone.
+        // the MAUI window is gone.
         self.inner.state.callbacks.active_status_change.take();
         self.inner.state.callbacks.visibility_change.take();
         self.inner.state.callbacks.request_frame.take();
@@ -981,8 +981,8 @@ impl PlatformWindow for WindowsWindow {
 
     /// get the logical size of the app's drawable area.
     ///
-    /// Currently, GPUI uses the logical size of the app to handle mouse interactions (such as
-    /// whether the mouse collides with other elements of GPUI).
+    /// Currently, MAUI uses the logical size of the app to handle mouse interactions (such as
+    /// whether the mouse collides with other elements of MAUI).
     fn content_size(&self) -> Size<Pixels> {
         self.state.content_size()
     }
@@ -1353,7 +1353,7 @@ impl PlatformWindow for WindowsWindow {
     fn start_external_drag(&self, payload: &ExternalDragPayload) -> bool {
         let ExternalDragPayload::Files(paths) = payload;
         // Encode the paths now so a payload with nothing draggable declines the drag
-        // instead of handing GPUI's drag to an OS drag that never starts.
+        // instead of handing MAUI's drag to an OS drag that never starts.
         let global = match drop_files_global(paths) {
             Ok(global) => global,
             Err(error) => {
@@ -1366,7 +1366,7 @@ impl PlatformWindow for WindowsWindow {
         let posted = unsafe {
             PostMessageW(
                 Some(self.hwnd),
-                WM_GPUI_START_EXTERNAL_DRAG,
+                WM_MAUI_START_EXTERNAL_DRAG,
                 WPARAM(self.resources.validation_number),
                 LPARAM(0),
             )
@@ -2700,7 +2700,7 @@ mod tests {
     }
 
     fn dispatch_cursor_refresh(platform_window: super::HWND) -> bool {
-        use crate::messages::WM_GPUI_REFRESH_CURSOR;
+        use crate::messages::WM_MAUI_REFRESH_CURSOR;
         use windows::Win32::UI::WindowsAndMessaging::{
             DispatchMessageW, MSG, PM_REMOVE, PeekMessageW,
         };
@@ -2711,8 +2711,8 @@ mod tests {
             if !PeekMessageW(
                 &mut msg,
                 Some(platform_window),
-                WM_GPUI_REFRESH_CURSOR,
-                WM_GPUI_REFRESH_CURSOR,
+                WM_MAUI_REFRESH_CURSOR,
+                WM_MAUI_REFRESH_CURSOR,
                 PM_REMOVE,
             )
             .as_bool()
@@ -3186,7 +3186,7 @@ mod tests {
 
     #[test]
     fn custom_caption_requests_the_window_menu_at_the_release_point() -> anyhow::Result<()> {
-        use crate::messages::WM_GPUI_SHOW_WINDOW_MENU;
+        use crate::messages::WM_MAUI_SHOW_WINDOW_MENU;
         use crate::util::HiLoWord;
         use maui::DispatchEventResult;
         use windows::Win32::{
@@ -3207,8 +3207,8 @@ mod tests {
                         PeekMessageW(
                             &mut msg,
                             Some(hwnd),
-                            WM_GPUI_SHOW_WINDOW_MENU,
-                            WM_GPUI_SHOW_WINDOW_MENU,
+                            WM_MAUI_SHOW_WINDOW_MENU,
+                            WM_MAUI_SHOW_WINDOW_MENU,
                             PM_REMOVE,
                         )
                     }
@@ -3672,14 +3672,14 @@ mod tests {
     }
 
     fn maximize(hwnd: super::HWND) {
-        // SAFETY: ShowWindow runs on the test HWND's owner thread outside a GPUI update.
+        // SAFETY: ShowWindow runs on the test HWND's owner thread outside a MAUI update.
         unsafe {
             let _ = super::ShowWindow(hwnd, super::SW_MAXIMIZE);
         }
     }
 
     fn restore(hwnd: super::HWND) {
-        // SAFETY: Restore the test's live HWND outside the GPUI update without taking focus.
+        // SAFETY: Restore the test's live HWND outside the MAUI update without taking focus.
         unsafe {
             let _ = super::ShowWindow(hwnd, super::SW_SHOWNOACTIVATE);
         }
@@ -3831,7 +3831,7 @@ mod tests {
         update: impl FnOnce(&mut maui::Window),
     ) {
         cx.update(|window, _| update(window)).unwrap();
-        // Window operations run on the foreground queue after the GPUI update.
+        // Window operations run on the foreground queue after the MAUI update.
         cx.foreground_executor().spawn(async {}).await;
     }
 

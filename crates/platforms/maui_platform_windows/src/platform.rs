@@ -45,9 +45,9 @@ use crate::display::WindowsDisplay;
 use crate::graphics::{GraphicsSession, WINDOWING_REQUIRES_D3D11, WindowGraphics};
 use crate::keyboard::WindowsKeyboardLayout;
 use crate::messages::{
-    WM_GPUI_DOCK_MENU_ACTION, WM_GPUI_FORCE_UPDATE_WINDOW, WM_GPUI_GPU_DEVICE_LOST,
-    WM_GPUI_KEYBOARD_LAYOUT_CHANGED, WM_GPUI_REFRESH_CURSOR,
-    WM_GPUI_TASK_DISPATCHED_ON_MAIN_THREAD,
+    WM_MAUI_DOCK_MENU_ACTION, WM_MAUI_FORCE_UPDATE_WINDOW, WM_MAUI_GPU_DEVICE_LOST,
+    WM_MAUI_KEYBOARD_LAYOUT_CHANGED, WM_MAUI_REFRESH_CURSOR,
+    WM_MAUI_TASK_DISPATCHED_ON_MAIN_THREAD,
 };
 use crate::system_notifications::SystemNotificationState;
 use crate::util::{
@@ -263,7 +263,7 @@ impl WindowsPlatform {
         }
         let handle = result?;
 
-        let disable_direct_composition = std::env::var("GPUI_DISABLE_DIRECT_COMPOSITION")
+        let disable_direct_composition = std::env::var("MAUI_DISABLE_DIRECT_COMPOSITION")
             .is_ok_and(|value| value == "true" || value == "1");
         let foreground_executor = inner.foreground.executor().clone();
         let system_notifications =
@@ -310,7 +310,7 @@ impl WindowsPlatform {
         unsafe {
             PostMessageW(
                 Some(self.handle),
-                WM_GPUI_REFRESH_CURSOR,
+                WM_MAUI_REFRESH_CURSOR,
                 WPARAM(self.inner.validation_number),
                 LPARAM(0),
             )
@@ -372,7 +372,7 @@ impl WindowsPlatform {
             unsafe {
                 SendMessageW(
                     platform_window.as_raw(),
-                    WM_GPUI_GPU_DEVICE_LOST,
+                    WM_MAUI_GPU_DEVICE_LOST,
                     Some(validation_number),
                     Some(LPARAM(std::ptr::from_ref(recovered) as isize)),
                 );
@@ -381,7 +381,7 @@ impl WindowsPlatform {
             unsafe {
                 SendMessageW(
                     platform_window.as_raw(),
-                    WM_GPUI_FORCE_UPDATE_WINDOW,
+                    WM_MAUI_FORCE_UPDATE_WINDOW,
                     Some(validation_number),
                     None,
                 );
@@ -558,13 +558,13 @@ impl Platform for WindowsPlatform {
             return;
         };
         let script = r#"
-            $pidToWaitFor = $env:GPUI_RESTART_PID
-            $exePath = $env:GPUI_RESTART_EXECUTABLE
-            $argumentList = $env:GPUI_RESTART_ARGUMENTS
+            $pidToWaitFor = $env:MAUI_RESTART_PID
+            $exePath = $env:MAUI_RESTART_EXECUTABLE
+            $argumentList = $env:MAUI_RESTART_ARGUMENTS
 
-            [Environment]::SetEnvironmentVariable("GPUI_RESTART_PID", $null)
-            [Environment]::SetEnvironmentVariable("GPUI_RESTART_EXECUTABLE", $null)
-            [Environment]::SetEnvironmentVariable("GPUI_RESTART_ARGUMENTS", $null)
+            [Environment]::SetEnvironmentVariable("MAUI_RESTART_PID", $null)
+            [Environment]::SetEnvironmentVariable("MAUI_RESTART_EXECUTABLE", $null)
+            [Environment]::SetEnvironmentVariable("MAUI_RESTART_ARGUMENTS", $null)
 
             while ($true) {
                 $process = Get-Process -Id $pidToWaitFor -ErrorAction SilentlyContinue
@@ -596,9 +596,9 @@ impl Platform for WindowsPlatform {
                 command
                     .arg("-command")
                     .arg(script)
-                    .env("GPUI_RESTART_PID", pid.to_string())
-                    .env("GPUI_RESTART_EXECUTABLE", app_path)
-                    .env("GPUI_RESTART_ARGUMENTS", arguments);
+                    .env("MAUI_RESTART_PID", pid.to_string())
+                    .env("MAUI_RESTART_EXECUTABLE", app_path)
+                    .env("MAUI_RESTART_ARGUMENTS", arguments);
                 #[allow(
                     clippy::disallowed_methods,
                     reason = "We are restarting ourselves, using std command thus is fine"
@@ -1000,7 +1000,7 @@ impl Platform for WindowsPlatform {
         unsafe {
             PostMessageW(
                 Some(self.handle),
-                WM_GPUI_DOCK_MENU_ACTION,
+                WM_MAUI_DOCK_MENU_ACTION,
                 WPARAM(self.inner.validation_number),
                 LPARAM(action as isize),
             )
@@ -1104,13 +1104,13 @@ impl WindowsPlatformInner {
         lparam: LPARAM,
     ) -> LRESULT {
         let handled = match msg {
-            WM_GPUI_REFRESH_CURSOR
-            | WM_GPUI_TASK_DISPATCHED_ON_MAIN_THREAD
-            | WM_GPUI_DOCK_MENU_ACTION
-            | WM_GPUI_KEYBOARD_LAYOUT_CHANGED => self.handle_gpui_events(msg, wparam, lparam),
+            WM_MAUI_REFRESH_CURSOR
+            | WM_MAUI_TASK_DISPATCHED_ON_MAIN_THREAD
+            | WM_MAUI_DOCK_MENU_ACTION
+            | WM_MAUI_KEYBOARD_LAYOUT_CHANGED => self.handle_maui_events(msg, wparam, lparam),
             #[cfg(feature = "d3d11")]
-            WM_GPUI_FORCE_UPDATE_WINDOW | WM_GPUI_GPU_DEVICE_LOST => {
-                self.handle_gpui_events(msg, wparam, lparam)
+            WM_MAUI_FORCE_UPDATE_WINDOW | WM_MAUI_GPU_DEVICE_LOST => {
+                self.handle_maui_events(msg, wparam, lparam)
             }
             WM_POWERBROADCAST => self.handle_power_broadcast(wparam, lparam),
             WM_DISPLAYCHANGE => self.handle_display_change(),
@@ -1125,30 +1125,30 @@ impl WindowsPlatformInner {
         }
     }
 
-    fn handle_gpui_events(&self, message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
+    fn handle_maui_events(&self, message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
         if wparam.0 != self.validation_number {
             log::error!("Wrong validation number while processing message: {message}");
             return None;
         }
         match message {
             #[cfg(feature = "d3d11")]
-            WM_GPUI_FORCE_UPDATE_WINDOW => {
+            WM_MAUI_FORCE_UPDATE_WINDOW => {
                 self.broadcast_recovery_message(message, lparam);
                 Some(0)
             }
-            WM_GPUI_REFRESH_CURSOR => {
+            WM_MAUI_REFRESH_CURSOR => {
                 self.refresh_cursor();
                 Some(0)
             }
-            WM_GPUI_TASK_DISPATCHED_ON_MAIN_THREAD => {
+            WM_MAUI_TASK_DISPATCHED_ON_MAIN_THREAD => {
                 self.foreground
                     .handle_wake(Duration::from_millis(10), || self.pump_paint_and_input());
                 Some(0)
             }
-            WM_GPUI_DOCK_MENU_ACTION => self.handle_dock_action_event(lparam.0 as _),
-            WM_GPUI_KEYBOARD_LAYOUT_CHANGED => self.handle_keyboard_layout_change(),
+            WM_MAUI_DOCK_MENU_ACTION => self.handle_dock_action_event(lparam.0 as _),
+            WM_MAUI_KEYBOARD_LAYOUT_CHANGED => self.handle_keyboard_layout_change(),
             #[cfg(feature = "d3d11")]
-            WM_GPUI_GPU_DEVICE_LOST => self.handle_device_lost(lparam),
+            WM_MAUI_GPU_DEVICE_LOST => self.handle_device_lost(lparam),
             _ => unreachable!(),
         }
     }
@@ -1316,7 +1316,7 @@ impl WindowsPlatformInner {
         self.state
             .graphics
             .replace(Some(WindowGraphics::D3D11(graphics.clone())));
-        self.broadcast_recovery_message(WM_GPUI_GPU_DEVICE_LOST, lparam);
+        self.broadcast_recovery_message(WM_MAUI_GPU_DEVICE_LOST, lparam);
         Some(0)
     }
 
@@ -1655,7 +1655,7 @@ mod tests {
 
     #[test]
     fn foreground_wakes_coalesce_across_resize_and_repost_after_yield() -> anyhow::Result<()> {
-        use crate::messages::WM_GPUI_TASK_DISPATCHED_ON_MAIN_THREAD as WAKE;
+        use crate::messages::WM_MAUI_TASK_DISPATCHED_ON_MAIN_THREAD as WAKE;
         use std::{cell::Cell, rc::Rc, time::Duration};
         use windows::Win32::UI::WindowsAndMessaging::{
             DispatchMessageW, MSG, PM_REMOVE, PeekMessageW,
@@ -2141,7 +2141,7 @@ mod tests {
     #[test]
     #[allow(clippy::disallowed_methods)]
     fn test_winrt_factories_survive_sequential_platform_lifetimes() {
-        const CHILD_ENV: &str = "GPUI_WINRT_FACTORY_CHILD";
+        const CHILD_ENV: &str = "MAUI_WINRT_FACTORY_CHILD";
         const COMPLETED: &str = "Both WinRT platform lifetimes completed";
 
         if std::env::var_os(CHILD_ENV).is_some() {

@@ -3,7 +3,7 @@
 //! Toast calls are cross-process COM calls that can wait on the notification
 //! platform. A single task on a dedicated thread in the multithreaded
 //! apartment owns the notifier so those waits never block the UI thread, and so COM doesn't
-//! dispatch GPUI's window messages while the app is being updated. The task
+//! dispatch MAUI's window messages while the app is being updated. The task
 //! handles commands in order, so a dismissal never overtakes the toast it
 //! dismisses.
 
@@ -189,7 +189,7 @@ impl Toasts {
         let document = toast_document(&notification)?;
         let toast = ToastNotification::CreateToastNotification(&document)?;
         // Windows caps toast tags at 64 characters (post-Creators Update),
-        // so hash the arbitrary GPUI tag down to a fixed-width value.
+        // so hash the arbitrary MAUI tag down to a fixed-width value.
         let tag = {
             let mut hasher = DefaultHasher::new();
             notification.tag.hash(&mut hasher);

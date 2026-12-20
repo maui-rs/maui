@@ -17,7 +17,7 @@ use windows::Win32::{
     UI::WindowsAndMessaging::PostMessageW,
 };
 
-use crate::messages::WM_GPUI_PRESENTABILITY_CHANGED;
+use crate::messages::WM_MAUI_PRESENTABILITY_CHANGED;
 use crate::window::{WindowsWindowInner, is_window_presentable};
 use crate::wrapper::SafeHwnd;
 
@@ -133,7 +133,7 @@ impl VsyncWindows {
                 unsafe {
                     PostMessageW(
                         Some(hwnd),
-                        WM_GPUI_PRESENTABILITY_CHANGED,
+                        WM_MAUI_PRESENTABILITY_CHANGED,
                         WPARAM(self.validation_number),
                         LPARAM(0),
                     )

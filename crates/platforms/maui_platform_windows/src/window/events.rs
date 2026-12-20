@@ -22,10 +22,10 @@ use crate::display::WindowsDisplay;
 use crate::graphics::GraphicsSession;
 use crate::keyboard::{current_capslock, current_modifiers, parse_normal_key};
 #[cfg(feature = "d3d11")]
-use crate::messages::WM_GPUI_GPU_DEVICE_LOST;
+use crate::messages::WM_MAUI_GPU_DEVICE_LOST;
 use crate::messages::{
-    WM_GPUI_FORCE_UPDATE_WINDOW, WM_GPUI_KEYBOARD_LAYOUT_CHANGED, WM_GPUI_PRESENTABILITY_CHANGED,
-    WM_GPUI_SHOW_WINDOW_MENU, WM_GPUI_START_EXTERNAL_DRAG,
+    WM_MAUI_FORCE_UPDATE_WINDOW, WM_MAUI_KEYBOARD_LAYOUT_CHANGED, WM_MAUI_PRESENTABILITY_CHANGED,
+    WM_MAUI_SHOW_WINDOW_MENU, WM_MAUI_START_EXTERNAL_DRAG,
 };
 use crate::util::{HiLoWord, configure_dwm_dark_mode, logical_point, system_appearance};
 use crate::window::{
@@ -63,7 +63,7 @@ impl WindowsWindowInner {
         match msg {
             // `DefWindowProc` answers `MA_NOACTIVATE` for a left click on `HTCAPTION`.
             // The activation is only triggered when `DefWindowProc` handles the following `WM_NCLBUTTONDOWN`.
-            // The GPUI event is dispatched in between, so a click handler runs while `active_window` is still
+            // The MAUI event is dispatched in between, so a click handler runs while `active_window` is still
             // whichever window was active before the click. If that handler consumes the
             // press, `DefWindowProc` never sees it, so the window is never activated at all.
             // So, let's eagerly activate the window.
@@ -143,12 +143,12 @@ impl WindowsWindowInner {
             WM_SHOWWINDOW => self.handle_window_visibility_changed(handle, wparam),
             DM_POINTERHITTEST => self.handle_dm_pointer_hit_test(wparam),
             WM_GETOBJECT => self.handle_wm_getobject(wparam, lparam),
-            WM_GPUI_PRESENTABILITY_CHANGED => self.handle_presentability_changed(wparam),
-            WM_GPUI_FORCE_UPDATE_WINDOW
-            | WM_GPUI_SHOW_WINDOW_MENU
-            | WM_GPUI_START_EXTERNAL_DRAG => self.handle_gpui_events(handle, msg, wparam, lparam),
+            WM_MAUI_PRESENTABILITY_CHANGED => self.handle_presentability_changed(wparam),
+            WM_MAUI_FORCE_UPDATE_WINDOW
+            | WM_MAUI_SHOW_WINDOW_MENU
+            | WM_MAUI_START_EXTERNAL_DRAG => self.handle_maui_events(handle, msg, wparam, lparam),
             #[cfg(feature = "d3d11")]
-            WM_GPUI_GPU_DEVICE_LOST => self.handle_gpui_events(handle, msg, wparam, lparam),
+            WM_MAUI_GPU_DEVICE_LOST => self.handle_maui_events(handle, msg, wparam, lparam),
             _ => None,
         }
     }
@@ -271,7 +271,7 @@ impl WindowsWindowInner {
             }
         }
 
-        // DefWindowProcW would destroy the HWND before GPUI processes the close.
+        // DefWindowProcW would destroy the HWND before MAUI processes the close.
         // Leave native destruction to WindowsWindow::drop.
         if let Some(callback) = self.state.callbacks.close.take() {
             callback();
@@ -346,7 +346,7 @@ impl WindowsWindowInner {
     fn handle_mouse_leave_msg(&self, handle: HWND) -> Option<isize> {
         self.state.mouse_tracking.set(false);
         // WM_MOUSELEAVE is sent when the mouse moves between the client and non-client area.
-        // GPUI handles input in both, so it shouldn't count as leaving the window.
+        // MAUI handles input in both, so it shouldn't count as leaving the window.
         let mut cursor = POINT::default();
         if unsafe { GetCursorPos(&mut cursor) }.is_ok()
             && unsafe { WindowFromPoint(cursor) } == handle
@@ -585,7 +585,7 @@ impl WindowsWindowInner {
         if !result.is_some_and(|result| result.propagate) || self.destroyed.get() {
             return Some(0);
         }
-        // MouseUp updates GPUI's hitboxes before we resolve the native resize border.
+        // MouseUp updates MAUI's hitboxes before we resolve the native resize border.
         let released_on = nc_hit.or_else(|| {
             let mut screen = position;
             // SAFETY: The message's HWND is live and screen is writable.
@@ -1040,7 +1040,7 @@ impl WindowsWindowInner {
         Some(0)
     }
 
-    // Windows can deliver `WM_DISPLAYCHANGE` and `WM_MOVE` while GPUI is
+    // Windows can deliver `WM_DISPLAYCHANGE` and `WM_MOVE` while MAUI is
     // updating a window (e.g. a clipboard read during a draw pumps sent
     // messages), so report the change after that update completes.
     fn set_display(self: &Rc<Self>, display: WindowsDisplay) {
@@ -1421,7 +1421,7 @@ impl WindowsWindowInner {
         unsafe {
             PostMessageW(
                 Some(self.resources.platform_window_handle),
-                WM_GPUI_KEYBOARD_LAYOUT_CHANGED,
+                WM_MAUI_KEYBOARD_LAYOUT_CHANGED,
                 WPARAM(self.resources.validation_number),
                 LPARAM(0),
             )
@@ -1453,7 +1453,7 @@ impl WindowsWindowInner {
         Some(0)
     }
 
-    // The window procedure can run while GPUI is updating this window (e.g.
+    // The window procedure can run while MAUI is updating this window (e.g.
     // `ShowWindow` from an action handler), so deliver observers after that
     // update completes, as activation does. The state is read at delivery so
     // a burst of messages collapses to the final value.
@@ -1478,7 +1478,7 @@ impl WindowsWindowInner {
             .detach();
     }
 
-    fn handle_gpui_events(
+    fn handle_maui_events(
         self: &Rc<Self>,
         handle: HWND,
         message: u32,
@@ -1489,11 +1489,11 @@ impl WindowsWindowInner {
             return None;
         }
         match message {
-            WM_GPUI_FORCE_UPDATE_WINDOW => self.draw_window(handle, true),
+            WM_MAUI_FORCE_UPDATE_WINDOW => self.draw_window(handle, true),
             #[cfg(feature = "d3d11")]
-            WM_GPUI_GPU_DEVICE_LOST => self.handle_device_lost(lparam),
-            WM_GPUI_START_EXTERNAL_DRAG => self.handle_start_external_drag(handle),
-            WM_GPUI_SHOW_WINDOW_MENU => {
+            WM_MAUI_GPU_DEVICE_LOST => self.handle_device_lost(lparam),
+            WM_MAUI_START_EXTERNAL_DRAG => self.handle_start_external_drag(handle),
+            WM_MAUI_SHOW_WINDOW_MENU => {
                 self.show_system_menu(handle, lparam);
                 Some(0)
             }
@@ -1552,7 +1552,7 @@ impl WindowsWindowInner {
     fn handle_start_external_drag(self: &Rc<Self>, handle: HWND) -> Option<isize> {
         let global = self.state.pending_external_drag.take()?;
         start_file_drag(handle, global).log_err();
-        // GPUI handed its drag to the platform when it accepted this drag, and only `Ended`
+        // MAUI handed its drag to the platform when it accepted this drag, and only `Ended`
         // gives it back. When this message is handled in a nested message loop while the
         // input callback is running, deliver `Ended` once that update completes instead.
         let ended = PlatformInput::FileDrop(FileDropEvent::Ended);
@@ -1591,7 +1591,7 @@ impl WindowsWindowInner {
             panic!("Device lost: {err}");
         }
         // Make sure the first `draw_window` after recovery (whether it comes
-        // from the forced WM_GPUI_FORCE_UPDATE_WINDOW or a stray WM_PAINT in
+        // from the forced WM_MAUI_FORCE_UPDATE_WINDOW or a stray WM_PAINT in
         // between) is treated as a forced render so it both clears
         // `skip_draws` and bypasses the view cache.
         self.state.force_render_pending.set(true);

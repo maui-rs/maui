@@ -23,7 +23,7 @@ use windows::Win32::{
     UI::WindowsAndMessaging::PostMessageW,
 };
 
-use crate::messages::WM_GPUI_TASK_DISPATCHED_ON_MAIN_THREAD;
+use crate::messages::WM_MAUI_TASK_DISPATCHED_ON_MAIN_THREAD;
 use crate::wrapper::SafeHwnd;
 use maui::{
     ForegroundExecutor, PlatformDispatcher, Priority, PriorityQueueReceiver, PriorityQueueSender,
@@ -122,7 +122,7 @@ impl WindowsDispatcher {
         unsafe {
             PostMessageW(
                 Some(self.platform_window_handle.as_raw()),
-                WM_GPUI_TASK_DISPATCHED_ON_MAIN_THREAD,
+                WM_MAUI_TASK_DISPATCHED_ON_MAIN_THREAD,
                 WPARAM(self.validation_number),
                 LPARAM(0),
             )

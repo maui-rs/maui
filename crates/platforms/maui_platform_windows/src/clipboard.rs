@@ -25,9 +25,9 @@ use maui::{
 const DRAGDROP_GET_FILES_COUNT: u32 = 0xFFFFFFFF;
 
 static CLIPBOARD_HASH_FORMAT: LazyLock<u32> =
-    LazyLock::new(|| register_clipboard_format(windows::core::w!("GPUI internal text hash")));
+    LazyLock::new(|| register_clipboard_format(windows::core::w!("MAUI internal text hash")));
 static CLIPBOARD_METADATA_FORMAT: LazyLock<u32> =
-    LazyLock::new(|| register_clipboard_format(windows::core::w!("GPUI internal metadata")));
+    LazyLock::new(|| register_clipboard_format(windows::core::w!("MAUI internal metadata")));
 static CLIPBOARD_PNG_FORMAT: LazyLock<u32> =
     LazyLock::new(|| register_clipboard_format(windows::core::w!("PNG")));
 
@@ -517,7 +517,7 @@ mod tests {
 
     #[test]
     fn image_format_registration_round_trips_native_and_custom_types() {
-        let custom = ImageFormat::from_mime_type("image/x-gpui-test").unwrap();
+        let custom = ImageFormat::from_mime_type("image/x-maui-test").unwrap();
         for format in [
             ImageFormat::PNG,
             ImageFormat::JPEG,
