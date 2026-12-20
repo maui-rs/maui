@@ -1,6 +1,8 @@
 package dev.maui
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.os.Bundle
 import android.view.*
 import dev.maui.generated.MauiPlugins
@@ -8,7 +10,10 @@ import dev.maui.generated.MauiPluginHost
 
 open class MauiActivity : Activity(), SurfaceHolder.Callback, Choreographer.FrameCallback {
     private external fun connect(surface: Surface, width: Int, height: Int, scale: Float): Boolean
-    private external fun frame()
+    private external fun frame(): Int
+    private external fun editShortcut(command: Int): Boolean
+    private external fun clipboardText(): String?
+    private external fun clipboardResult(id: Int, status: Int, text: String?)
     private external fun lifecycle(event: Int)
     private external fun touch(action: Int, id: Int, x: Float, y: Float)
 
@@ -67,10 +72,62 @@ open class MauiActivity : Activity(), SurfaceHolder.Callback, Choreographer.Fram
             choreographer.postFrameCallback(this)
         }
     }
+    override fun onKeyShortcut(keyCode: Int, event: KeyEvent): Boolean {
+        if (currentOwner && resumed && connected && event.hasModifiers(KeyEvent.META_CTRL_ON)) {
+            val key = when (keyCode) {
+                KeyEvent.KEYCODE_A -> 'a'
+                KeyEvent.KEYCODE_C -> 'c'
+                KeyEvent.KEYCODE_X -> 'x'
+                KeyEvent.KEYCODE_V -> 'v'
+                else -> return super.onKeyShortcut(keyCode, event)
+            }
+            if (editShortcut(key.code)) return true
+        }
+        return super.onKeyShortcut(keyCode, event)
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (currentOwner && resumed && connected && event.hasNoModifiers()) {
+            val key = when (keyCode) {
+                KeyEvent.KEYCODE_COPY -> 'c'
+                KeyEvent.KEYCODE_CUT -> 'x'
+                KeyEvent.KEYCODE_PASTE -> 'v'
+                else -> return super.onKeyDown(keyCode, event)
+            }
+            if (editShortcut(key.code)) return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    private fun transferClipboard(command: Int) {
+        val id = kotlin.math.abs(command)
+        try {
+            val clipboard = getSystemService(CLIPBOARD_SERVICE) as? ClipboardManager
+                ?: return clipboardResult(id, 1, null)
+            if (command < 0) {
+                val text = clipboardText() ?: return clipboardResult(id, 4, null)
+                clipboard.setPrimaryClip(ClipData.newPlainText("MAUI", text))
+                clipboardResult(id, 0, null)
+            } else {
+                if (!hasWindowFocus()) return clipboardResult(id, 2, null)
+                val clip = clipboard.primaryClip
+                if (clip == null || clip.itemCount == 0) return clipboardResult(id, 0, null)
+                // Do not implicitly open a content URI or launch an Intent.
+                val text = clip.getItemAt(0).text?.toString()
+                clipboardResult(id, if (text == null) 3 else 0, text)
+            }
+        } catch (_: SecurityException) {
+            clipboardResult(id, 2, null)
+        } catch (_: RuntimeException) {
+            clipboardResult(id, 4, null)
+        }
+    }
+
     override fun doFrame(time: Long) {
         pending = false
         if (currentOwner && connected && resumed) {
-            frame()
+            val command = frame()
+            if (command != 0) transferClipboard(command)
             schedule()
         }
     }

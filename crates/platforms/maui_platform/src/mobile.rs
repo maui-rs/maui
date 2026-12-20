@@ -3,7 +3,7 @@
 use anyhow::{Result, anyhow, ensure};
 use futures::channel::oneshot;
 use maui::*;
-use maui_renderer_wgpu::{CosmicTextSystem, GpuContext, WgpuRenderer, WgpuSurfaceConfig};
+
 use raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle as RawHandle,
 };
@@ -17,27 +17,33 @@ use std::{
 };
 
 cfg_select! {
-    target_os="android" => {
-        use maui_platform_android::{AndroidWindow as Native, system_font_paths};
-        const UI_FONTS: &[&str] = &["Roboto", "Noto Sans"];
-        const OS: OperatingSystem = OperatingSystem::Android;
+    any(target_os = "tvos", target_os = "watchos") => {
+        mod apple;
+        use apple::{OS, Surface};
+        pub(crate) use apple::text_system;
+        use maui_platform_apple::AppleDispatcher as Dispatcher;
     },
     _ => {
-        use maui_platform_ohos::{OhosWindow as Native, system_font_paths};
-        const UI_FONTS: &[&str] = &["HarmonyOS Sans", "HarmonyOS Sans SC", "Huawei Sans", "Noto Sans"];
-        const OS: OperatingSystem = OperatingSystem::Ohos;
+        mod gpu;
+        use gpu::{OS, Surface, Native};
+        pub(crate) use gpu::text_system;
+        use maui::ThreadedDispatcher as Dispatcher;
     }
 }
 
+#[cfg(target_env = "ohos")]
+#[doc(hidden)]
+pub mod ohos;
+
 struct Host {
     // The dispatcher owns a worker pool. Keep it across Activity recreation.
-    dispatcher: Arc<ThreadedDispatcher>,
+    dispatcher: Arc<Dispatcher>,
     platform: RefCell<Option<Rc<Mobile>>>,
     app: RefCell<Option<ApplicationHandle>>,
 }
 thread_local! {
     static HOST: Host = Host {
-        dispatcher: Arc::new(ThreadedDispatcher::new()),
+        dispatcher: Arc::new(Dispatcher::new()),
         platform: RefCell::default(),
         app: RefCell::default(),
     };
@@ -54,13 +60,6 @@ impl Metrics {
             px(self.pixels.width.0 as f32 / self.scale),
             px(self.pixels.height.0 as f32 / self.scale),
         )
-    }
-    fn config(self) -> WgpuSurfaceConfig {
-        WgpuSurfaceConfig {
-            size: self.pixels,
-            transparent: false,
-            preferred_present_mode: None,
-        }
     }
 }
 
@@ -82,19 +81,27 @@ impl PlatformDisplay for Display {
 }
 
 type Callback<F> = RefCell<Option<Box<F>>>;
+#[cfg(any(target_os = "android", target_env = "ohos"))]
+#[doc(hidden)]
+pub mod clipboard;
+
 struct Mobile {
-    // Drop the GPU surface before the retained native window.
-    renderer: RefCell<Option<WgpuRenderer>>,
-    context: GpuContext,
-    native: RefCell<Option<Native>>,
+    #[cfg(any(target_os = "android", target_env = "ohos"))]
+    clipboard: HostClipboard,
+    surface: Surface,
+    #[cfg(any(target_os = "tvos", target_os = "watchos"))]
+    launch: RefCell<Option<Box<dyn FnOnce()>>>,
     display: Rc<Display>,
-    text: Arc<CosmicTextSystem>,
+    text: Arc<dyn PlatformTextSystem>,
     executor: ForegroundExecutor,
     handle: Cell<Option<AnyWindowHandle>>,
     active: Cell<bool>,
     foreground: Cell<bool>,
     dirty: Cell<bool>,
-    pending: RefCell<Vec<TouchEvent>>,
+    pending: RefCell<Vec<PlatformInput>>,
+    input_handler: RefCell<Option<PlatformInputHandler>>,
+    #[cfg(target_env = "ohos")]
+    peripherals: ohos::Input,
     frame: Callback<dyn FnMut(RequestFrameOptions)>,
     input: Callback<dyn FnMut(PlatformInput) -> DispatchEventResult>,
     resize: Callback<dyn FnMut(Size<Pixels>, f32)>,
@@ -104,32 +111,28 @@ struct Mobile {
     exit: Callback<dyn FnMut() -> bool>,
 }
 
-pub(crate) fn text_system() -> Arc<CosmicTextSystem> {
-    Arc::new(CosmicTextSystem::new_mobile(
-        system_font_paths(),
-        UI_FONTS,
-        "IBM Plex Sans",
-        include_bytes!("../fonts/IBMPlexSans-Regular.ttf"),
-    ))
-}
-
 impl Mobile {
     fn new() -> Self {
         Self {
-            renderer: Default::default(),
-            context: Default::default(),
-            native: Default::default(),
+            surface: Surface::default(),
+            #[cfg(any(target_os = "tvos", target_os = "watchos"))]
+            launch: Default::default(),
             display: Rc::new(Display(Cell::new(Metrics {
                 pixels: size(DevicePixels(1), DevicePixels(1)),
                 scale: 1.,
             }))),
             text: text_system(),
+            #[cfg(any(target_os = "android", target_env = "ohos"))]
+            clipboard: Default::default(),
             executor: ForegroundExecutor::new(HOST.with(|host| host.dispatcher.clone())),
             handle: Cell::new(None),
             active: Cell::new(false),
             foreground: Cell::new(false),
             dirty: Cell::new(true),
             pending: RefCell::default(),
+            input_handler: RefCell::default(),
+            #[cfg(target_env = "ohos")]
+            peripherals: Default::default(),
             frame: Default::default(),
             input: Default::default(),
             resize: Default::default(),
@@ -140,25 +143,9 @@ impl Mobile {
         }
     }
 
-    fn attach(&self, native: Native, metrics: Metrics) -> Result<()> {
-        let mut slot = self.renderer.borrow_mut();
-        if let Some(renderer) = slot.as_mut() {
-            renderer.unconfigure_surface();
-            let context = self.context.borrow();
-            let gpu = context.as_ref().ok_or_else(|| anyhow!("no mobile GPU"))?;
-            renderer.replace_surface(&native, metrics.config(), &gpu.instance)?;
-        } else {
-            *slot = Some(WgpuRenderer::new(
-                self.context.clone(),
-                &native,
-                metrics.config(),
-                None,
-            )?);
-        }
-        self.native.replace(Some(native));
+    fn resize_surface(&self, metrics: Metrics) {
         self.display.0.set(metrics);
         self.dirty.set(true);
-        Ok(())
     }
 
     fn activity(&self, active: bool) {
@@ -187,7 +174,7 @@ impl Mobile {
     }
 
     fn tick(&self) {
-        let available = self.native.borrow().is_some();
+        let available = self.surface.is_attached();
         self.activity(available && self.foreground.get());
         if !self.active.get() {
             return;
@@ -200,7 +187,10 @@ impl Mobile {
         let mut events = self.pending.take();
         if let Some(input) = self.input.borrow_mut().as_mut() {
             for event in events.drain(..) {
-                input(PlatformInput::Touch(event));
+                #[cfg(target_env = "ohos")]
+                self.peripherals.dispatch(event, input, &self.input_handler);
+                #[cfg(not(target_env = "ohos"))]
+                input(event);
             }
         }
         if self.pending.borrow().is_empty() {
@@ -218,12 +208,18 @@ impl Mobile {
 }
 
 pub(crate) fn current_platform() -> Rc<dyn Platform> {
-    session().unwrap_or_else(|| Rc::new(Mobile::new()))
+    session().unwrap_or_else(|| {
+        let platform = Rc::new(Mobile::new());
+        #[cfg(any(target_os = "tvos", target_os = "watchos"))]
+        HOST.with(|host| host.platform.replace(Some(platform.clone())));
+        platform
+    })
 }
 fn session() -> Option<Rc<Mobile>> {
     HOST.with(|host| host.platform.borrow().clone())
 }
 
+#[cfg(any(target_os = "android", target_env = "ohos"))]
 /// Called on the host UI queue with a live native window. A recreated surface
 /// reuses the application, atlas and device.
 ///
@@ -249,10 +245,13 @@ pub unsafe fn connect(
     // SAFETY: the host retains its reference for the entire connect call.
     let native = unsafe { Native::retain(ptr) }.map_err(|_| anyhow!("invalid native window"))?;
     if let Some(platform) = session() {
-        return platform.attach(native, metrics);
+        platform.surface.attach(native, metrics)?;
+        platform.resize_surface(metrics);
+        return Ok(());
     }
     let platform = Rc::new(Mobile::new());
-    platform.attach(native, metrics)?;
+    platform.surface.attach(native, metrics)?;
+    platform.resize_surface(metrics);
     HOST.with(|host| {
         host.platform.replace(Some(platform.clone()));
         let app = Application::with_platform(platform).run_embedded(launch);
@@ -263,6 +262,7 @@ pub unsafe fn connect(
 
 /// Deliver deferred UI work from the host display scheduler.
 pub fn frame() {
+    #[cfg(any(target_os = "android", target_env = "ohos"))]
     HOST.with(|host| host.dispatcher.run_ready_main_tasks());
     if let Some(p) = session() {
         p.tick()
@@ -288,27 +288,49 @@ pub fn touch(action: i32, id: i32, x: f32, y: f32) {
         position: point(px(x / scale), px(y / scale)),
         ..Default::default()
     };
-    p.pending.borrow_mut().push(event);
+    p.pending.borrow_mut().push(PlatformInput::Touch(event));
 }
+/// A watch crown scrolls the viewport under its center in logical pixels.
+#[cfg(any(target_os = "watchos", target_env = "ohos"))]
+pub fn crown(delta: f32) {
+    if !delta.is_finite() || delta == 0. {
+        return;
+    }
+    let Some(p) = session() else { return };
+    let event = ScrollEvent {
+        position: p.display.bounds().center(),
+        delta: ScrollDelta::Pixels(point(px(0.), px(delta))),
+        modifiers: Modifiers::default(),
+        touch_phase: TouchPhase::Moved,
+        source: ScrollSource::Pointer,
+    };
+    p.pending.borrow_mut().push(PlatformInput::Scroll(event));
+}
+
 /// Invoked from the host's scheduled foreground task, outside native OS callbacks.
 pub fn lifecycle(event: i32) {
     let Some(p) = session() else { return };
+    #[cfg(any(target_os = "android", target_env = "ohos"))]
+    if matches!(event, 0 | 2 | 3) {
+        p.clipboard.cancel_all();
+    }
     match event {
         0 => {
             p.foreground.set(false);
             p.activity(false);
             p.pending.borrow_mut().clear();
+            #[cfg(target_env = "ohos")]
+            p.peripherals.reset();
         }
         1 => {
             p.foreground.set(true);
             p.dirty.set(true);
         }
         2 => {
-            if let Some(renderer) = p.renderer.borrow_mut().as_mut() {
-                renderer.unconfigure_surface()
-            }
-            p.native.take();
+            p.surface.detach();
             p.pending.borrow_mut().clear();
+            #[cfg(target_env = "ohos")]
+            p.peripherals.reset();
         }
         3 => {
             p.activity(false);
@@ -359,6 +381,12 @@ impl Platform for Mobile {
         self.text.clone()
     }
     fn run(&self, f: Box<dyn FnOnce()>) {
+        #[cfg(any(target_os = "tvos", target_os = "watchos"))]
+        {
+            self.launch.replace(Some(f));
+            apple::run();
+        }
+        #[cfg(any(target_os = "android", target_env = "ohos"))]
         f()
     }
     fn quit(&self) {
@@ -387,14 +415,13 @@ impl Platform for Mobile {
             "mobile hosts support one window"
         );
         ensure!(
-            self.renderer.borrow().is_some(),
+            self.surface.is_attached(),
             "a native mobile surface must be attached first"
         );
         self.handle.set(Some(handle));
         // The host installs this reference before invoking the launch closure.
         Ok(Box::new(MobileWindow(
             session().ok_or_else(|| anyhow!("missing mobile host"))?,
-            None,
         )))
     }
     fn window_appearance(&self) -> WindowAppearance {
@@ -446,7 +473,20 @@ impl Platform for Mobile {
     fn read_from_clipboard(&self) -> Option<ClipboardItem> {
         None
     }
-    fn write_to_clipboard_async(&self, _: ClipboardItem) -> Task<Result<(), ClipboardError>> {
+    fn read_from_clipboard_async(&self) -> Task<Result<Option<ClipboardItem>, ClipboardError>> {
+        #[cfg(any(target_os = "android", target_env = "ohos"))]
+        if self.foreground.get() {
+            return self.clipboard.read(&self.executor);
+        }
+        Task::ready(Err(ClipboardError::Unavailable))
+    }
+    fn write_to_clipboard_async(&self, item: ClipboardItem) -> Task<Result<(), ClipboardError>> {
+        #[cfg(any(target_os = "android", target_env = "ohos"))]
+        if self.foreground.get() {
+            return self.clipboard.write(item, &self.executor);
+        }
+        #[cfg(any(target_os = "tvos", target_os = "watchos"))]
+        let _ = item;
         Task::ready(Err(ClipboardError::Unavailable))
     }
     #[cfg(target_env = "ohos")]
@@ -470,7 +510,7 @@ impl Platform for Mobile {
     fn on_keyboard_layout_change(&self, _: Box<dyn FnMut()>) {}
 }
 
-struct MobileWindow(Rc<Mobile>, Option<PlatformInputHandler>);
+struct MobileWindow(Rc<Mobile>);
 // A surface can disappear while the Rust window is still alive. Never lend a
 // raw handle that may outlive the current native surface.
 impl HasWindowHandle for MobileWindow {
@@ -508,19 +548,28 @@ impl PlatformWindow for MobileWindow {
         self.0.primary_display()
     }
     fn mouse_position(&self) -> Point<Pixels> {
-        Default::default()
+        cfg_select! {
+            target_env = "ohos" => self.0.peripherals.position.get(),
+            _ => Default::default()
+        }
     }
     fn modifiers(&self) -> Modifiers {
-        Default::default()
+        cfg_select! {
+            target_env = "ohos" => self.0.peripherals.modifiers.get(),
+            _ => Default::default()
+        }
     }
     fn capslock(&self) -> Capslock {
-        Default::default()
+        cfg_select! {
+            target_env = "ohos" => self.0.peripherals.capslock.get(),
+            _ => Default::default()
+        }
     }
     fn set_input_handler(&mut self, h: PlatformInputHandler) {
-        self.1 = Some(h)
+        self.0.input_handler.replace(Some(h));
     }
     fn take_input_handler(&mut self) -> Option<PlatformInputHandler> {
-        self.1.take()
+        self.0.input_handler.take()
     }
     fn prompt(
         &self,
@@ -543,7 +592,10 @@ impl PlatformWindow for MobileWindow {
         }
     }
     fn is_hovered(&self) -> bool {
-        false
+        cfg_select! {
+            target_env = "ohos" => self.0.peripherals.hovered.get(),
+            _ => false
+        }
     }
     fn background_appearance(&self) -> WindowBackgroundAppearance {
         WindowBackgroundAppearance::Opaque
@@ -579,33 +631,27 @@ impl PlatformWindow for MobileWindow {
     fn on_close(&self, _: Box<dyn FnOnce()>) {}
     fn on_appearance_changed(&self, _: Box<dyn FnMut()>) {}
     fn draw(&self, scene: &Scene) {
-        let mut renderer = self.0.renderer.borrow_mut();
-        if let Some(r) = renderer.as_mut()
-            && let Some(window) = self.0.native.borrow().as_ref()
-        {
-            if r.device_lost() && r.recover(window).is_err() {
-                self.0.dirty.set(true);
-                return;
-            }
-            if !r.draw(scene) {
-                self.0.dirty.set(true)
-            }
+        if !self.0.surface.draw(scene) {
+            self.0.dirty.set(true);
+            self.schedule_frame();
         }
     }
+    #[cfg(any(target_os = "tvos", target_os = "watchos"))]
+    fn frame_waker(&self) -> Option<Rc<dyn Fn()>> {
+        Some(Rc::new(apple::invalidate))
+    }
+    #[cfg(any(target_os = "tvos", target_os = "watchos"))]
+    fn schedule_frame(&self) {
+        apple::invalidate()
+    }
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
-        self.0
-            .renderer
-            .borrow()
-            .as_ref()
-            .expect("renderer exists while window is alive")
-            .sprite_atlas()
-            .clone()
+        self.0.surface.sprite_atlas()
     }
     fn is_subpixel_rendering_supported(&self) -> bool {
         false
     }
     fn gpu_specs(&self) -> Option<GpuSpecs> {
-        self.0.renderer.borrow().as_ref()?.gpu_specs()
+        self.0.surface.gpu_specs()
     }
     fn update_ime_position(&self, _: Bounds<Pixels>) {}
 }
@@ -614,6 +660,7 @@ impl PlatformWindow for MobileWindow {
 #[doc(hidden)]
 pub use maui_platform_android::with_surface;
 
+#[cfg(any(target_os = "android", target_env = "ohos"))]
 /// Bind the app's launch callback to the generated host. One entry per cdylib.
 #[macro_export]
 macro_rules! mobile_entry {
@@ -669,14 +716,100 @@ macro_rules! mobile_entry {
             pub extern "system" fn Java_dev_maui_MauiActivity_frame(
                 _: *mut c_void,
                 _: *mut c_void,
+            ) -> i32 {
+                mobile::frame();
+                mobile::clipboard::command()
+            }
+            #[cfg(target_os = "android")]
+            // SAFETY: JNI signature is declared on MauiActivity.
+            #[unsafe(no_mangle)]
+            pub extern "system" fn Java_dev_maui_MauiActivity_editShortcut(
+                _: *mut c_void,
+                _: *mut c_void,
+                command: i32,
+            ) -> u8 {
+                u8::from(mobile::clipboard::shortcut(command))
+            }
+            #[cfg(target_os = "android")]
+            // SAFETY: JNI signature is declared on MauiActivity.
+            #[unsafe(no_mangle)]
+            pub unsafe extern "system" fn Java_dev_maui_MauiActivity_clipboardText(
+                env: *mut c_void,
+                _: *mut c_void,
+            ) -> *mut c_void {
+                // SAFETY: the VM supplies this thread's JNIEnv.
+                unsafe { mobile::clipboard::text(env) }
+            }
+            #[cfg(target_os = "android")]
+            // SAFETY: JNI signature is declared on MauiActivity.
+            #[unsafe(no_mangle)]
+            pub unsafe extern "system" fn Java_dev_maui_MauiActivity_clipboardResult(
+                env: *mut c_void,
+                _: *mut c_void,
+                id: i32,
+                status: i32,
+                text: *mut c_void,
             ) {
-                mobile::frame()
+                // SAFETY: the VM keeps the local String reference live for this call.
+                unsafe { mobile::clipboard::complete(env, id, status, text) }
             }
             #[cfg(target_env = "ohos")]
             // SAFETY: unique symbol with the signature declared in the OHOS N-API module.
             #[unsafe(no_mangle)]
-            pub extern "C" fn maui_frame() {
-                mobile::frame()
+            pub extern "C" fn maui_pointer(
+                action: i32,
+                button: i32,
+                x: f32,
+                y: f32,
+                flags: u32,
+                dx: f32,
+                dy: f32,
+            ) {
+                mobile::ohos::pointer(action, button, x, y, flags, dx, dy)
+            }
+            #[cfg(target_env = "ohos")]
+            // SAFETY: unique symbol with the signature declared in the OHOS N-API module.
+            #[unsafe(no_mangle)]
+            pub extern "C" fn maui_key(down: bool, code: u32, unicode: u32, flags: u32) {
+                mobile::ohos::key(down, code, unicode, flags)
+            }
+            #[cfg(target_env = "ohos")]
+            // SAFETY: unique symbol with the signature declared in the OHOS N-API module.
+            #[unsafe(no_mangle)]
+            pub extern "C" fn maui_reset_input() {
+                mobile::ohos::reset_input()
+            }
+            #[cfg(target_env = "ohos")]
+            // SAFETY: unique symbol with the signature declared in the OHOS N-API module.
+            #[unsafe(no_mangle)]
+            pub extern "C" fn maui_crown(delta: f32) {
+                mobile::crown(delta)
+            }
+            #[cfg(target_env = "ohos")]
+            // SAFETY: unique symbol with the signature declared in the OHOS N-API module.
+            #[unsafe(no_mangle)]
+            pub extern "C" fn maui_frame() -> i32 {
+                mobile::frame();
+                mobile::clipboard::command()
+            }
+            #[cfg(target_env = "ohos")]
+            // SAFETY: signature matches the generated N-API adapter.
+            #[unsafe(no_mangle)]
+            pub unsafe extern "C" fn maui_clipboard_text(len: *mut usize) -> *const u8 {
+                // SAFETY: the host copies the returned data before reentering MAUI.
+                unsafe { mobile::clipboard::text(len) }
+            }
+            #[cfg(target_env = "ohos")]
+            // SAFETY: signature matches the generated N-API adapter.
+            #[unsafe(no_mangle)]
+            pub unsafe extern "C" fn maui_clipboard_result(
+                id: i32,
+                status: i32,
+                text: *const u8,
+                len: usize,
+            ) {
+                // SAFETY: the host passes a temporary UTF-8 buffer or null.
+                unsafe { mobile::clipboard::complete(id, status, text, len) }
             }
             #[cfg(target_os = "android")]
             // SAFETY: JNI method declared by MauiActivity.

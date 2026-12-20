@@ -3,7 +3,12 @@
 pub use maui::Platform;
 #[cfg(all(target_arch = "wasm32", target_os = "wasi", target_env = "p1"))]
 pub use maui_platform_mp_wechat as mp_wechat;
-#[cfg(any(target_os = "android", target_env = "ohos"))]
+#[cfg(any(
+    target_os = "android",
+    target_env = "ohos",
+    target_os = "tvos",
+    target_os = "watchos"
+))]
 pub mod mobile;
 
 #[cfg(all(target_family = "wasm", target_os = "unknown"))]
@@ -81,7 +86,7 @@ pub fn web_init() {
 #[cfg(not(target_os = "wasi"))]
 pub fn current_platform(headless: bool) -> Rc<dyn Platform> {
     cfg_select! {
-        any(target_os = "android", target_env = "ohos") => { let _ = headless; mobile::current_platform() },
+        any(target_os = "android", target_env = "ohos", target_os = "tvos", target_os = "watchos") => { let _ = headless; mobile::current_platform() },
         target_os = "ios" => maui_platform_ios::current_platform(headless),
         target_os = "macos" => Rc::new(maui_platform_macos::MacPlatform::new(headless)),
         target_os = "windows" => Rc::new(
@@ -119,7 +124,7 @@ pub fn bench_text_system() -> std::sync::Arc<dyn maui::PlatformTextSystem> {
 #[cfg(not(target_os = "wasi"))]
 pub fn current_text_system() -> std::sync::Arc<dyn maui::PlatformTextSystem> {
     cfg_select! {
-        any(target_os = "android", target_env = "ohos") => mobile::text_system(),
+        any(target_os = "android", target_env = "ohos", target_os = "tvos", target_os = "watchos") => mobile::text_system(),
         target_os = "linux" => {
             std::sync::Arc::new(maui_renderer_wgpu::CosmicTextSystem::new("IBM Plex Sans"))
         }

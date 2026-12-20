@@ -35,6 +35,11 @@ unsafe impl Send for WindowRef {}
 unsafe impl Sync for WindowRef {}
 
 impl OhosWindow {
+    /// A resize may deliver another retained reference to the same surface.
+    pub fn same_surface(&self, other: &Self) -> bool {
+        self.0.ptr == other.0.ptr
+    }
+
     /// Retain a native window and leave ownership of the original reference with the caller.
     /// Unconfigure the renderer before the host invalidates the surface.
     ///
