@@ -26,7 +26,8 @@ const PRESS = 9,
   RELEASE = 11,
   CANCEL = 12,
   EDIT = 13,
-  BLUR = 14
+  BLUR = 14,
+  CLIPBOARD = 17
 
 function release(state) {
   if (state.timer !== undefined) clearTimeout(state.timer)
@@ -124,6 +125,36 @@ function failure(page, state, error) {
   page.setData({ mauiError: String(error.message || error) })
 }
 
+function transferClipboard(page, state, { id, text }) {
+  const write = typeof text === 'string'
+  state.clipboard = id
+  // A mock or an older host can complete synchronously. Finish applying the
+  // current Wasm packet before delivering a reply.
+  const reply = (status, data = null) => Promise.resolve().then(() => {
+    if (sessions.get(page) !== state || state.clipboard !== id) return
+    state.clipboard = null
+    dispatch(page, state, CLIPBOARD, id, status, data)
+  })
+  const fail = (error) => reply(/deny|denied|permission|auth|cancel/i.test(error && error.errMsg) ? 2 : 4)
+  try {
+    if (write) {
+      if (!wx.setClipboardData) return reply(1)
+      wx.setClipboardData({ data: text, success: () => reply(0), fail })
+    } else {
+      if (!wx.getClipboardData) return reply(1)
+      wx.getClipboardData({
+        success: ({ data }) => {
+          if (typeof data !== 'string' || JSON.stringify(data).length > 524288) return reply(3)
+          reply(0, data)
+        },
+        fail,
+      })
+    }
+  } catch (error) {
+    fail(error)
+  }
+}
+
 function invoke(page, state, call) {
   Promise.resolve()
     .then(() => {
@@ -191,6 +222,7 @@ function applyPacket(page, state, result) {
     page.setData({ keyboard: packet.keyboard })
   }
   for (const call of packet.calls) invoke(page, state, call)
+  if (packet.clipboard) transferClipboard(page, state, packet.clipboard)
 }
 
 function dispatch(page, state, kind, a = 0, b = 0, value) {
@@ -307,7 +339,10 @@ function createPage(plugins = {}) {
     onHide() {
       this.onMauiCancel()
       const state = sessions.get(this)
-      if (state) clearTimeout(state.timer)
+      if (state) {
+        state.clipboard = null
+        clearTimeout(state.timer)
+      }
       visibility(this, false)
     },
     onResize({ size }) {

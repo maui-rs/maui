@@ -1,0 +1,418 @@
+use std::{sync::Arc, thread, time::Duration};
+
+use parking_lot::{Condvar, Mutex};
+
+use crate::{
+    Instant, Priority, RunnableMeta,
+    deadline::TimerQueueState,
+    queue::{PriorityQueueReceiver, PriorityQueueSender},
+};
+type RunnableVariant = async_task::Runnable<RunnableMeta>;
+type PollTask = fn(RunnableVariant);
+
+/// Shared native pool for hosts without a native background queue.
+/// Workers exit when all senders close. Dropping the pool wakes its timer thread.
+pub struct NativePool {
+    background_sender: PriorityQueueSender<RunnableVariant>,
+    timers: Arc<TimerQueue>,
+    idle: Arc<IdleTracker>,
+}
+
+/// A host-driven foreground queue with a native worker pool and timers.
+pub struct ThreadedExecutor {
+    pool: NativePool,
+    main_sender: PriorityQueueSender<RunnableVariant>,
+    main_receiver: Mutex<PriorityQueueReceiver<RunnableVariant>>,
+    main_thread_id: thread::ThreadId,
+    run: PollTask,
+}
+
+/// Tracks how many background and timer runnables are queued or running so
+/// [`ThreadedExecutor::run_until_idle`] knows when to stop waiting.
+#[derive(Default)]
+struct IdleTracker {
+    inflight: Mutex<usize>,
+    condvar: Condvar,
+}
+
+impl IdleTracker {
+    fn increment(&self) {
+        *self.inflight.lock() += 1;
+    }
+
+    fn decrement(&self) {
+        let mut inflight = self.inflight.lock();
+        *inflight -= 1;
+        if *inflight == 0 {
+            self.condvar.notify_all();
+        }
+    }
+
+    /// Returns a guard that decrements the in-flight count when dropped, so
+    /// the count stays correct even if the runnable being executed panics.
+    fn decrement_on_drop(&self) -> impl Drop + '_ {
+        struct InFlight<'a>(&'a IdleTracker);
+        impl Drop for InFlight<'_> {
+            fn drop(&mut self) {
+                self.0.decrement()
+            }
+        }
+        InFlight(self)
+    }
+
+    /// Notifies waiters while holding the in-flight lock. `run_until_idle`
+    /// re-checks its wake conditions under this lock before waiting, so the
+    /// notification can't slip between its check and its wait and be lost.
+    fn notify_under_lock(&self) {
+        let _inflight = self.inflight.lock();
+        self.condvar.notify_all();
+    }
+}
+
+struct TimerQueue {
+    state: Mutex<TimerQueueState<RunnableVariant>>,
+    condvar: Condvar,
+}
+
+impl Drop for NativePool {
+    fn drop(&mut self) {
+        self.timers.state.lock().closed = true;
+        self.timers.condvar.notify_all();
+    }
+}
+
+impl NativePool {
+    /// Use the platform's instrumentation when polling a scheduled task.
+    pub fn new(run: PollTask) -> Self {
+        let (background_sender, background_receiver) = PriorityQueueReceiver::new();
+        let idle = Arc::new(IdleTracker::default());
+
+        let thread_count = thread::available_parallelism().map_or(2, |i| i.get().max(2));
+        let tracker = idle.clone();
+        crate::start_workers(
+            background_receiver,
+            thread_count,
+            |index, job| crate::spawn_native_worker(format!("ThreadedExecutorWorker-{index}"), job),
+            move |runnable: RunnableVariant| {
+                let _decrement = tracker.decrement_on_drop();
+                run(runnable);
+            },
+            |_| unreachable!("native workers always have a thread"),
+        );
+
+        let timers = Arc::new(TimerQueue {
+            state: Mutex::default(),
+            condvar: Condvar::new(),
+        });
+        {
+            let timers = timers.clone();
+            let idle = idle.clone();
+            thread::Builder::new()
+                .name("ThreadedExecutorTimer".to_owned())
+                .spawn(move || {
+                    let mut state = timers.state.lock();
+                    while !state.closed {
+                        let Some(entry) = state.heap.peek() else {
+                            timers.condvar.wait(&mut state);
+                            continue;
+                        };
+                        let due = entry.due;
+                        if due > Instant::now() {
+                            timers.condvar.wait_for(
+                                &mut state,
+                                due.saturating_duration_since(Instant::now()),
+                            );
+                            continue;
+                        }
+                        let Some(entry) = state.heap.pop() else {
+                            continue;
+                        };
+                        // Count the firing timer as in-flight before releasing
+                        // the lock so it can spawn follow-up work that
+                        // `run_until_idle` will wait for. Lock order is always
+                        // timer state, then in-flight count; `run_until_idle`
+                        // never takes them in the opposite order.
+                        idle.increment();
+                        drop(state);
+
+                        {
+                            let _decrement = idle.decrement_on_drop();
+                            run(entry.runnable);
+                        }
+
+                        state = timers.state.lock();
+                    }
+                })
+                .expect("failed to spawn threaded dispatcher timer");
+        }
+
+        Self {
+            background_sender,
+            timers,
+            idle,
+        }
+    }
+    pub fn dispatch(&self, runnable: RunnableVariant, priority: Priority) {
+        self.idle.increment();
+        self.background_sender
+            .send(priority, runnable)
+            .unwrap_or_else(|_| panic!("threaded dispatcher workers are no longer running"));
+    }
+
+    pub fn dispatch_after(&self, duration: Duration, runnable: RunnableVariant) {
+        let mut state = self.timers.state.lock();
+        state.push(Instant::now() + duration, runnable);
+        self.timers.condvar.notify_one();
+    }
+}
+impl ThreadedExecutor {
+    pub fn new(run: PollTask) -> Self {
+        let (main_sender, main_receiver) = PriorityQueueReceiver::new();
+        Self {
+            pool: NativePool::new(run),
+            main_sender,
+            main_receiver: Mutex::new(main_receiver),
+            main_thread_id: thread::current().id(),
+            run,
+        }
+    }
+
+    pub fn background(&self) -> &NativePool {
+        &self.pool
+    }
+
+    /// Runs queued main thread tasks and waits until no background or timer
+    /// work is queued, running, or already due.
+    ///
+    /// Timers that haven't reached their due time yet are *not* waited for:
+    /// the dispatcher runs in real time and cannot skip ahead like the
+    /// `TestDispatcher`'s virtual clock, so waiting on a future timer would
+    /// block for its full real duration. Tasks sleeping on such timers are
+    /// considered idle. Must be called on the thread that created this
+    /// dispatcher.
+    pub fn run_until_idle(&self) {
+        self.run_until_idle_with(|| self.drain_main_queue());
+    }
+
+    pub fn run_until_idle_with(&self, mut run_turn: impl FnMut() -> bool) {
+        assert!(
+            self.is_main_thread(),
+            "run_until_idle must be called on the threaded dispatcher's main thread"
+        );
+        loop {
+            if run_turn() {
+                continue;
+            }
+
+            // Checked before taking the in-flight lock; the timer thread
+            // locks them in the opposite order, so nesting would deadlock.
+            if self.has_due_timer() {
+                // Poll briefly: a firing timer leaves the heap just before it
+                // registers as in-flight.
+                let mut inflight = self.pool.idle.inflight.lock();
+                self.pool
+                    .idle
+                    .condvar
+                    .wait_for(&mut inflight, Duration::from_millis(1));
+                continue;
+            }
+
+            let mut inflight = self.pool.idle.inflight.lock();
+            // Re-checked under the lock that `dispatch_on_main_thread`
+            // notifies under, so the notification can't be lost.
+            if self.main_queue_has_work() {
+                continue;
+            }
+            if *inflight == 0 {
+                // Main-thread sends happen before in-flight decrements, and
+                // decrements happen under this lock, so the check above
+                // observed all completed work.
+                return;
+            }
+            // Woken when main-thread work arrives or the in-flight count
+            // reaches zero; both notify under this lock.
+            self.pool.idle.condvar.wait(&mut inflight);
+        }
+    }
+
+    /// Drives main-thread work until `ready` returns a value.
+    ///
+    /// Unlike [`Self::run_until_idle`], this waits across temporary quiescence.
+    /// This is required when completion can arrive from an external worker that
+    /// is not represented in the dispatcher's in-flight count.
+    ///
+    /// Readiness is checked before every main-thread runnable, so this returns
+    /// as soon as `ready` observes completion rather than after the queue
+    /// drains — deferred work that re-queues itself (idle sweeps, pollers)
+    /// must not extend a benchmark's measured interval past the completion it
+    /// awaits.
+    pub fn run_until<R>(&self, ready: impl FnMut() -> Option<R>) -> R {
+        self.run_until_with_frames(ready, || false)
+    }
+
+    /// Runs at most one queued main-thread task, returning whether one ran.
+    ///
+    /// Stepping tasks individually lets callers check completion between polls
+    /// even when work continually re-queues itself.
+    fn run_one_main_task(&self) -> bool {
+        assert!(
+            self.is_main_thread(),
+            "main tasks must run on the main thread"
+        );
+        let runnable = self.main_receiver.lock().try_pop();
+        match runnable {
+            Ok(Some(runnable)) => {
+                (self.run)(runnable);
+                true
+            }
+            Ok(None) | Err(_) => false,
+        }
+    }
+
+    /// Runs up to the initial queue length of main-thread tasks.
+    ///
+    /// Returns whether any ran. This snapshots the count, not task identities:
+    /// newly dispatched higher-priority tasks can overtake the original tasks.
+    pub fn run_ready_main_tasks(&self) -> bool {
+        self.run_ready_main_tasks_with(|| true, || {})
+    }
+
+    /// Runs a count-bounded ready turn, checking `should_continue` before every poll.
+    /// Calls `after_poll` after each runnable returns, outside the queue lock.
+    pub fn run_ready_main_tasks_with(
+        &self,
+        mut should_continue: impl FnMut() -> bool,
+        mut after_poll: impl FnMut(),
+    ) -> bool {
+        assert!(
+            self.is_main_thread(),
+            "run_ready_main_tasks must be called on the threaded dispatcher's main thread"
+        );
+        let pending = self.main_receiver.lock().len();
+        let mut ran_any = false;
+        for _ in 0..pending {
+            if !should_continue() || !self.run_one_main_task() {
+                break;
+            }
+            ran_any = true;
+            after_poll();
+        }
+        ran_any
+    }
+
+    pub fn run_until_with_frames<R>(
+        &self,
+        mut ready: impl FnMut() -> Option<R>,
+        mut dispatch_frames: impl FnMut() -> bool,
+    ) -> R {
+        assert!(
+            self.is_main_thread(),
+            "main tasks must run on the main thread"
+        );
+        loop {
+            if let Some(result) = ready() {
+                return result;
+            }
+            let ran_task = self.run_one_main_task();
+            // A completion poll must not pull an unrelated animation frame
+            // into the measured operation.
+            if let Some(result) = ready() {
+                return result;
+            }
+            let dispatched_frames = dispatch_frames();
+            if ran_task || dispatched_frames {
+                continue;
+            }
+
+            let mut inflight = self.pool.idle.inflight.lock();
+            if self.main_queue_has_work() {
+                continue;
+            }
+            self.pool.idle.condvar.wait(&mut inflight);
+        }
+    }
+
+    /// Cancels all pending timers so timers armed by one workload can't fire
+    /// during a later workload sharing this process-lifetime dispatcher.
+    ///
+    /// Dropping a timer runnable drops its completion sender, waking the task
+    /// awaiting the timer. Call [`Self::run_until_idle`] after this method to
+    /// drain any work that cancellation unblocks.
+    pub fn cancel_pending_timers(&self) -> usize {
+        let timers = {
+            let mut state = self.pool.timers.state.lock();
+            let timers: Vec<_> = state.heap.drain().collect();
+            self.pool.timers.condvar.notify_all();
+            timers
+        };
+        let canceled = timers.len();
+        drop(timers);
+        canceled
+    }
+
+    /// Describes the dispatcher's idle-tracking state, for diagnosing
+    /// workloads that fail to reach quiescence.
+    pub fn debug_state(&self) -> String {
+        let inflight = *self.pool.idle.inflight.lock();
+        let timers = self.pool.timers.state.lock().heap.len();
+        let main_queue_has_work = self.main_queue_has_work();
+        format!(
+            "ThreadedExecutor {{ inflight: {inflight}, pending_timers: {timers}, \
+             main_queue_has_work: {main_queue_has_work} }}"
+        )
+    }
+
+    /// Whether no main-thread work is queued, no background or timer
+    /// runnables are queued or running, and no armed timer is due. Timers
+    /// that aren't due yet are ignored, as in [`Self::run_until_idle`].
+    pub fn is_idle(&self) -> bool {
+        !self.main_queue_has_work() && !self.has_due_timer() && *self.pool.idle.inflight.lock() == 0
+    }
+
+    fn has_due_timer(&self) -> bool {
+        let state = self.pool.timers.state.lock();
+        state
+            .heap
+            .peek()
+            .is_some_and(|entry| entry.due <= Instant::now())
+    }
+
+    fn main_queue_has_work(&self) -> bool {
+        !self.main_receiver.lock().is_empty()
+    }
+
+    fn drain_main_queue(&self) -> bool {
+        let mut ran_any = false;
+        loop {
+            // Lock only around the pop so runnables can re-entrantly dispatch
+            // more main-thread work through the sender while they run.
+            let runnable = self.main_receiver.lock().try_pop();
+            match runnable {
+                Ok(Some(runnable)) => {
+                    (self.run)(runnable);
+                    ran_any = true;
+                }
+                Ok(None) | Err(_) => return ran_any,
+            }
+        }
+    }
+}
+
+impl ThreadedExecutor {
+    pub fn is_main_thread(&self) -> bool {
+        thread::current().id() == self.main_thread_id
+    }
+
+    pub fn dispatch_on_main_thread(&self, runnable: RunnableVariant, priority: Priority) {
+        if let Err(error) = self.main_sender.send(priority, runnable) {
+            // The main receiver lives as long as this dispatcher, so a failed
+            // send means we're mid-teardown. The runnable may wrap a !Send
+            // future, so forget it rather than dropping it on this thread
+            // (mirrors LinuxDispatcher).
+            std::mem::forget(error);
+            return;
+        }
+        // Wake `run_until_idle` if it's waiting for main-thread work.
+        self.pool.idle.notify_under_lock();
+    }
+}

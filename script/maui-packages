@@ -87,8 +87,6 @@ def main():
     used = http.copy()
     for label, target, options in TARGETS:
         tree = dependencies("maui_platform", target, options)
-        if target == "wasm32-unknown-unknown" and ("wasm_thread" in tree) != (label == "Web threads"):
-            raise SystemExit(f"Unexpected browser thread configuration in {label}")
         packages = tree & members
         used.update(packages)
         print(f"{label} ({len(packages)}): + {', '.join(sorted(packages - common))}")

@@ -60,13 +60,21 @@ fn editable_hosts_share_a_single_rust_registration() {
         "windows/AppxManifest.xml",
         "android/app/build.gradle.kts",
         "ohos/AppScope/app.json5",
-        "ohos/oh-package.json5",
-        "ohos/entry/oh-package.json5",
     ] {
         assert!(
             get(&format!("platforms/{file}")).contains(maui_build::DEFAULT_PROJECT_VERSION),
             "{file}"
         );
+    }
+    // Hvigor requires a nonzero major for local OHPM modules, even for 0.x apps.
+    for module in [
+        "oh-package.json5",
+        "entry/oh-package.json5",
+        "entry/src/main/cpp/types/libmaui_app/oh-package.json5",
+    ] {
+        let data = get(&format!("platforms/ohos/{module}"));
+        let manifest: serde_json::Value = serde_json::from_str(&data).unwrap();
+        assert_eq!(manifest["version"], "1.0.0", "{module}");
     }
     let kotlin = "platforms/android/app/src/main/kotlin/dev/maui";
     assert!(get(&format!("{kotlin}/MainActivity.kt")).contains("MainActivity : MauiActivity()"));

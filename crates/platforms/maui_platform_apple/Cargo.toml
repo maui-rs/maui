@@ -21,7 +21,7 @@ doctest = false
 [dependencies]
 maui.workspace = true
 
-[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+[target.'cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos", target_os = "watchos"))'.dependencies]
 anyhow.workspace = true
 async-task.workspace = true
 block2.workspace = true
@@ -39,13 +39,15 @@ objc2.workspace = true
 objc2-core-foundation = { workspace = true, features = ["std", "CFData", "CFDictionary", "CFString", "CFNumber", "CFBase", "CFCGTypes"] }
 objc2-core-text = { workspace = true, features = ["CTParagraphStyle"] }
 objc2-foundation = { workspace = true, features = ["NSThread", "NSNotification", "NSOperation", "NSProcessInfo", "block2"] }
-objc2-quartz-core = { workspace = true, features = ["CADisplayLink", "objc2-core-foundation"] }
 objc2-security.workspace = true
 parking_lot.workspace = true
 smallvec.workspace = true
 thiserror.workspace = true
 
-[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dev-dependencies]
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+objc2-quartz-core = { workspace = true, features = ["CADisplayLink", "objc2-core-foundation"] }
+
+[target.'cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos", target_os = "watchos"))'.dev-dependencies]
 maui = { workspace = true, features = ["test-support"] }
 
 [package.metadata.docs.rs]

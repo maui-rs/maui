@@ -159,10 +159,9 @@ impl Pasteboard {
         self.inner.dataForType(kind).map(|data| data.to_vec())
     }
 
-    pub(crate) fn write(&self, item: ClipboardItem) {
+    pub(crate) fn write(&self, item: ClipboardItem) -> bool {
         if let [ClipboardEntry::Image(image)] = item.entries.as_slice() {
-            self.write_image(image);
-            return;
+            return self.write_image(image);
         }
 
         let mut filenames = Vec::new();
@@ -173,7 +172,7 @@ impl Pasteboard {
                     for path in paths.paths() {
                         // Never replace the clipboard with a partial list or a different filename.
                         let Some(path) = path.to_str().filter(|path| !path.contains('\0')) else {
-                            return;
+                            return false;
                         };
                         filenames.push(NSString::from_str(path));
                     }
@@ -194,15 +193,13 @@ impl Pasteboard {
         }
 
         self.inner.clearContents();
-        if !filenames.is_empty() {
-            self.write_files(&filenames);
+        if !filenames.is_empty() && !self.write_files(&filenames) {
+            return false;
         }
-        if let Some(text) = text {
-            self.write_plaintext(&text);
-        }
+        text.is_none_or(|text| self.write_plaintext(&text))
     }
 
-    fn write_files(&self, filenames: &[Retained<NSString>]) {
+    fn write_files(&self, filenames: &[Retained<NSString>]) -> bool {
         let paths_array = NSArray::from_retained_slice(filenames);
         #[expect(
             deprecated,
@@ -212,16 +209,20 @@ impl Pasteboard {
         // retained array contains only strings, which are valid property list values.
         unsafe {
             self.inner
-                .setPropertyList_forType(&paths_array, NSFilenamesPboardType);
+                .setPropertyList_forType(&paths_array, NSFilenamesPboardType)
         }
     }
 
-    fn write_plaintext(&self, string: &ClipboardString) {
+    fn write_plaintext(&self, string: &ClipboardString) -> bool {
         // SAFETY: NSPasteboardTypeString is an immutable AppKit constant.
         unsafe {
             let text_bytes = NSData::with_bytes(string.text.as_bytes());
-            self.inner
-                .setData_forType(Some(&text_bytes), NSPasteboardTypeString);
+            if !self
+                .inner
+                .setData_forType(Some(&text_bytes), NSPasteboardTypeString)
+            {
+                return false;
+            }
 
             if let Some(metadata) = string.metadata.as_ref() {
                 let hash_bytes = ClipboardString::text_hash(&string.text).to_be_bytes();
@@ -234,15 +235,16 @@ impl Pasteboard {
                     .setData_forType(Some(&metadata_bytes), &self.metadata_type);
             }
         }
+        true
     }
 
-    fn write_image(&self, image: &Image) {
+    fn write_image(&self, image: &Image) -> bool {
         self.inner.clearContents();
 
         let bytes = NSData::with_bytes(&image.bytes);
         let kind = pasteboard_type_for_image(&image.format);
 
-        self.inner.setData_forType(Some(&bytes), &kind);
+        self.inner.setData_forType(Some(&bytes), &kind)
     }
 }
 

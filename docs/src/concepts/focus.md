@@ -47,7 +47,7 @@ the type's fields. Helpers such as `cx.focus_view(&entity, window)` and
 `cx.focus_self(window)` require it:
 
 ```rust
-{{#include ../../../crates/core/maui/examples/input.rs:677:681}}
+{{#include ../../../crates/core/maui/examples/input.rs:725:729}}
 ```
 
 ## The focus path {#focus-path}
@@ -102,5 +102,25 @@ To react when focus changes, register a listener on an entity's context.
 `cx.on_focus_lost` fires when nothing in the window has focus, which lets you
 choose where to restore it. Like other listeners, each returns a
 [`Subscription`](./entities.md#observe-state-changes).
+
+## Text clipboard {#clipboard}
+
+`maui::ui::input` handles copy, cut and paste. For a custom editor, use
+`cx.read_from_clipboard_async()` and `cx.write_to_clipboard_async(item)`.
+For a cut, wait for the write to succeed and check that the focus, selection
+and content are unchanged before deleting the selected text.
+
+```rust
+use maui::{App, ClipboardError, ClipboardItem, Task};
+
+fn copy_text(cx: &App, text: String) -> Task<Result<(), ClipboardError>> {
+    cx.write_to_clipboard_async(ClipboardItem::new_string(text))
+}
+```
+
+- A read returns `Ok(None)` for an empty clipboard. `ClipboardError` distinguishes an unavailable service, denied access, unsupported content and a failed operation.
+- When `cx.uses_native_clipboard_events()` is true, let clipboard shortcuts propagate so the browser can deliver native events. Browser security policies apply to programmatic access.
+- Android, HarmonyOS and WeChat Mini Programs exchange text asynchronously with the host. For HarmonyOS reads, declare `ohos.permission.READ_PASTEBOARD` under `requestPermissions` in `platforms/ohos/entry/src/main/module.json5` and obtain system authorization. New projects omit this permission by default.
+- tvOS and watchOS return `ClipboardError::Unavailable`.
 
 [input]: ../../../crates/core/maui/examples/input.rs

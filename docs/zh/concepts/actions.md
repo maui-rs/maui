@@ -34,7 +34,7 @@ pub struct SelectNext {
 在元素上调用 `.on_action(...)`。闭包参数的类型决定要响应的动作。使用 `cx.listener` 修改实体并在需要时通知重绘。
 
 ```rust
-{{#include ../../../crates/core/maui/examples/input.rs:639:675}}
+{{#include ../../../crates/core/maui/examples/input.rs:687:723}}
 ```
 
 ## 绑定按键 {#bind-keys}
@@ -42,7 +42,7 @@ pub struct SelectNext {
 在 `App` 上调用 `cx.bind_keys(...)`。`KeyBinding::new` 接收按键或以空格分隔的序列、动作和可选上下文。macOS 常用 `cmd`，其他桌面系统常用 `ctrl`。为实际支持的组合分别绑定。
 
 ```rust
-{{#include ../../../crates/core/maui/examples/input.rs:757:771}}
+{{#include ../../../crates/core/maui/examples/input.rs:805:819}}
 ```
 
 ### 按键上下文 {#key-contexts}

@@ -208,22 +208,25 @@ impl Clipboard {
     pub(super) fn read(
         &mut self,
         preferences: &ClipboardImagePreferences,
-    ) -> Option<ClipboardItem> {
-        let offer = self.current_offer.as_ref()?;
+    ) -> Result<Option<ClipboardItem>, maui::ClipboardError> {
+        let Some(offer) = self.current_offer.as_ref() else {
+            return Ok(None);
+        };
         if let Some(cached) = self.cached_read.clone() {
-            return Some(cached);
+            return Ok(Some(cached));
         }
 
         if offer.has_mime_type(&self.self_mime) {
-            return self.contents.clone();
+            return Ok(self.contents.clone());
         }
 
         let item = offer
             .read_text(&self.connection)
-            .or_else(|| offer.read_image(&self.connection, preferences))?;
+            .or_else(|| offer.read_image(&self.connection, preferences))
+            .ok_or(maui::ClipboardError::UnsupportedContent)?;
 
         self.cached_read = Some(item.clone());
-        Some(item)
+        Ok(Some(item))
     }
 
     pub(super) fn read_primary(

@@ -304,28 +304,33 @@ impl DispatchTree {
         self.node_stack.pop();
     }
 
-    fn move_node(&mut self, source: &mut DispatchNode) {
+    // Hidden ancestors can suppress paint after a cached view has been prepainted.
+    // Restore only the node hierarchy and focus during prepaint.
+    fn copy_node(&mut self, source: &DispatchNode) {
         self.push_node();
-        if let Some(context) = source.context.clone() {
-            self.set_key_context(context);
-        }
         if let Some(focus_id) = source.focus_id {
             self.set_focus_id(focus_id);
         }
         if let Some(view_id) = source.view_id {
             self.set_view_id(view_id);
         }
+    }
 
-        let target = self.active_node();
-        target.key_listeners = mem::take(&mut source.key_listeners);
-        target.action_listeners = mem::take(&mut source.action_listeners);
-        target.modifiers_changed_listeners = mem::take(&mut source.modifiers_changed_listeners);
+    pub(crate) fn reuse_paint(&mut self, source: &mut Self, subtree: ReusedSubtree) {
+        let old = &mut source.nodes[subtree.old_range];
+        let new = &mut self.nodes[subtree.new_range];
+        for (source, target) in old.iter_mut().zip(new) {
+            target.context = source.context.take();
+            target.key_listeners = mem::take(&mut source.key_listeners);
+            target.action_listeners = mem::take(&mut source.action_listeners);
+            target.modifiers_changed_listeners = mem::take(&mut source.modifiers_changed_listeners);
+        }
     }
 
     pub(crate) fn reuse_subtree(
         &mut self,
         old_range: Range<usize>,
-        source: &mut Self,
+        source: &Self,
         focus: Option<FocusId>,
     ) -> ReusedSubtree {
         let new_range = self.nodes.len()..self.nodes.len() + old_range.len();
@@ -334,7 +339,7 @@ impl DispatchTree {
         let mut source_stack = vec![];
         for (source_node_id, source_node) in source
             .nodes
-            .iter_mut()
+            .iter()
             .enumerate()
             .skip(old_range.start)
             .take(old_range.len())
@@ -353,7 +358,7 @@ impl DispatchTree {
             if source_node.focus_id.is_some() && source_node.focus_id == focus {
                 contains_focus = true;
             }
-            self.move_node(source_node);
+            self.copy_node(source_node);
         }
 
         while !source_stack.is_empty() {

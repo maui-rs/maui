@@ -1,6 +1,6 @@
 {
   "name": "maui-mp-wechat-file-picker",
-  "version": "0.9.2",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "scripts": {

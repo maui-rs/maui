@@ -1,4 +1,5 @@
 mod app_menu;
+pub(crate) mod host_clipboard;
 mod keyboard;
 mod keystroke;
 mod platform_info;
@@ -43,7 +44,7 @@ use async_task::Runnable;
 use futures::channel::oneshot;
 use maui_foundation::collections::FxHashMap;
 use maui_scheduler::Instant;
-pub use maui_scheduler::RunnableMeta;
+pub use maui_scheduler::{RunnableMeta, WorkerJob, WorkerMode};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use schemars::JsonSchema;
 use seahash::SeaHasher;
@@ -434,7 +435,9 @@ pub trait Platform: 'static {
 
     fn on_text_scale_factor_change(&self, _callback: Box<dyn FnMut()>) {}
 
-    fn open_url(&self, url: &str);
+    fn open_url(&self, _url: &str) {
+        log::warn!("Opening external URLs is unavailable on this platform");
+    }
     fn on_open_urls(&self, callback: Box<dyn FnMut(Vec<String>)>);
     fn register_url_scheme(&self, url: &str) -> Task<Result<()>>;
 
@@ -591,7 +594,26 @@ pub trait Platform: 'static {
     fn should_auto_hide_scrollbars(&self) -> bool;
 
     fn read_from_clipboard(&self) -> Option<ClipboardItem>;
-    fn write_to_clipboard(&self, item: ClipboardItem);
+    /// Start the write while the calling user gesture is active.
+    /// Implementations must report an unavailable clipboard or a failed write.
+    fn write_to_clipboard_async(&self, item: ClipboardItem) -> Task<Result<(), ClipboardError>>;
+
+    /// For callers that do not need to change their state after a successful write.
+    fn write_to_clipboard(&self, item: ClipboardItem) {
+        let write = self.write_to_clipboard_async(item);
+        self.foreground_executor()
+            .spawn(async move {
+                if let Err(error) = write.await {
+                    log::warn!("Clipboard write failed: {error}");
+                }
+            })
+            .detach();
+    }
+
+    /// Text controls should let the host deliver its native copy, cut and paste events.
+    fn uses_native_clipboard_events(&self) -> bool {
+        false
+    }
 
     /// Sets the order for choosing between representations of one clipboard image.
     fn set_clipboard_image_preferences(&self, _preferences: crate::ClipboardImagePreferences) {}
@@ -603,7 +625,7 @@ pub trait Platform: 'static {
     /// (e.g. the browser's async clipboard API) override this method; on those
     /// platforms [`Platform::read_from_clipboard`] cannot return the clipboard
     /// contents, so callers that can await should prefer this method.
-    fn read_from_clipboard_async(&self) -> Task<Result<Option<ClipboardItem>, ClipboardReadError>> {
+    fn read_from_clipboard_async(&self) -> Task<Result<Option<ClipboardItem>, ClipboardError>> {
         Task::ready(Ok(self.read_from_clipboard()))
     }
 
@@ -1641,6 +1663,11 @@ pub trait PlatformDispatcher: Send + Sync {
 
     fn idle_time_remaining(&self) -> Option<Duration> {
         None
+    }
+
+    /// Run a long-lived session. Message-only hosts use their local event loop.
+    fn spawn_worker(&self, name: String, job: WorkerJob) {
+        maui_scheduler::spawn_native_worker(name, job);
     }
 
     fn spawn_realtime(&self, f: Box<dyn FnOnce() + Send>);
@@ -3423,12 +3450,12 @@ pub struct ClipboardItem {
     pub entries: Vec<ClipboardEntry>,
 }
 
-/// An error produced by [`Platform::read_from_clipboard_async`].
+/// An error returned when reading or writing the system clipboard.
 ///
 /// Callers surface these failures to users, so the variants distinguish
 /// conditions that call for different user-facing guidance.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ClipboardReadError {
+pub enum ClipboardError {
     /// The platform clipboard is not available in this context, e.g. the
     /// browser does not expose the async clipboard API or the page is not a
     /// secure context.
@@ -3439,11 +3466,14 @@ pub enum ClipboardReadError {
     /// The clipboard contents could not be converted into a
     /// [`ClipboardItem`].
     UnsupportedContent,
+    /// The platform could not complete the operation.
+    Failed,
 }
 
-impl std::fmt::Display for ClipboardReadError {
+impl std::fmt::Display for ClipboardError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Failed => formatter.write_str("the clipboard operation failed"),
             Self::Unavailable => formatter.write_str("the clipboard is unavailable"),
             Self::Denied(message) => {
                 write!(formatter, "clipboard access was denied: {message}")
@@ -3455,7 +3485,7 @@ impl std::fmt::Display for ClipboardReadError {
     }
 }
 
-impl std::error::Error for ClipboardReadError {}
+impl std::error::Error for ClipboardError {}
 
 /// Either a ClipboardString or a ClipboardImage
 #[derive(Clone, Debug, Eq, PartialEq)]

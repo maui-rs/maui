@@ -4,7 +4,7 @@ use anyhow::{Context as _, Result, anyhow, ensure};
 use futures::channel::oneshot;
 use maui::*;
 use maui_renderer_webgl::{Atlas, Frame};
-use std::{collections::VecDeque, sync::Mutex};
+use maui_scheduler::CooperativeQueue;
 
 use raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle as RawHandle,
@@ -50,6 +50,7 @@ impl PlatformDisplay for Display {
 
 type Callback<F> = RefCell<Option<Box<F>>>;
 pub(crate) struct PagePlatform {
+    pub(crate) clipboard: HostClipboard,
     queue: Arc<Dispatcher>,
     pub(crate) drawing: RefCell<Frame>,
     editor: RefCell<Option<PlatformInputHandler>>,
@@ -71,38 +72,42 @@ pub(crate) struct PagePlatform {
     exit: Callback<dyn FnMut() -> bool>,
 }
 
-#[derive(Default)]
-struct Dispatcher {
-    ready: Mutex<VecDeque<RunnableVariant>>,
-    timers: Mutex<Vec<(Instant, RunnableVariant)>>,
+enum PageTask {
+    Run(RunnableVariant),
+    Callback(Box<dyn FnOnce() + Send>),
 }
+#[derive(Default)]
+struct Dispatcher(CooperativeQueue<PageTask>);
 impl PlatformDispatcher for Dispatcher {
     fn is_main_thread(&self) -> bool {
         true
     }
-    fn dispatch(&self, r: RunnableVariant, _: Priority) {
-        self.ready.lock().unwrap().push_back(r)
+    fn dispatch(&self, r: RunnableVariant, p: Priority) {
+        self.0.push(p, PageTask::Run(r))
     }
     fn dispatch_on_main_thread(&self, r: RunnableVariant, p: Priority) {
         self.dispatch(r, p)
     }
     fn dispatch_after(&self, duration: Duration, r: RunnableVariant) {
-        self.timers
-            .lock()
-            .unwrap()
-            .push((Instant::now() + duration, r))
+        self.0.at(Instant::now() + duration, PageTask::Run(r))
     }
-    fn spawn_realtime(&self, _: Box<dyn FnOnce() + Send>) {
-        panic!("WeChat pages have no real-time threads")
+    fn spawn_worker(&self, _: String, job: WorkerJob) {
+        // WXWebAssembly page memory is private. A wx Worker cannot poll
+        // Rust futures belonging to the page's instance.
+        job(WorkerMode::Cooperative)
+    }
+    fn spawn_realtime(&self, f: Box<dyn FnOnce() + Send>) {
+        self.0.push(Priority::High, PageTask::Callback(f))
     }
 }
 
 impl PagePlatform {
     pub(crate) fn new() -> Rc<Self> {
         let queue = Arc::new(Dispatcher::default());
-        let atlas = Arc::new(Atlas::default());
+        let atlas = Arc::new(Atlas::with_host_glyphs());
         Rc::new_cyclic(|weak| Self {
             this: weak.clone(),
+            clipboard: Default::default(),
             drawing: RefCell::new(Frame::with_atlas(atlas.clone())),
             atlas,
             editor: Default::default(),
@@ -200,25 +205,12 @@ impl PagePlatform {
     }
 
     pub(crate) fn pump(&self) {
-        let now = Instant::now();
-        {
-            let mut timers = self.queue.timers.lock().unwrap();
-            let mut ready = self.queue.ready.lock().unwrap();
-            let mut i = 0;
-            while i < timers.len() {
-                if timers[i].0 <= now {
-                    ready.push_back(timers.swap_remove(i).1);
-                } else {
-                    i += 1;
-                }
+        self.queue.0.pump(Instant::now(), 256, |task| match task {
+            PageTask::Run(r) => {
+                r.run();
             }
-        }
-        // Yield to the host even if a task continually re-schedules itself.
-        for _ in 0..256 {
-            let next = self.queue.ready.lock().unwrap().pop_front();
-            let Some(task) = next else { break };
-            task.run();
-        }
+            PageTask::Callback(f) => f(),
+        });
     }
 
     pub(crate) fn tick(&self, force: bool) {
@@ -239,21 +231,13 @@ impl PagePlatform {
         if !self.active.get() {
             return None;
         }
-        if self.dirty.get() || !self.queue.ready.lock().unwrap().is_empty() {
+        if self.dirty.get() {
             return Some(0);
         }
-        let now = Instant::now();
         self.queue
-            .timers
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|(at, _)| {
-                at.saturating_duration_since(now)
-                    .as_millis()
-                    .min(i32::MAX as u128) as u32
-            })
-            .min()
+            .0
+            .wake_in(Instant::now())
+            .map(|delay| delay.as_nanos().div_ceil(1_000_000).min(i32::MAX as u128) as u32)
     }
 }
 
@@ -321,7 +305,6 @@ impl Platform for PagePlatform {
     fn window_appearance(&self) -> WindowAppearance {
         WindowAppearance::Light
     }
-    fn open_url(&self, _: &str) {}
     fn on_open_urls(&self, _: Box<dyn FnMut(Vec<String>)>) {}
     fn register_url_scheme(&self, _: &str) -> Task<Result<()>> {
         unsupported()
@@ -368,7 +351,18 @@ impl Platform for PagePlatform {
     fn read_from_clipboard(&self) -> Option<ClipboardItem> {
         None
     }
-    fn write_to_clipboard(&self, _: ClipboardItem) {}
+    fn read_from_clipboard_async(&self) -> Task<Result<Option<ClipboardItem>, ClipboardError>> {
+        if !self.active.get() {
+            return Task::ready(Err(ClipboardError::Unavailable));
+        }
+        self.clipboard.read(&self.executor)
+    }
+    fn write_to_clipboard_async(&self, item: ClipboardItem) -> Task<Result<(), ClipboardError>> {
+        if !self.active.get() {
+            return Task::ready(Err(ClipboardError::Unavailable));
+        }
+        self.clipboard.write(item, &self.executor)
+    }
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     fn read_from_primary(&self) -> Option<ClipboardItem> {
         None
@@ -540,7 +534,27 @@ mod tests {
     use super::{PagePlatform, PageWindow};
     #[cfg(target_os = "windows")]
     use maui::PlatformWindow;
+    use maui::{ClipboardError, Platform};
     use raw_window_handle::{HandleError, HasDisplayHandle, HasWindowHandle};
+
+    #[test]
+    fn unavailable_clipboard_does_not_report_empty() {
+        let platform = PagePlatform::new();
+        let read = platform.read_from_clipboard_async();
+        let id = platform
+            .clipboard
+            .start(|id, text| {
+                assert!(text.is_none());
+                id
+            })
+            .unwrap();
+        platform.clipboard.complete(id, 1, None);
+        platform.pump();
+        assert!(matches!(
+            futures::executor::block_on(read),
+            Err(ClipboardError::Unavailable)
+        ));
+    }
 
     #[test]
     fn canvas_has_no_native_window_handle() {

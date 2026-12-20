@@ -1,7 +1,15 @@
 #![doc = include_str!("../README.md")]
 
 mod clock;
+mod cooperative;
+mod deadline;
 mod executor;
+pub mod queue;
+pub use cooperative::CooperativeQueue;
+mod threaded;
+pub use threaded::{NativePool, ThreadedExecutor};
+mod worker;
+pub use worker::*;
 mod test_scheduler;
 #[cfg(test)]
 mod tests;
@@ -93,6 +101,36 @@ impl RunnableMeta {
     }
 }
 
+/// Wait for a future on a native thread. The host supplies the timer resolution
+/// guard for timed waits (e.g. Windows). Ready futures never acquire a guard.
+#[cfg(not(target_family = "wasm"))]
+pub fn park_until_ready<G>(
+    mut future: Pin<&mut dyn Future<Output = ()>>,
+    timeout: Option<Duration>,
+    timer_resolution: impl Fn() -> G,
+) -> bool {
+    let deadline = timeout.and_then(|duration| Instant::now().checked_add(duration));
+    let parker = parking::Parker::new();
+    let unparker = parker.unparker();
+    let waker = waker_fn::waker_fn(move || {
+        unparker.unpark();
+    });
+    let mut cx = Context::from_waker(&waker);
+    loop {
+        if future.as_mut().poll(&mut cx).is_ready() {
+            return true;
+        }
+        if let Some(deadline) = deadline {
+            let _guard = timer_resolution();
+            if !parker.park_deadline(deadline) && deadline <= Instant::now() {
+                return false;
+            }
+        } else {
+            parker.park();
+        }
+    }
+}
+
 pub trait Scheduler: Send + Sync {
     /// Block until the given future completes or timeout occurs.
     ///
@@ -119,6 +157,11 @@ pub trait Scheduler: Send + Sync {
         runnable: Runnable<RunnableMeta>,
         priority: Priority,
     );
+
+    /// Only schedulers with blocking-capable threads can host the realtime receive loop.
+    fn supports_realtime_threads(&self) -> bool {
+        !cfg!(target_family = "wasm")
+    }
 
     /// Spawn a closure on a dedicated realtime thread for audio processing.
     fn spawn_realtime(&self, f: Box<dyn FnOnce() + Send>);
@@ -191,27 +234,17 @@ pub struct DedicatedOptions {
     pub name: Option<String>,
 }
 
-/// Spawn work on a fresh OS thread that's exclusive to the returned task and
-/// anything spawned on the executor it provides. Blocking syscalls inside that
-/// work don't disturb any other executor in the process.
+/// Spawn an isolated session using the default platform launcher. Native
+/// sessions have a dedicated thread. Single-threaded hosts must yield and
+/// never issue a blocking syscall.
 ///
-/// `f` is called on the dedicated thread with a [`LocalExecutor`] pinned
-/// to it. The future `f` returns may freely be `!Send`. The returned `Task`
+/// The supplied [`LocalExecutor`] pins child futures to this session. The future `f` returns may freely be `!Send`. The returned `Task`
 /// resolves to that future's output: dropping it cancels the root, but
 /// detached children keep running until they finish. The thread shuts down
 /// once the executor and every task on it are gone.
 ///
-/// This function never blocks: the returned task starts as an asynchronous
-/// rendezvous that resolves to the root task's handle once the dedicated
-/// thread has spawned it, and behaves like that handle from then on. That
-/// makes it safe to call from threads that must not block, such as the web
-/// main thread. On wasm targets the thread is a web worker and requires the
-/// `wasm-threads` cargo feature (and a shared-memory build); without it this
-/// panics. Spawning a worker is far more expensive than an OS thread —
-/// module instantiation plus a fresh function table — so on the web treat a
-/// dedicated session as a long-lived place to send work, not a per-job
-/// convenience.
-///
+/// The platform chooses whether to run this session on its own thread or
+/// cooperatively on the current event loop. No UI thread waits for a task.
 /// The caller is responsible for supplying a `session_id` that's distinct from
 /// every other live session on `scheduler`. Concrete schedulers typically wrap
 /// this in an inherent method that allocates the id from their own counter.
@@ -240,51 +273,55 @@ where
     Fut: Future + 'static,
     Fut::Output: Send + 'static,
 {
-    let (task, delivery) = Task::rendezvous();
-    let thread_body = move || {
-        let (runnable_sender, runnable_receiver) = flume::unbounded::<Runnable<RunnableMeta>>();
-        let dispatch = move |runnable: Runnable<RunnableMeta>| {
-            let _ = runnable_sender.send(runnable);
-        };
-        let executor = LocalExecutor::new(session_id, scheduler, dispatch);
-        let root_task = executor.spawn(f(executor.clone()));
-        // If the caller already dropped or detached the rendezvous task,
-        // delivery applies that disposition to the root task here.
-        delivery.deliver(root_task);
-        // After this drop, every strong reference to the runnable sender
-        // lives inside a spawned task or a user-held executor clone. The
-        // recv loop exits once all of those are gone.
-        drop(executor);
-
-        while let Ok(runnable) = runnable_receiver.recv() {
-            runnable.run();
-        }
-    };
-    let thread_name = options
-        .name
-        .unwrap_or_else(|| format!("spawn_dedicated session {session_id:?}"));
-    spawn_dedicated_os_thread(thread_name, thread_body);
-    task
+    spawn_session(session_id, scheduler, options, spawn_native_worker, f)
 }
 
-fn spawn_dedicated_os_thread(thread_name: String, thread_body: impl FnOnce() + Send + 'static) {
-    #[cfg(not(target_family = "wasm"))]
-    std::thread::Builder::new()
-        .name(thread_name)
-        .spawn(thread_body)
-        .expect("failed to spawn dedicated thread");
-    #[cfg(all(target_family = "wasm", feature = "wasm-threads"))]
-    wasm_thread::Builder::new()
-        .name(thread_name)
-        .spawn(thread_body)
-        .expect("failed to spawn dedicated thread");
-    #[cfg(all(target_family = "wasm", not(feature = "wasm-threads")))]
-    {
-        let _ = (thread_name, thread_body);
-        panic!(
-            "spawn_dedicated on wasm requires the maui_scheduler crate's `wasm-threads` feature"
-        );
-    }
+/// Run a session with a platform-provided worker launcher.
+pub fn spawn_session<F, Fut>(
+    session_id: SessionId,
+    scheduler: Arc<dyn Scheduler>,
+    options: DedicatedOptions,
+    launch: impl FnOnce(String, WorkerJob),
+    f: F,
+) -> Task<Fut::Output>
+where
+    F: FnOnce(LocalExecutor) -> Fut + Send + 'static,
+    Fut: Future + 'static,
+    Fut::Output: Send + 'static,
+{
+    let (task, delivery) = Task::rendezvous();
+    let name = options
+        .name
+        .unwrap_or_else(|| format!("maui-session-{session_id:?}"));
+    launch(
+        name,
+        Box::new(move |mode| {
+            if mode == WorkerMode::Cooperative {
+                let executor = LocalExecutor::for_session(scheduler, session_id);
+                let local = executor.clone();
+                delivery.deliver(executor.spawn(async move { f(local).await }));
+                return;
+            }
+            let (runnable_sender, runnable_receiver) = flume::unbounded::<Runnable<RunnableMeta>>();
+            let dispatch = move |runnable: Runnable<RunnableMeta>| {
+                let _ = runnable_sender.send(runnable);
+            };
+            let executor = LocalExecutor::new(session_id, scheduler, dispatch);
+            let root_task = executor.spawn(f(executor.clone()));
+            // If the caller already dropped or detached the rendezvous task,
+            // delivery applies that disposition to the root task here.
+            delivery.deliver(root_task);
+            // After this drop, every strong reference to the runnable sender
+            // lives inside a spawned task or a user-held executor clone. The
+            // recv loop exits once all of those are gone.
+            drop(executor);
+
+            while let Ok(runnable) = runnable_receiver.recv() {
+                runnable.run();
+            }
+        }),
+    );
+    task
 }
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
@@ -306,6 +343,23 @@ impl Timer {
             return Self(None);
         }
         scheduler.timer(duration)
+    }
+
+    /// Register a single completion runnable with the host's delayed dispatch.
+    #[track_caller]
+    pub fn dispatch(schedule: impl Fn(Runnable<RunnableMeta>) + Send + Sync + 'static) -> Self {
+        let (tx, rx) = oneshot::channel();
+        let (runnable, task) = async_task::Builder::new()
+            .metadata(RunnableMeta::new_with_callers_location())
+            .spawn(
+                move |_| async move {
+                    let _ = tx.send(());
+                },
+                schedule,
+            );
+        task.detach();
+        runnable.schedule();
+        Self::new(rx)
     }
 
     /// Creates a timer that completes when the sender signals or is dropped.

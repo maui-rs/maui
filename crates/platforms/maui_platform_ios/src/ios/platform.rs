@@ -294,8 +294,7 @@ impl Platform for IosPlatform {
     }
 
     fn register_url_scheme(&self, _url: &str) -> Task<Result<()>> {
-        // URL schemes on iOS are registered in Info.plist, not programmatically
-        Task::ready(Ok(()))
+        Task::ready(Err(anyhow!("Declare iOS URL schemes in Info.plist")))
     }
 
     fn prompt_for_paths(
@@ -385,11 +384,16 @@ impl Platform for IosPlatform {
         true // iOS always auto-hides scrollbars
     }
 
-    fn write_to_clipboard(&self, item: ClipboardItem) {
+    fn write_to_clipboard_async(
+        &self,
+        item: ClipboardItem,
+    ) -> Task<Result<(), maui::ClipboardError>> {
+        let Some(text) = item.text() else {
+            return Task::ready(Err(maui::ClipboardError::UnsupportedContent));
+        };
         let pasteboard = UIPasteboard::generalPasteboard();
-        if let Some(text) = item.text() {
-            unsafe { pasteboard.setString(Some(&NSString::from_str(&text))) };
-        }
+        unsafe { pasteboard.setString(Some(&NSString::from_str(&text))) };
+        Task::ready(Ok(()))
     }
 
     fn read_from_clipboard(&self) -> Option<ClipboardItem> {

@@ -3,7 +3,7 @@ use maui::{
 };
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
-use std::sync::atomic::AtomicI32;
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::time::Duration;
 use wasm_bindgen::prelude::*;
 use web_time::Instant;
@@ -44,14 +44,16 @@ enum MainThreadItem {
         runnable: RunnableVariant,
         timeout: Option<Duration>,
     },
-    // TODO-Wasm: Shouldn't these run on their own dedicated thread?
     RealtimeFunction(Box<dyn FnOnce() + Send>),
+    #[cfg(feature = "multithreaded")]
+    Spawn(String, maui::WorkerJob),
 }
 
 struct MainThreadMailbox {
     sender: PriorityQueueSender<MainThreadItem>,
     receiver: std::sync::Mutex<PriorityQueueReceiver<MainThreadItem>>,
     signal: AtomicI32,
+    closed: AtomicBool,
 }
 
 impl MainThreadMailbox {
@@ -61,6 +63,7 @@ impl MainThreadMailbox {
             sender,
             receiver: std::sync::Mutex::new(receiver),
             signal: AtomicI32::new(0),
+            closed: AtomicBool::new(false),
         }
     }
 
@@ -69,7 +72,10 @@ impl MainThreadMailbox {
             log::error!("MainThreadMailbox::send failed: receiver disconnected");
         }
 
-        // TODO-Wasm: Verify this lock-free protocol
+        self.notify();
+    }
+
+    fn notify(&self) {
         let view = self.signal_view();
         js_sys::Atomics::store(&view, 0, 1).ok();
         js_sys::Atomics::notify(&view, 0).ok();
@@ -83,7 +89,6 @@ impl MainThreadMailbox {
             .expect("main-thread mailbox receiver must not be locked");
         loop {
             // We need these `spin` variants because we can't acquire a lock on the main thread.
-            // TODO-WASM: Should we do something different?
             match receiver.spin_try_pop() {
                 Ok(Some(item)) => execute_on_main_thread(window, item),
                 Ok(None) => break,
@@ -114,6 +119,9 @@ impl MainThreadMailbox {
                 // set the signal we just cleared, so their notify is lost.
                 // Drain again after re-arming to avoid missing them.
                 mailbox.drain(&window);
+                if mailbox.closed.load(Ordering::Acquire) {
+                    break;
+                }
 
                 let result = match js_sys::Atomics::wait_async(&view, 0, 0) {
                     Ok(result) => result,
@@ -139,8 +147,6 @@ impl MainThreadMailbox {
 
                     let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
                 }
-
-                mailbox.drain(&window);
             }
         });
     }
@@ -150,9 +156,19 @@ pub struct WebDispatcher {
     main_thread_id: std::thread::ThreadId,
     background_sender: PriorityQueueSender<RunnableVariant>,
     main_thread_mailbox: Arc<MainThreadMailbox>,
-    supports_threads: bool,
-    #[cfg(feature = "multithreaded")]
-    _background_threads: Vec<wasm_thread::JoinHandle<()>>,
+    supports_threads: Arc<AtomicBool>,
+    mailbox_active: bool,
+}
+
+impl Drop for WebDispatcher {
+    fn drop(&mut self) {
+        if self.mailbox_active {
+            self.main_thread_mailbox
+                .closed
+                .store(true, Ordering::Release);
+            self.main_thread_mailbox.notify();
+        }
+    }
 }
 
 impl WebDispatcher {
@@ -169,56 +185,46 @@ impl WebDispatcher {
             && shared_memory_supported()
             && wait_async_supported();
 
-        if supports_threads {
-            main_thread_mailbox.run_waker_loop(browser_window.clone());
+        let mailbox_active = supports_threads;
+        let supports_threads = Arc::new(AtomicBool::new(supports_threads));
+        #[cfg(feature = "multithreaded")]
+        if mailbox_active {
+            let enabled = supports_threads.clone();
+            let count = (browser_window.navigator().hardware_concurrency() as usize)
+                .saturating_sub(1)
+                .clamp(MIN_BACKGROUND_THREADS, 8);
+            maui_scheduler::start_workers(
+                background_receiver,
+                count,
+                |index, job| crate::worker::launch(format!("maui-background-{index}"), job),
+                |runnable: RunnableVariant| {
+                    runnable.run();
+                },
+                move |mut receiver| {
+                    enabled.store(false, Ordering::Release);
+                    let window =
+                        web_sys::window().expect("worker launch always runs on the browser thread");
+                    while let Ok(Some(task)) = receiver.spin_try_pop() {
+                        schedule_runnable(&window, task, Priority::default());
+                    }
+                },
+            );
+        }
+
+        if mailbox_active {
+            main_thread_mailbox.run_waker_loop(browser_window);
         } else if cfg!(feature = "multithreaded") && allow_threads {
             log::warn!(
                 "Required WebAssembly threading APIs are unavailable; falling back to single-threaded dispatcher"
             );
         }
 
-        #[cfg(feature = "multithreaded")]
-        let background_threads = if supports_threads {
-            let thread_count = browser_window
-                .navigator()
-                .hardware_concurrency()
-                .max(MIN_BACKGROUND_THREADS as f64) as usize;
-
-            // TODO-Wasm: Is it bad to have web workers blocking for a long time like this?
-            (0..thread_count)
-                .map(|i| {
-                    let mut receiver = background_receiver.clone();
-                    wasm_thread::Builder::new()
-                        .name(format!("background-worker-{i}"))
-                        .spawn(move || {
-                            loop {
-                                let runnable: RunnableVariant = match receiver.pop() {
-                                    Ok(runnable) => runnable,
-                                    Err(_) => {
-                                        log::info!(
-                                            "background-worker-{i}: channel disconnected, exiting"
-                                        );
-                                        break;
-                                    }
-                                };
-
-                                runnable.run();
-                            }
-                        })
-                        .expect("failed to spawn background worker thread")
-                })
-                .collect::<Vec<_>>()
-        } else {
-            Vec::new()
-        };
-
         Self {
             main_thread_id: std::thread::current().id(),
             background_sender,
             main_thread_mailbox,
+            mailbox_active,
             supports_threads,
-            #[cfg(feature = "multithreaded")]
-            _background_threads: background_threads,
         }
     }
 
@@ -233,7 +239,7 @@ impl PlatformDispatcher for WebDispatcher {
     }
 
     fn dispatch(&self, runnable: RunnableVariant, priority: Priority) {
-        if !self.supports_threads {
+        if !self.supports_threads.load(Ordering::Acquire) {
             self.dispatch_on_main_thread(runnable, priority);
             return;
         }
@@ -245,7 +251,19 @@ impl PlatformDispatcher for WebDispatcher {
         };
 
         if let Err(error) = result {
-            log::error!("dispatch: failed to send to background queue: {error:?}");
+            self.dispatch_on_main_thread(error.0, priority);
+        }
+    }
+
+    #[cfg(feature = "multithreaded")]
+    fn spawn_worker(&self, name: String, job: maui::WorkerJob) {
+        if !self.supports_threads.load(Ordering::Acquire) {
+            job(maui::WorkerMode::Cooperative);
+        } else if self.on_main_thread() {
+            crate::worker::launch(name, job);
+        } else {
+            self.main_thread_mailbox
+                .post(Priority::High, MainThreadItem::Spawn(name, job));
         }
     }
 
@@ -341,6 +359,8 @@ fn execute_on_main_thread(window: &web_sys::Window, item: MainThreadItem) {
                 )
                 .ok();
         }
+        #[cfg(feature = "multithreaded")]
+        MainThreadItem::Spawn(name, job) => crate::worker::launch(name, job),
         MainThreadItem::RealtimeFunction(function) => {
             function();
         }

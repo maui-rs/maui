@@ -19,7 +19,7 @@ path = "src/maui_platform_mp_wechat.rs"
 [features]
 default = ["runtime"]
 runtime = [
-    "dep:maui", "maui/default", "maui/plugin-host", "maui_renderer_webgl/scene",
+    "dep:maui", "dep:maui_scheduler", "maui/default", "maui/plugin-host", "maui_renderer_webgl/scene",
     "dep:unicode-bidi", "dep:unicode-script", "dep:unicode-segmentation",
     "dep:anyhow", "dep:futures", "dep:raw-window-handle", "dep:uuid", "dep:serde_json",
 ]
@@ -29,6 +29,7 @@ unicode-bidi = { workspace = true, optional = true }
 unicode-script = { workspace = true, optional = true }
 unicode-segmentation = { workspace = true, optional = true }
 maui_renderer_webgl.workspace = true
+maui_scheduler = { workspace = true, optional = true }
 maui = { workspace = true, optional = true }
 anyhow = { workspace = true, optional = true }
 futures = { workspace = true, optional = true }

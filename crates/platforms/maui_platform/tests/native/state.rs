@@ -140,10 +140,28 @@ async fn minimize(handle: WindowHandle<EmptyView>, cx: &mut AsyncApp) {
     wait_for_visibility(handle, WindowVisibility::Hidden, cx).await;
 }
 
-async fn minimize_and_reactivate(handle: WindowHandle<EmptyView>, cx: &mut AsyncApp) {
-    let (initial, was_maximized) = handle
-        .update(cx, |_, window, _| (window.bounds(), window.is_maximized()))
+async fn minimize_and_reactivate(was_maximized: bool, cx: &mut AsyncApp) -> Completion {
+    if cx.update(|cx| cx.compositor_name() == "Wayland") {
+        return Completion::ignored_with(
+            "Wayland has no minimized-state acknowledgement or unminimize request",
+        );
+    }
+    let handle = open_managed_window(cx).await;
+    if was_maximized {
+        eprintln!("waiting for the window to maximize");
+        maximize(handle, cx).await;
+    }
+    // On macOS the Dock can change the work area after maximize() confirms
+    // the zoom. A fresh is_maximized() would compare against the new area.
+    let (initial, initial_area) = handle
+        .update(cx, |_, window, cx| {
+            (
+                window.bounds(),
+                window.display(cx).map(|d| d.visible_bounds()),
+            )
+        })
         .unwrap();
+    eprintln!("minimizing {initial:?}, work area {initial_area:?}");
     minimize(handle, cx).await;
     // A Dock tile can change the usable screen area while the window is hidden.
     let minimized_area = if cfg!(target_os = "macos") && was_maximized {
@@ -165,8 +183,9 @@ async fn minimize_and_reactivate(handle: WindowHandle<EmptyView>, cx: &mut Async
             handle.update(cx, |_, window, _| window.activate_window()).unwrap();
         }
     }
-    // The OS may deny foreground focus. Check presentation, not focus stealing.
+    eprintln!("waiting for the restored window to become visible");
     wait_for_visibility(handle, WindowVisibility::Visible, cx).await;
+    eprintln!("waiting for the first frame after restore");
     let (send, frame) = oneshot::channel();
     handle
         .update(cx, |_, window, _| {
@@ -186,8 +205,11 @@ async fn minimize_and_reactivate(handle: WindowHandle<EmptyView>, cx: &mut Async
             // AppKit can fit a zoomed window to the work area before the Dock
             // removes the tile. Accept only exact frames observed in this transition.
             assert!(
-                restored == initial || Some(restored) == minimized_area || restored == visible,
-                "unexpected restored frame {restored:?}, initial {initial:?}, minimized area {minimized_area:?}, visible area {visible:?}"
+                restored == initial
+                    || Some(restored) == initial_area
+                    || Some(restored) == minimized_area
+                    || restored == visible,
+                "unexpected restored frame {restored:?}, initial {initial:?}, initial area {initial_area:?}, minimized area {minimized_area:?}, visible area {visible:?}"
             );
         } else {
             assert_eq!(restored, initial);
@@ -197,22 +219,19 @@ async fn minimize_and_reactivate(handle: WindowHandle<EmptyView>, cx: &mut Async
         assert_eq!(restored, initial);
         assert_eq!(maximized, was_maximized);
     }
+    Completion::Completed
 }
 
 #[test(window_manager)]
 async fn activation_restores_a_minimized_window_and_resumes_frames(
     cx: &mut AsyncApp,
 ) -> Completion {
-    if cx.update(|cx| cx.compositor_name() == "Wayland") {
-        return Completion::ignored_with(
-            "Wayland has no minimized-state acknowledgement or unminimize request",
-        );
-    }
-    let handle = open_managed_window(cx).await;
-    minimize_and_reactivate(handle, cx).await;
-    maximize(handle, cx).await;
-    minimize_and_reactivate(handle, cx).await;
-    Completion::Completed
+    minimize_and_reactivate(false, cx).await
+}
+
+#[test(window_manager)]
+async fn activation_restores_a_window_minimized_while_maximized(cx: &mut AsyncApp) -> Completion {
+    minimize_and_reactivate(true, cx).await
 }
 
 #[test(window_manager)]

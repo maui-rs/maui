@@ -1,41 +1,17 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
-
-# dependencies
-/node_modules
-/.pnp
-.pnp.js
-.yarn/install-state.gz
-
-# testing
-/coverage
-
-# astro
+# Site dependencies and build output
+/node_modules/
 /.astro/
 /dist/
 /dist-plugins/
-/demos/counter/target/
-/public/demos/counter/
-
-# misc
-.DS_Store
-*.pem
-
-# debug
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-
-# local env files
-.env*.local
-
-# typescript
+/coverage/
 *.tsbuildinfo
 
-*.env
-
-.wrangler
-
-# Generated plugin catalog and registry metadata
+# Plugin catalog and compiled demo
 /.plugins/
-/scripts/__pycache__/
-/tests/__pycache__/
+/public/demos/counter/
+
+# Local configuration and logs
+*.env
+*.pem
+pnpm-debug.log*
+npm-debug.log*

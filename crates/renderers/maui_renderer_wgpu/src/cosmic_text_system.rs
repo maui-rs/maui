@@ -234,7 +234,22 @@ impl CosmicTextSystem {
     }
 
     pub fn new(system_font_fallback: &str) -> Self {
-        Self::with_font_system(FontSystem::new(), system_font_fallback)
+        Self::with_desktop_fonts(FontSystem::new(), system_font_fallback)
+    }
+
+    fn with_desktop_fonts(font_system: FontSystem, preferred: &str) -> Self {
+        let mut system = Self::with_font_system(font_system, preferred);
+        let state = system.0.get_mut();
+        // cosmic-text's default sans-serif alias can name an uninstalled font.
+        // Resolve it once using the same glyph that can_be_primary requires.
+        if let Some(id) = state.fallback_face(&Attrs::new(), 'm', &[])
+            && let Some(face) = state.font_system.db().face(id)
+            && let Some((family, _)) = face.families.first()
+        {
+            let family = family.clone();
+            state.font_system.db_mut().set_sans_serif_family(family);
+        }
+        system
     }
 
     pub fn new_without_system_fonts(system_font_fallback: &str) -> Self {
@@ -583,7 +598,17 @@ impl CosmicTextSystemState {
         }
 
         let attrs = properties.attributes(font_id, &properties.primary_family_name);
-        let matches = self.font_system.get_font_matches(&attrs);
+        let candidate = self.fallback_face(&attrs, character, &excluded_faces)?;
+        self.font_id_for_cosmic_id(candidate, attrs.weight).ok()
+    }
+
+    fn fallback_face(
+        &mut self,
+        attrs: &Attrs<'_>,
+        character: char,
+        excluded_faces: &[cosmic_text::fontdb::ID],
+    ) -> Option<cosmic_text::fontdb::ID> {
+        let matches = self.font_system.get_font_matches(attrs);
         let default_families = [&attrs.family];
         let scripts = match character.script() {
             Script::Common | Script::Inherited | Script::Latin | Script::Unknown => None,
@@ -603,8 +628,7 @@ impl CosmicTextSystemState {
                 && Charmap::of(font.data(), font.as_peniko().index)
                     .is_some_and(|charmap| charmap.map(font, character).is_some())
         })?;
-        self.font_id_for_cosmic_id(candidate.id(), attrs.weight)
-            .ok()
+        Some(candidate.id())
     }
 
     fn prewarm_fonts(&mut self, font_ids: &[FontId]) {
@@ -682,15 +706,18 @@ impl CosmicTextSystemState {
             _ => Vec::new(),
         };
 
-        let name = maui::font_name_with_fallbacks(name, &self.system_font_fallback);
-
-        let families = self
-            .font_system
-            .db()
-            .faces()
-            .filter(|face| face.families.iter().any(|family| *name == family.0))
-            .map(|face| face.id)
-            .collect::<SmallVec<[_; 4]>>();
+        let db = self.font_system.db();
+        let faces_for = |family: &str| {
+            db.faces()
+                .filter(|face| face.families.iter().any(|(name, _)| name == family))
+                .map(|face| face.id)
+                .collect::<SmallVec<[_; 4]>>()
+        };
+        let resolved = maui::font_name_with_fallbacks(name, &self.system_font_fallback);
+        let mut families = faces_for(resolved);
+        if families.is_empty() && resolved != name {
+            families = faces_for(db.family_name(&Family::SansSerif));
+        }
 
         // Load a variable face once per named instance weight, so that
         // asking for bold picks the Bold instance instead of drawing the
@@ -1769,6 +1796,27 @@ mod tests {
     const IBM_PLEX: &[u8] =
         include_bytes!("../../../core/maui/assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf");
     const LILEX: &[u8] = include_bytes!("../../../core/maui/assets/fonts/lilex/Lilex-Regular.ttf");
+
+    #[test]
+    fn desktop_ui_font_uses_installed_faces_until_the_preferred_family_is_added() -> Result<()> {
+        let mut db = cosmic_text::fontdb::Database::new();
+        db.set_sans_serif_family("Missing Sans");
+        db.load_font_data(IBM_PLEX.to_vec());
+        let fonts = FontSystem::new_with_locale_and_db("en-US".into(), db);
+        let system = CosmicTextSystem::with_desktop_fonts(fonts, "Lilex");
+        let ui = maui::Font::default();
+        let id = system.font_id(&ui)?;
+        assert_eq!(
+            system.generic_font_family(GenericFontFamily::SansSerif),
+            Some("IBM Plex Sans".into())
+        );
+        assert!(system.font_id(&maui::font("Lilex")).is_err());
+        assert!(system.font_id(&maui::font("Missing Sans")).is_err());
+
+        system.add_fonts(vec![Cow::Borrowed(LILEX)])?;
+        assert_ne!(system.font_id(&ui)?, id);
+        Ok(())
+    }
 
     #[test]
     fn generic_monospace_uses_an_available_monospace_family() -> Result<()> {

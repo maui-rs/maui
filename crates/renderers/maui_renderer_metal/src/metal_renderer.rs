@@ -237,7 +237,7 @@ impl MetalRenderer {
         }
     }
 
-    #[cfg(target_os = "ios")]
+    #[cfg(any(target_os = "ios", target_os = "tvos"))]
     fn create_device() -> Result<Retained<ProtocolObject<dyn MTLDevice>>> {
         Self::system_default_device()
     }
@@ -270,7 +270,8 @@ impl MetalRenderer {
         // https://developer.apple.com/documentation/metal/setting-resource-storage-modes
         // iOS does not support managed resources. Its simulator may report a
         // non-unified host GPU even though resources must still use shared storage.
-        let is_unified_memory = cfg!(target_os = "ios") || device.hasUnifiedMemory();
+        let is_unified_memory =
+            cfg!(any(target_os = "ios", target_os = "tvos")) || device.hasUnifiedMemory();
         // Only Apple GPUs can create shared-storage textures on macOS.
         // https://developer.apple.com/documentation/metal/mtlgpufamily
         let is_apple_gpu = device.supportsFamily(MTLGPUFamily::Apple1);
@@ -362,7 +363,8 @@ impl MetalRenderer {
         let depth_test_state = build_depth_stencil_state(&device, false)?;
 
         let command_queue = device.newCommandQueue().context("creating command queue")?;
-        let supports_shared_storage = cfg!(target_os = "ios") || is_apple_gpu;
+        let supports_shared_storage =
+            cfg!(any(target_os = "ios", target_os = "tvos")) || is_apple_gpu;
         #[expect(
             clippy::arc_with_non_send_sync,
             reason = "PlatformWindow::sprite_atlas requires Arc, not Send or Sync"
@@ -619,7 +621,8 @@ impl MetalRenderer {
         texture_descriptor.setUsage(MTLTextureUsage::RenderTarget | MTLTextureUsage::ShaderRead);
         // Like the atlas, only Apple GPUs can create shared textures on macOS;
         // Intel Macs cannot, even with unified memory. iOS has no managed storage.
-        let uses_shared_storage = cfg!(target_os = "ios") || self.is_apple_gpu;
+        let uses_shared_storage =
+            cfg!(any(target_os = "ios", target_os = "tvos")) || self.is_apple_gpu;
         texture_descriptor.setStorageMode(if uses_shared_storage {
             MTLStorageMode::Shared
         } else {
@@ -1879,7 +1882,8 @@ mod tests {
         }
         descriptor.setPixelFormat(MTLPixelFormat::BGRA8Unorm);
         descriptor.setUsage(MTLTextureUsage::RenderTarget);
-        let uses_shared_storage = cfg!(target_os = "ios") || renderer.is_apple_gpu;
+        let uses_shared_storage =
+            cfg!(any(target_os = "ios", target_os = "tvos")) || renderer.is_apple_gpu;
         descriptor.setStorageMode(if uses_shared_storage {
             MTLStorageMode::Shared
         } else {

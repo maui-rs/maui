@@ -824,8 +824,8 @@ mod tests {
 
     fn create_atlas() -> MetalAtlas {
         let device = MTLCreateSystemDefaultDevice().expect("no Metal device available");
-        let supports_shared_storage =
-            cfg!(target_os = "ios") || device.supportsFamily(MTLGPUFamily::Apple1);
+        let supports_shared_storage = cfg!(any(target_os = "ios", target_os = "tvos"))
+            || device.supportsFamily(MTLGPUFamily::Apple1);
         MetalAtlas::new(device, supports_shared_storage)
     }
 

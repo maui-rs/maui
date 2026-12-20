@@ -21,6 +21,7 @@ enum Signal {
     Cancel,
     Edit,
     Blur,
+    Clipboard,
 }
 
 impl TryFrom<u32> for Signal {
@@ -41,6 +42,7 @@ impl TryFrom<u32> for Signal {
             12 => Self::Cancel,
             13 => Self::Edit,
             14 => Self::Blur,
+            17 => Self::Clipboard,
             _ => return Err("invalid page event"),
         })
     }
@@ -179,7 +181,11 @@ impl<P: Page> Session<P> {
             self.state = State::Ready(running);
         }
         let data = match signal {
-            Signal::Resolve | Signal::Reject | Signal::Resize | Signal::Edit => self.read()?,
+            Signal::Resolve
+            | Signal::Reject
+            | Signal::Resize
+            | Signal::Edit
+            | Signal::Clipboard => self.read()?,
             Signal::Load
             | Signal::Show
             | Signal::Hide
@@ -201,6 +207,7 @@ impl<P: Page> Session<P> {
                 running.event(Event::Shown)
             }
             Signal::Hide => {
+                self.platform.clipboard.cancel_all();
                 self.platform.visible(false);
                 running.event(Event::Hidden)
             }
@@ -227,7 +234,13 @@ impl<P: Page> Session<P> {
                     running.event(event);
                 }
             }
+            Signal::Clipboard => self.platform.clipboard.complete(
+                a as i32,
+                b as i32,
+                data.as_str().map(str::to_owned),
+            ),
             Signal::Unload => {
+                self.platform.clipboard.cancel_all();
                 running.event(Event::Unloaded);
                 running.app.update(|cx| cx.shutdown());
                 self.platform.visible(false);
@@ -249,12 +262,28 @@ impl<P: Page> Session<P> {
         ));
         let calls = running.app.update(|cx| cx.global::<Host>().take_calls());
         let keyboard = self.platform.keyboard_text();
-        if calls.is_empty() && self.keyboard == keyboard {
+        let clipboard = self
+            .platform
+            .clipboard
+            .start(|id, text| (id, json!({"id":id, "text":text})));
+        if calls.is_empty() && clipboard.is_none() && self.keyboard == keyboard {
             return Ok(());
         }
         self.keyboard = keyboard;
-        let text = serde_json::to_string(&json!({"keyboard":self.keyboard,"calls":calls}))
-            .map_err(|_| "invalid host packet")?;
+        let mut packet = json!({"keyboard":self.keyboard,"calls":calls});
+        let request = clipboard.map(|(id, value)| {
+            packet["clipboard"] = value;
+            id
+        });
+        let mut text = packet.to_string();
+        if text.len() > 1_048_576
+            && let Some(id) = request
+        {
+            // Preserve the rest of the update if a clipboard write exceeds the host limit.
+            self.platform.clipboard.complete(id, 3, None);
+            packet["clipboard"] = Value::Null;
+            text = packet.to_string();
+        }
         if text.len() > 1_048_576 {
             return Err("MAUI update exceeds 1 MiB");
         }

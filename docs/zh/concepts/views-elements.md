@@ -9,7 +9,7 @@ description: "用实体、一次性组件和元素组合界面。"
 
 ## 跨平台共享视图 {#shared-view}
 
-在 `maui new` 生成的 `src/ui.rs` 中实现 `Render`。`render` 返回元素树，`cx.listener` 处理事件，状态变化后调用 `cx.notify()`。桌面、移动端、Web 和[微信小程序](../platforms/mp-wechat.md#shared-view)复用这段代码。
+在 `maui new` 生成的 `src/ui.rs` 中实现 `Render`。`render` 返回元素树，`cx.listener` 处理事件，状态变化后调用 `cx.notify()`。桌面、移动端、电视、手表、浏览器和[微信小程序](../platforms/mp-wechat.md#shared-view)复用这段代码。
 
 用 `div().flex().flex_col()` 纵向排列子元素。可重排的行使用稳定的 `.id(...)`。长列表用 `uniform_list` 按可见范围构建元素。
 
@@ -18,7 +18,7 @@ description: "用实体、一次性组件和元素组合界面。"
 为实体实现 `Render`，在 `render` 中构造并返回元素树。`input` 示例组合了文本区域、事件处理和焦点跟踪。
 
 ```rust
-{{#include ../../../crates/core/maui/examples/input.rs:639:675}}
+{{#include ../../../crates/core/maui/examples/input.rs:687:723}}
 ```
 
 ## 构建一次性组件 {#render-once}

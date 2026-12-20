@@ -1,7 +1,8 @@
 # maui_scheduler
 
-MAUI uses separate executors for UI work and background tasks. The test
-scheduler lets you control time and reproduce the order in which tasks run,
-making it easier to test timers and investigate intermittent failures.
+MAUI schedules local and background futures through a common set of
+executors, priority queues and timers. Hosts can supply native threads,
+browser workers or a cooperative event loop. The test scheduler provides
+a virtual clock and reproducible task ordering.
 
 [Explore the MAUI project](https://github.com/maui-rs/maui): Multi-platform App UI for Rust

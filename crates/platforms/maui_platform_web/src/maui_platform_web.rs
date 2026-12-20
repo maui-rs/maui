@@ -56,3 +56,7 @@ pub use maui_renderer_wgpu::WebBackendPreference;
 pub use platform::{WebPlatform, WebWindowError};
 #[cfg(target_family = "wasm")]
 pub use window::WebWindow;
+
+#[cfg(all(target_family = "wasm", feature = "multithreaded"))]
+#[doc(hidden)]
+pub mod worker;

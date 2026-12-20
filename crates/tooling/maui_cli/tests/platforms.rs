@@ -953,14 +953,19 @@ fn plugin_workspace_versions_and_publication_order_stay_together() {
     assert!(!run(&root, &["version", "invalid"]).status.success());
     assert_eq!(fs::read_to_string(&file).unwrap(), original);
     let first: toml::Table = original.parse().unwrap();
-    let deps = &first["workspace"]["dependencies"];
+    let workspace = &first["workspace"];
+    assert_eq!(workspace["package"]["version"].as_str(), Some("0.1.0"));
+    let deps = &workspace["dependencies"];
     assert_eq!(deps["maui_plugin"]["version"].as_str(), Some(">=0.9.2"));
-    assert_eq!(deps["phone_api"]["version"].as_str(), Some(">=0.9.2"));
+    let members = ["phone_api", "phone_ios", "phone_android", "phone_mp_wechat"];
+    for member in members {
+        assert_eq!(deps[member]["version"].as_str(), Some(">=0.1.0"));
+    }
     ok(&root, &["version", "1.2.3"]);
     let updated: toml::Table = fs::read_to_string(&file).unwrap().parse().unwrap();
     let deps = &updated["workspace"]["dependencies"];
     assert_eq!(deps["maui_plugin"]["version"].as_str(), Some(">=0.9.2"));
-    for member in ["phone_api", "phone_ios", "phone_android", "phone_mp_wechat"] {
+    for member in members {
         assert_eq!(deps[member]["version"].as_str(), Some(">=1.2.3"));
     }
     let plan = ok(&root, &["publish", "--plan"]);
@@ -1107,7 +1112,24 @@ fn mini_program_runs_the_same_render_view_in_separate_windows() {
         &ui,
         original
             .replace("MAUI  +  {}", "共享界面 🐬 {}")
-            .replace("+= 1", "+= 7"),
+            .replace("+= 1", "+= 7")
+            .replace(
+                "counter.increment();",
+                r#"
+                counter.increment();
+                if counter.count == 7 {
+                    cx.write_to_clipboard(maui::ClipboardItem::new_string("MAUI 🐬".into()));
+                    let read = cx.read_from_clipboard_async();
+                    cx.spawn(async move |counter, cx| {
+                        let text = read.await.unwrap().unwrap().text().unwrap();
+                        counter.update(cx, |counter, cx| {
+                            counter.count = if text == "粘贴 🐬" { 70 } else { 99 };
+                            cx.notify();
+                        }).unwrap();
+                    }).detach();
+                }
+            "#,
+            ),
     )
     .unwrap();
     ok(&app, &["build", "mp-wechat"]);
@@ -1191,7 +1213,7 @@ export function createPagePlugin() {
                 Err(_) => 10,
             };
             this.update(cx, |counter, cx| {
-                counter.0 += delta;
+                counter.count += delta;
                 cx.notify();
             }).ok();
         }).detach();

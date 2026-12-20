@@ -27,7 +27,7 @@ use crate::{
     app::Effect,
     arena::Arena,
     element::PathHash,
-    key_dispatch::{DispatchNodeId, DispatchTree, Replay},
+    key_dispatch::{DispatchNodeId, DispatchTree, Replay, ReusedSubtree},
     point,
     prelude::*,
     px, rems,
@@ -52,9 +52,9 @@ use maui_foundation::{
     measure, post_inc,
 };
 use maui_scheduler::Instant;
-#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
 use objc2_core_foundation::CFRetained;
-#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
 use objc2_core_video::CVPixelBuffer;
 use raw_window_handle::{HandleError, HasDisplayHandle, HasWindowHandle};
 use smallvec::SmallVec;
@@ -790,6 +790,7 @@ pub(crate) struct DeferredDraw {
     element: Option<AnyElement>,
     absolute_offset: Point<Pixels>,
     prepaint_range: Range<PrepaintStateIndex>,
+    replayed_dispatch: Option<ReusedSubtree>,
     paint_range: Range<PaintIndex>,
     /// The entities the deferred element accessed while it was last drawn, in
     /// any phase, restored when its prepaint is reused.
@@ -4436,7 +4437,9 @@ impl Window {
                         cx.replay_accessed_entities(
                             &window.next_frame.deferred_draws[deferred_draw_ix].accessed_entities,
                         );
-                        window.reuse_prepaint(prepaint_range);
+                        let dispatch = window.reuse_prepaint(prepaint_range);
+                        window.next_frame.deferred_draws[deferred_draw_ix].replayed_dispatch =
+                            Some(dispatch);
                     }
                 });
                 self.next_frame.deferred_draws[deferred_draw_ix].prepaint_range = prepaint_range;
@@ -4487,7 +4490,11 @@ impl Window {
                     });
                     deferred_draw.accessed_entities.extend(accessed_entities);
                 } else {
-                    window.reuse_paint(deferred_draw.paint_range.clone());
+                    let dispatch = deferred_draw
+                        .replayed_dispatch
+                        .take()
+                        .expect("missing deferred prepaint");
+                    window.reuse_paint(deferred_draw.paint_range.clone(), dispatch);
                 }
             });
             deferred_draw.paint_range = paint_range;
@@ -4515,7 +4522,7 @@ impl Window {
         }
     }
 
-    fn reuse_prepaint(&mut self, range: Range<PrepaintStateIndex>) {
+    fn reuse_prepaint(&mut self, range: Range<PrepaintStateIndex>) -> ReusedSubtree {
         let hitboxes_start = self.next_frame.hitboxes.len();
         self.next_frame.hitboxes.extend(
             self.rendered_frame.hitboxes[range.start.hitboxes_index..range.end.hitboxes_index]
@@ -4545,7 +4552,7 @@ impl Window {
 
         let reused_subtree = self.next_frame.dispatch_tree.reuse_subtree(
             range.start.dispatch_tree_index..range.end.dispatch_tree_index,
-            &mut self.rendered_frame.dispatch_tree,
+            &self.rendered_frame.dispatch_tree,
             self.focus,
         );
 
@@ -4568,10 +4575,12 @@ impl Window {
                     element: None,
                     absolute_offset: deferred_draw.absolute_offset,
                     prepaint_range: deferred_draw.prepaint_range.clone(),
+                    replayed_dispatch: None,
                     paint_range: deferred_draw.paint_range.clone(),
                     accessed_entities: deferred_draw.accessed_entities.clone(),
                 }),
         );
+        reused_subtree
     }
 
     fn paint_index(&self) -> PaintIndex {
@@ -4590,7 +4599,10 @@ impl Window {
         }
     }
 
-    fn reuse_paint(&mut self, range: Range<PaintIndex>) {
+    fn reuse_paint(&mut self, range: Range<PaintIndex>, dispatch: ReusedSubtree) {
+        self.next_frame
+            .dispatch_tree
+            .reuse_paint(&mut self.rendered_frame.dispatch_tree, dispatch);
         // Cached elements still exist in the frame even when their paint methods don't run.
         #[cfg(any(test, feature = "test-support"))]
         for (selector, bounds) in &self.rendered_frame.debug_bounds_records
@@ -5062,6 +5074,7 @@ impl Window {
             element: Some(element),
             absolute_offset,
             prepaint_range: PrepaintStateIndex::default()..PrepaintStateIndex::default(),
+            replayed_dispatch: None,
             paint_range: PaintIndex::default()..PaintIndex::default(),
             accessed_entities: FxHashSet::default(),
         });
@@ -5803,7 +5816,7 @@ impl Window {
     /// Paint a surface into the scene for the next frame at the current z-index.
     ///
     /// This method should only be called as part of the paint phase of element drawing.
-    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
     pub fn paint_surface(
         &mut self,
         bounds: Bounds<Pixels>,
@@ -6706,7 +6719,13 @@ impl Window {
     }
 
     fn dispatch_mouse_event(&mut self, event: &dyn Any, cx: &mut App) {
-        self.mouse_hit_test = self.rendered_frame.hit_test(self.mouse_position());
+        let hit_test = self.rendered_frame.hit_test(self.mouse_position());
+        // Scroll and button events may arrive at a new position without a preceding
+        // mouse move. Hover listeners won't invalidate the old and new targets.
+        if !event.is::<MouseMoveEvent>() && hit_test != self.mouse_hit_test {
+            self.refresh();
+        }
+        self.mouse_hit_test = hit_test;
 
         #[cfg(any(feature = "inspector", debug_assertions))]
         if self.is_inspector_picking(cx) {

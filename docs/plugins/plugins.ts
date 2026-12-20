@@ -51,6 +51,8 @@ export const platforms = {
   linux: "Linux",
   freebsd: "FreeBSD",
   ios: "iOS / iPadOS",
+  tvos: "tvOS",
+  watchos: "watchOS",
   android: "Android",
   ohos: "HarmonyOS",
   web: "Web",

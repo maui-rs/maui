@@ -1703,7 +1703,10 @@ impl X11Client {
             .log_with_level(log::Level::Debug);
     }
 
-    pub(crate) fn write_to_clipboard(&self, item: maui::ClipboardItem) {
+    pub(crate) fn write_to_clipboard(
+        &self,
+        item: maui::ClipboardItem,
+    ) -> Result<(), maui::ClipboardError> {
         let mut state = self.0.borrow_mut();
         state
             .clipboard
@@ -1712,9 +1715,9 @@ impl X11Client {
                 clipboard::ClipboardKind::Clipboard,
                 clipboard::WaitConfig::None,
             )
-            .context("X11: Failed to write to clipboard (clipboard)")
-            .log_with_level(log::Level::Debug);
+            .map_err(|_| maui::ClipboardError::Failed)?;
         state.clipboard_item.replace(item);
+        Ok(())
     }
 
     pub(crate) fn read_from_primary(
@@ -1732,7 +1735,7 @@ impl X11Client {
     pub(crate) fn read_from_clipboard(
         &self,
         preferences: &maui::ClipboardImagePreferences,
-    ) -> Option<maui::ClipboardItem> {
+    ) -> Result<Option<maui::ClipboardItem>, maui::ClipboardError> {
         let state = self.0.borrow_mut();
         // if the last copy was from this app, return our cached item
         // which has metadata attached.
@@ -1740,13 +1743,20 @@ impl X11Client {
             .clipboard
             .is_owner(clipboard::ClipboardKind::Clipboard)
         {
-            return state.clipboard_item.clone();
+            return Ok(state.clipboard_item.clone());
         }
-        state
+        match state
             .clipboard
             .get_any(clipboard::ClipboardKind::Clipboard, preferences)
-            .context("X11: Failed to read from clipboard (clipboard)")
-            .log_with_level(log::Level::Debug)
+        {
+            Ok(item) => Ok(Some(item)),
+            Err(clipboard::Error::ContentNotAvailable) => Ok(None),
+            Err(clipboard::Error::ClipboardOccupied) => Err(maui::ClipboardError::Unavailable),
+            Err(clipboard::Error::ConversionFailure) => {
+                Err(maui::ClipboardError::UnsupportedContent)
+            }
+            Err(clipboard::Error::Unknown { .. }) => Err(maui::ClipboardError::Failed),
+        }
     }
 
     pub(crate) fn active_window(&self) -> Option<AnyWindowHandle> {

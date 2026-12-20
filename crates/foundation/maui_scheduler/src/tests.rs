@@ -1165,3 +1165,70 @@ fn test_spawn_dedicated_detached_child_runs_after_root_completes() {
 // The production smoke test for `spawn_dedicated` lives in the `maui` crate
 // alongside `PlatformScheduler`, which is the real production implementation
 // of the `Scheduler` trait. See `crates/core/maui/src/platform_scheduler.rs`.
+
+#[test]
+fn cooperative_session_yields_and_pins_non_send_children() {
+    let scheduler = Arc::new(TestScheduler::new(TestSchedulerConfig::default()));
+    let local = scheduler.foreground();
+    let task = spawn_session(
+        local.session_id(),
+        scheduler.clone(),
+        DedicatedOptions::default(),
+        |_, job| job(WorkerMode::Cooperative),
+        |executor| async move {
+            let state = Rc::new(42);
+            executor.spawn(async move { *state }).await
+        },
+    );
+    scheduler.run();
+    assert_eq!(block_on(task), 42);
+}
+
+#[test]
+fn failed_worker_launch_recovers_pending_tasks_once() {
+    for count in [0, 1, 4] {
+        let (tx, rx) = queue::PriorityQueueReceiver::new();
+        tx.send(Priority::High, 42).unwrap();
+        let recovered = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = recovered.clone();
+        start_workers(
+            rx,
+            count,
+            |_, job| job(WorkerMode::Cooperative),
+            |_| panic!("no dedicated worker"),
+            move |mut rx| {
+                assert_eq!(rx.try_pop().unwrap(), Some(42));
+                counter.fetch_add(1, SeqCst);
+            },
+        );
+        assert_eq!(recovered.load(SeqCst), 1);
+        assert!(tx.send(Priority::High, 7).is_err());
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn native_wait_only_adjusts_timer_resolution_when_parking() {
+    use std::{cell::Cell, pin::pin, time::Duration};
+    let parked = Cell::new(false);
+    let guard = || parked.set(true);
+    let timeout = Some(Duration::ZERO);
+    assert!(crate::park_until_ready(pin!(async {}), timeout, guard));
+    assert!(!parked.get());
+    assert!(!crate::park_until_ready(
+        pin!(std::future::pending()),
+        timeout,
+        guard
+    ));
+    assert!(parked.get());
+}
+
+#[test]
+fn timer_waits_for_host_dispatch() {
+    use futures::FutureExt as _;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut timer = crate::Timer::dispatch(move |task| tx.send(task).unwrap());
+    assert!((&mut timer).now_or_never().is_none());
+    rx.try_recv().unwrap().run();
+    assert!(timer.now_or_never().is_some());
+}

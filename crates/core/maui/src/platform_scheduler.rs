@@ -1,13 +1,10 @@
 use crate::{PlatformDispatcher, RunnableMeta};
 use async_task::Runnable;
-use futures::channel::oneshot;
 use maui_scheduler::{
     Clock, DedicatedOptions, LocalExecutor, Priority, Scheduler, SessionId, Task, TestScheduler,
-    Timer, spawn_dedicated_thread_with,
+    Timer, spawn_session,
 };
 use maui_scheduler::{Instant, SystemTime};
-#[cfg(not(target_family = "wasm"))]
-use std::task::{Context, Poll};
 use std::{
     any::Any,
     future::Future,
@@ -63,40 +60,12 @@ impl Scheduler for PlatformScheduler {
     fn block(
         &self,
         _session_id: Option<SessionId>,
-        mut future: Pin<&mut dyn Future<Output = ()>>,
+        future: Pin<&mut dyn Future<Output = ()>>,
         timeout: Option<Duration>,
     ) -> bool {
-        use waker_fn::waker_fn;
-        let deadline = timeout.map(|t| Instant::now() + t);
-        let parker = parking::Parker::new();
-        let unparker = parker.unparker();
-        let waker = waker_fn(move || {
-            unparker.unpark();
-        });
-        let mut cx = Context::from_waker(&waker);
-        if let Poll::Ready(()) = future.as_mut().poll(&mut cx) {
-            return true;
-        }
-
-        let park_deadline = |deadline: Instant| {
-            // Timer expirations are only delivered every ~15.6 milliseconds by default on Windows.
-            // We increase the resolution during this wait so that short timeouts stay reasonably short.
-            let _timer_guard = self.dispatcher.increase_timer_resolution();
-            parker.park_deadline(deadline)
-        };
-
-        loop {
-            match deadline {
-                Some(deadline) if !park_deadline(deadline) && deadline <= Instant::now() => {
-                    return false;
-                }
-                Some(_) => (),
-                None => parker.park(),
-            }
-            if let Poll::Ready(()) = future.as_mut().poll(&mut cx) {
-                break true;
-            }
-        }
+        maui_scheduler::park_until_ready(future, timeout, || {
+            self.dispatcher.increase_timer_resolution()
+        })
     }
 
     fn schedule_local(&self, _session_id: SessionId, runnable: Runnable<RunnableMeta>) {
@@ -120,27 +89,8 @@ impl Scheduler for PlatformScheduler {
 
     #[track_caller]
     fn timer(&self, duration: Duration) -> Timer {
-        let (tx, rx) = oneshot::channel();
         let dispatcher = self.dispatcher.clone();
-
-        // Create a runnable that will send the completion signal
-        let location = std::panic::Location::caller();
-        let (runnable, _task) = async_task::Builder::new()
-            .metadata(RunnableMeta {
-                location,
-                spawned: maui_scheduler::SpawnTime(Instant::now()),
-            })
-            .spawn(
-                move |_| async move {
-                    let _ = tx.send(());
-                },
-                move |runnable| {
-                    dispatcher.dispatch_after(duration, runnable);
-                },
-            );
-        runnable.schedule();
-
-        Timer::new(rx)
+        Timer::dispatch(move |runnable| dispatcher.dispatch_after(duration, runnable))
     }
 
     fn clock(&self) -> Arc<dyn Clock> {
@@ -174,7 +124,14 @@ impl Scheduler for PlatformScheduler {
         >,
     ) -> Task<Box<dyn Any + Send + Sync>> {
         let session_id = self.next_session_id();
-        spawn_dedicated_thread_with(session_id, self, options, move |executor| f(executor))
+        let dispatcher = self.dispatcher.clone();
+        spawn_session(
+            session_id,
+            self,
+            options,
+            move |name, job| dispatcher.spawn_worker(name, job),
+            f,
+        )
     }
 
     fn as_test(&self) -> Option<&TestScheduler> {

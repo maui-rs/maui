@@ -117,17 +117,22 @@ try {
     })()`);
     await evaluate("canvasCalls.length = 0");
     await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
-    // Read MAUI's buffer through its Copy action without changing the system clipboard.
+    // Exercise browser shortcuts without touching the system clipboard.
     await evaluate(`
-        window.copiedText = "";
-        Object.defineProperty(navigator.clipboard, "writeText", {
-            value: async text => { copiedText = text; },
-        });
+        window.clipboardEvent = (type, text = "") => {
+            const data = new DataTransfer();
+            if (text) data.setData("text/plain", text);
+            const e = new ClipboardEvent(type, {clipboardData: data, bubbles: true, cancelable: true});
+            document.querySelector("textarea").dispatchEvent(e);
+            return e.defaultPrevented ? data.getData("text/plain") : null;
+        };
         window.sendKey = (key, metaKey = false) => {
             for (const type of ["keydown", "keyup"]) {
-                document.querySelector("textarea").dispatchEvent(
-                    new KeyboardEvent(type, { key, metaKey, bubbles: true, cancelable: true }),
-                );
+                const event = new KeyboardEvent(type, { key, metaKey, bubbles: true, cancelable: true });
+                document.querySelector("textarea").dispatchEvent(event);
+                if (type === "keydown" && metaKey && "cxv".includes(key) && event.defaultPrevented) {
+                    throw new Error("MAUI suppressed the browser clipboard event for " + key);
+                }
             }
         };
     `);
@@ -146,9 +151,8 @@ try {
     };
     const readText = async () => {
         await key("a", true);
-        await evaluate('copiedText = ""');
         await key("c", true);
-        const text = await evaluate("copiedText");
+        const text = await evaluate('clipboardEvent("copy")');
         await key("ArrowRight");
         return text;
     };
@@ -160,6 +164,12 @@ try {
     await delay(200);
     assert.equal(await evaluate("canvasCalls.length"), 0, "Bundled glyphs should not use Canvas");
     await replaceAll("Hello!");
+    assert.equal(await readText(), "Hello!");
+    await key("a", true);
+    await key("x", true);
+    assert.equal(await evaluate('clipboardEvent("cut")'), "Hello!");
+    await key("v", true);
+    await evaluate('clipboardEvent("paste", "Hello!")');
     assert.equal(await readText(), "Hello!");
     await replaceAll("😀😀😀");
     await delay(200);

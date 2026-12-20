@@ -18,6 +18,7 @@ struct Field {
     marked: Option<Range<usize>>,
     layout: Option<(Point<Pixels>, ShapedLine)>,
     edit: Edit,
+    clipboard_revision: u64,
 }
 
 fn byte_at(text: &str, units: usize) -> usize {
@@ -47,8 +48,13 @@ impl Field {
             return;
         }
         let k = &e.keystroke;
-        let command = k.modifiers.platform || k.modifiers.control;
+        let command = (k.modifiers.platform || k.modifiers.control) && !k.modifiers.alt;
         let selected = self.selection();
+        if command && matches!(k.key.as_str(), "c" | "x" | "v") && cx.uses_native_clipboard_events()
+        {
+            // Let the browser deliver its ClipboardEvent during this gesture.
+            return;
+        }
         let left = || {
             self.text[..self.cursor]
                 .grapheme_indices(true)
@@ -78,15 +84,35 @@ impl Field {
                 self.cursor = self.text.len();
             }
             "c" | "x" if command && !selected.is_empty() => {
-                cx.write_to_clipboard(ClipboardItem::new_string(self.text[selected].into()));
+                let item = ClipboardItem::new_string(self.text[selected].into());
                 if k.key == "x" {
-                    self.replace_text_in_range(None, "", window, cx);
+                    let write = cx.write_to_clipboard_async(item);
+                    self.clipboard_edit(
+                        async move { write.await.map(|()| Some(String::new())) },
+                        window,
+                        cx,
+                    );
+                } else {
+                    self.clipboard_revision += 1;
+                    cx.write_to_clipboard(item);
                 }
+                cx.stop_propagation();
+                return;
             }
             "v" if command => {
-                if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                    self.replace_text_in_range(None, &text, window, cx);
-                }
+                let read = cx.read_from_clipboard_async();
+                self.clipboard_edit(
+                    async move {
+                        Ok(read
+                            .await?
+                            .and_then(|item| item.text())
+                            .filter(|text| !text.is_empty()))
+                    },
+                    window,
+                    cx,
+                );
+                cx.stop_propagation();
+                return;
             }
             "left" | "right" | "home" | "end" => {
                 self.cursor = match k.key.as_str() {
@@ -103,9 +129,44 @@ impl Field {
             }
             _ => return,
         }
+        self.clipboard_revision += 1;
         window.notify_text_selection_changed(&self.focus);
         cx.stop_propagation();
         cx.notify();
+    }
+
+    // A delayed permission prompt may outlive the selection or even the field.
+    fn clipboard_edit(
+        &mut self,
+        edit: impl Future<Output = Result<Option<String>, crate::ClipboardError>> + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use futures::FutureExt as _;
+        self.clipboard_revision += 1;
+        let revision = self.clipboard_revision;
+        let mut edit = Box::pin(edit);
+        if let Some(result) = edit.as_mut().now_or_never() {
+            if let Ok(Some(text)) = result {
+                self.replace_text_in_range(None, &text, window, cx);
+            }
+            return;
+        }
+        cx.spawn_in(window, async move |field, cx| {
+            if let Ok(Some(text)) = edit.await {
+                let _ = cx.update(|window, cx| {
+                    let _ = field.update(cx, |field, cx| {
+                        if field.clipboard_revision == revision
+                            && field.focus.is_focused(window)
+                            && field.marked.is_none()
+                        {
+                            field.replace_text_in_range(None, &text, window, cx);
+                        }
+                    });
+                });
+            }
+        })
+        .detach();
     }
 
     fn index_at(&self, position: Point<Pixels>) -> Option<usize> {
@@ -126,6 +187,13 @@ impl EntityInputHandler for Field {
         let range = self.bytes(units);
         *actual = Some(self.units(range.clone()));
         Some(self.text[range].into())
+    }
+    fn paste(&mut self, item: ClipboardItem, window: &mut Window, cx: &mut Context<Self>) {
+        if self.marked.is_none()
+            && let Some(text) = item.text().filter(|text| !text.is_empty())
+        {
+            self.replace_text_in_range(None, &text, window, cx);
+        }
     }
     fn selected_text_range(
         &mut self,
@@ -148,6 +216,7 @@ impl EntityInputHandler for Field {
         cx: &mut Context<Self>,
     ) {
         let range = self.bytes(range);
+        self.clipboard_revision += 1;
         self.anchor = range.start;
         self.cursor = range.end;
         window.notify_text_selection_changed(&self.focus);
@@ -157,6 +226,7 @@ impl EntityInputHandler for Field {
         self.marked.clone().map(|range| self.units(range))
     }
     fn unmark_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.clipboard_revision += 1;
         self.marked = None;
         window.notify_text_input_changed(&self.focus);
         cx.notify();
@@ -185,6 +255,7 @@ impl EntityInputHandler for Field {
             .unwrap_or_else(|| self.selection());
         let start = range.start;
         let text = text.replace(['\n', '\r'], " ");
+        self.clipboard_revision += 1;
         self.text.replace_range(range, &text);
         self.marked = (!text.is_empty()).then_some(start..start + text.len());
         self.anchor = start
@@ -245,18 +316,25 @@ pub fn input(
     cx: &mut App,
 ) -> impl IntoElement {
     let id = id.into();
-    let editor = window.use_keyed_state(id.clone(), cx, |_, cx| Field {
-        text: String::new(),
-        cursor: 0,
-        anchor: 0,
-        marked: None,
-        focus: cx.focus_handle(),
-        layout: None,
-        edit: Box::new(|_, _| {}),
+    let editor = window.use_keyed_state(id.clone(), cx, |window, cx: &mut Context<Field>| {
+        let focus = cx.focus_handle();
+        cx.on_blur(&focus, window, |field, _, _| field.clipboard_revision += 1)
+            .detach();
+        Field {
+            text: String::new(),
+            cursor: 0,
+            anchor: 0,
+            marked: None,
+            focus,
+            layout: None,
+            edit: Box::new(|_, _| {}),
+            clipboard_revision: 0,
+        }
     });
     let focus = editor.update(cx, |field, _| {
         field.edit = Box::new(edit);
         if field.text != value {
+            field.clipboard_revision += 1;
             field.cursor = value.len();
             field.anchor = value.len();
             field.marked = None;
@@ -281,6 +359,7 @@ pub fn input(
             window.listener_for(&editor, |field, e: &MouseDownEvent, window, cx| {
                 window.focus(&field.focus, cx);
                 window.request_virtual_keyboard();
+                field.clipboard_revision += 1;
                 field.cursor = field.index_at(e.position).unwrap_or(field.text.len());
                 if !e.modifiers.shift {
                     field.anchor = field.cursor;
@@ -391,6 +470,68 @@ mod tests {
                 )
         }
     }
+    #[maui::test]
+    fn clipboard_shortcuts_edit_the_selection_once(cx: &mut TestAppContext) {
+        let (root, cx) = cx.add_window_view(|_, _| Form::default());
+        cx.run_until_parked();
+        cx.simulate_click(point(px(20.), px(22.)), Modifiers::none());
+        cx.simulate_input("中文🦀");
+        cx.simulate_keystrokes("ctrl-a ctrl-c");
+        cx.update(|_, cx| {
+            assert_eq!(root.read(cx).name, "中文🦀");
+            assert_eq!(
+                cx.read_from_clipboard().unwrap().text().as_deref(),
+                Some("中文🦀")
+            );
+        });
+        cx.simulate_keystrokes("ctrl-x");
+        cx.update(|_, cx| assert!(root.read(cx).name.is_empty()));
+        cx.simulate_keystrokes("ctrl-v");
+        cx.update(|_, cx| assert_eq!(root.read(cx).name, "中文🦀"));
+    }
+
+    #[maui::test]
+    fn clipboard_edits_require_success_and_the_original_selection(cx: &mut TestAppContext) {
+        let (_root, cx) = cx.add_window_view(|_, _| Form::default());
+        cx.run_until_parked();
+        cx.simulate_click(point(px(20.), px(22.)), Modifiers::none());
+        let field = cx.update(|window, cx| {
+            let focus = window.focused(cx).unwrap();
+            cx.new(|_| Field {
+                text: "hello".into(),
+                focus,
+                anchor: 0,
+                cursor: 5,
+                edit: Box::new(|_, _| {}),
+                marked: None,
+                layout: None,
+                clipboard_revision: 0,
+            })
+        });
+        for (result, move_cursor, expected) in [
+            (
+                Err(crate::ClipboardError::Denied("user".into())),
+                false,
+                "hello",
+            ),
+            (Ok(Some(String::new())), true, "hello"),
+            (Ok(Some("🦀".into())), false, "hello🦀"),
+        ] {
+            let (tx, rx) = futures::channel::oneshot::channel();
+            cx.update(|window, cx| {
+                field.update(cx, |field, cx| {
+                    field.clipboard_edit(async move { rx.await.unwrap() }, window, cx);
+                    if move_cursor {
+                        field.set_selected_text_range(5..5, window, cx);
+                    }
+                })
+            });
+            tx.send(result).unwrap();
+            cx.run_until_parked();
+            cx.update(|_, cx| assert_eq!(field.read(cx).text, expected));
+        }
+    }
+
     #[maui::test]
     fn form_preserves_text_focus_and_routes_taps(cx: &mut TestAppContext) {
         let (root, cx) = cx.add_window_view(|_, _| Form::default());

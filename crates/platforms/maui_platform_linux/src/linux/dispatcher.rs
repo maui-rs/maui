@@ -1,10 +1,4 @@
-use calloop::{
-    EventLoop, PostAction,
-    channel::{self, Sender},
-    timer::TimeoutAction,
-};
-use maui_foundation::ResultExt;
-
+use calloop::PostAction;
 use std::{mem::MaybeUninit, thread, time::Duration};
 
 use maui::{
@@ -12,94 +6,24 @@ use maui::{
     profiler,
 };
 
-struct TimerAfter {
-    duration: Duration,
-    runnable: RunnableVariant,
-}
-
 pub(crate) struct LinuxDispatcher {
     main_sender: PriorityQueueCalloopSender<RunnableVariant>,
-    timer_sender: Sender<TimerAfter>,
-    background_sender: PriorityQueueSender<RunnableVariant>,
-    _background_threads: Vec<thread::JoinHandle<()>>,
+    pool: maui_scheduler::NativePool,
     main_thread_id: thread::ThreadId,
 }
 
-const MIN_THREADS: usize = 2;
-
 impl LinuxDispatcher {
     pub(crate) fn new(main_sender: PriorityQueueCalloopSender<RunnableVariant>) -> Self {
-        let (background_sender, background_receiver) = PriorityQueueReceiver::new();
-        let thread_count =
-            std::thread::available_parallelism().map_or(MIN_THREADS, |i| i.get().max(MIN_THREADS));
-
-        let mut background_threads = (0..thread_count)
-            .map(|i| {
-                let receiver: PriorityQueueReceiver<RunnableVariant> = background_receiver.clone();
-                std::thread::Builder::new()
-                    .name(format!("Worker-{i}"))
-                    .spawn(move || {
-                        for runnable in receiver.iter() {
-                            let location = runnable.metadata().location;
-                            let spawned = runnable.metadata().spawned;
-                            profiler::update_running_task(spawned, location);
-                            runnable.run();
-                            profiler::save_task_timing();
-                        }
-                    })
-                    .unwrap()
-            })
-            .collect::<Vec<_>>();
-
-        let (timer_sender, timer_channel) = calloop::channel::channel::<TimerAfter>();
-        let timer_thread = std::thread::Builder::new()
-            .name("Timer".to_owned())
-            .spawn(move || {
-                let mut event_loop: EventLoop<()> =
-                    EventLoop::try_new().expect("Failed to initialize timer loop!");
-
-                let handle = event_loop.handle();
-                let timer_handle = event_loop.handle();
-                let signal = event_loop.get_signal();
-                handle
-                    .insert_source(timer_channel, move |e, _, _| {
-                        // The dispatcher owning the sender is gone; timers already
-                        // scheduled would run tasks nothing can observe.
-                        if let channel::Event::Closed = e {
-                            signal.stop();
-                        }
-                        if let channel::Event::Msg(timer) = e {
-                            let mut runnable = Some(timer.runnable);
-                            timer_handle
-                                .insert_source(
-                                    calloop::timer::Timer::from_duration(timer.duration),
-                                    move |_, _, _| {
-                                        if let Some(runnable) = runnable.take() {
-                                            let location = runnable.metadata().location;
-                                            let spawned = runnable.metadata().spawned;
-                                            profiler::update_running_task(spawned, location);
-                                            runnable.run();
-                                            profiler::save_task_timing();
-                                        }
-                                        TimeoutAction::Drop
-                                    },
-                                )
-                                .expect("Failed to start timer");
-                        }
-                    })
-                    .expect("Failed to start timer thread");
-
-                event_loop.run(None, &mut (), |_| {}).log_err();
-            })
-            .unwrap();
-
-        background_threads.push(timer_thread);
-
         Self {
             main_sender,
-            timer_sender,
-            background_sender,
-            _background_threads: background_threads,
+            pool: maui_scheduler::NativePool::new(|runnable| {
+                profiler::update_running_task(
+                    runnable.metadata().spawned,
+                    runnable.metadata().location,
+                );
+                runnable.run();
+                profiler::save_task_timing();
+            }),
             main_thread_id: thread::current().id(),
         }
     }
@@ -111,9 +35,7 @@ impl PlatformDispatcher for LinuxDispatcher {
     }
 
     fn dispatch(&self, runnable: RunnableVariant, priority: Priority) {
-        self.background_sender
-            .send(priority, runnable)
-            .unwrap_or_else(|_| panic!("blocking sender returned without value"));
+        self.pool.dispatch(runnable, priority)
     }
 
     fn dispatch_on_main_thread(&self, runnable: RunnableVariant, priority: Priority) {
@@ -133,12 +55,7 @@ impl PlatformDispatcher for LinuxDispatcher {
     }
 
     fn dispatch_after(&self, duration: Duration, runnable: RunnableVariant) {
-        if let Err(err) = self.timer_sender.send(TimerAfter { duration, runnable }) {
-            // The timer thread has shut down. Dropping a scheduled runnable cancels its task
-            // and makes the next poll of any awaiter panic. Leaking leaves the task pending,
-            // which is acceptable during shutdown.
-            std::mem::forget(err);
-        }
+        self.pool.dispatch_after(duration, runnable)
     }
 
     fn spawn_realtime(&self, f: Box<dyn FnOnce() + Send>) {
