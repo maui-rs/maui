@@ -229,6 +229,7 @@ fn main() -> Result<ExitCode> {
                         options.build.target.0.is_none()
                             && !options.build.release
                             && !options.physical
+                            && !options.build.threads
                             && options.build.format.is_none()
                             && options.device.is_none(),
                         "hot reload requires a desktop debug build"
