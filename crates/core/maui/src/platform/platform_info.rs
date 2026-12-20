@@ -26,6 +26,10 @@ pub enum OperatingSystem {
     FreeBsd,
     /// iOS and iPadOS.
     Ios,
+    /// Apple TV.
+    Tvos,
+    /// Apple Watch.
+    Watchos,
     /// Android.
     Android,
     /// HarmonyOS and OpenHarmony.
