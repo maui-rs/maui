@@ -30,7 +30,7 @@ const BUILTIN_IMAGE_TYPES: [(ImageFormat, &str); 9] = [
     (ImageFormat::PNM, "public.pbm"),
 ];
 
-const PRIVATE_IMAGE_TYPE_PREFIX: &str = "dev.gpui.image.";
+const PRIVATE_IMAGE_TYPE_PREFIX: &str = "dev.maui.image.";
 
 pub(crate) struct Pasteboard {
     inner: Retained<NSPasteboard>,
@@ -622,7 +622,7 @@ mod tests {
     fn test_unregistered_image_type_round_trip() {
         let pasteboard = TestPasteboard::unique();
         let image = Image::from_bytes(
-            ImageFormat::from_mime_type("image/x-gpui-test-raster+binary").unwrap(),
+            ImageFormat::from_mime_type("image/x-maui-test-raster+binary").unwrap(),
             vec![1, 2, 3],
         );
         pasteboard.write(image.clone().into());

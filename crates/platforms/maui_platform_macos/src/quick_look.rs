@@ -20,11 +20,11 @@ static PANEL_CLASS: LazyLock<Option<&'static AnyClass>> = LazyLock::new(|| {
         "/System/Library/Frameworks/QuickLookUI.framework"
     ))?;
     let panel_class = bundle.classNamed(ns_string!("QLPreviewPanel"))?;
-    let view_class = AnyClass::get(c"GPUIView")?;
+    let view_class = AnyClass::get(c"MAUIView")?;
     // The protocols don't exist until classNamed: has loaded QuickLookUI.
     for name in [c"QLPreviewPanelDataSource", c"QLPreviewPanelDelegate"] {
         let protocol = AnyProtocol::get(name)?;
-        // SAFETY: add_view_methods implements both protocols on GPUIView.
+        // SAFETY: add_view_methods implements both protocols on MAUIView.
         if !view_class.conforms_to(protocol)
             && !unsafe { class_addProtocol(ptr::from_ref(view_class).cast_mut(), protocol) }
                 .as_bool()
@@ -99,7 +99,7 @@ pub(super) fn show(view: &AnyObject, url: &NSURL, dismiss_keystrokes: Vec<Keybin
     // release the view.
     let view = view.retain();
     let view = &*view;
-    // SAFETY: the caller passes a live GPUIView on the main thread.
+    // SAFETY: the caller passes a live MAUIView on the main thread.
     unsafe {
         let window: *mut AnyObject = msg_send![view, window];
         if window.is_null() {
@@ -295,7 +295,7 @@ mod tests {
         autoreleasepool(|_| {
             let panel_class = PANEL_CLASS.expect("load QuickLookUI");
             assert_eq!(panel_class.name(), c"QLPreviewPanel");
-            let view_class = AnyClass::get(c"GPUIView").expect("GPUIView class");
+            let view_class = AnyClass::get(c"MAUIView").expect("MAUIView class");
             for name in [c"QLPreviewPanelDataSource", c"QLPreviewPanelDelegate"] {
                 let protocol = AnyProtocol::get(name).expect("preview panel protocol");
                 assert!(view_class.conforms_to(protocol));

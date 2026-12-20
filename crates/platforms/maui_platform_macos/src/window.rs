@@ -103,10 +103,10 @@ pub(crate) enum UserTabbingPreference {
 #[ctor(unsafe)]
 unsafe fn build_classes() {
     unsafe {
-        WINDOW_CLASS = build_window_class(c"GPUIWindow", class!(NSWindow));
-        PANEL_CLASS = build_window_class(c"GPUIPanel", class!(NSPanel));
+        WINDOW_CLASS = build_window_class(c"MAUIWindow", class!(NSWindow));
+        PANEL_CLASS = build_window_class(c"MAUIPanel", class!(NSPanel));
         VIEW_CLASS = {
-            let mut decl = ClassBuilder::new(c"GPUIView", class!(NSView)).unwrap();
+            let mut decl = ClassBuilder::new(c"MAUIView", class!(NSView)).unwrap();
             decl.add_ivar::<*mut c_void>(WINDOW_STATE_IVAR);
             decl.add_method(sel!(dealloc), dealloc_view as extern "C" fn(_, Sel));
 
@@ -289,7 +289,7 @@ unsafe fn build_classes() {
         };
         WINDOW_STATE_ARCHIVER_DELEGATE_CLASS = {
             let mut decl =
-                ClassBuilder::new(c"GPUIWindowStateArchiverDelegate", class!(NSObject)).unwrap();
+                ClassBuilder::new(c"MAUIWindowStateArchiverDelegate", class!(NSObject)).unwrap();
             decl.add_method(
                 sel!(archiver:willEncodeObject:),
                 window_state_archiver_will_encode_object
@@ -299,7 +299,7 @@ unsafe fn build_classes() {
         };
         WINDOW_STATE_UNARCHIVER_CLASS = {
             let mut decl =
-                ClassBuilder::new(c"GPUIWindowStateKeyedUnarchiver", class!(NSKeyedUnarchiver))
+                ClassBuilder::new(c"MAUIWindowStateKeyedUnarchiver", class!(NSKeyedUnarchiver))
                     .unwrap();
             decl.add_method(
                 sel!(_windowRestorationOptions),
@@ -374,23 +374,23 @@ pub(crate) fn convert_mouse_position(position: NSPoint, window_height: Pixels) -
     )
 }
 
-/// Stores the cursor style on the active GPUI window and invalidates its cursor rects.
+/// Stores the cursor style on the active MAUI window and invalidates its cursor rects.
 ///
 /// # Safety
 ///
 /// This function is not thread safe. Callers must ensure this is called on the AppKit main
-/// thread because it reads the active AppKit window and updates GPUI window state associated
+/// thread because it reads the active AppKit window and updates MAUI window state associated
 /// with Objective-C objects.
 pub(crate) unsafe fn set_active_window_cursor_style(style: CursorStyle) {
-    // SAFETY: The caller guarantees AppKit main-thread access. `is_gpui_window` ensures the
+    // SAFETY: The caller guarantees AppKit main-thread access. `is_maui_window` ensures the
     // window has our WINDOW_STATE_IVAR before reading it.
     unsafe {
         let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
         let key_window: *mut AnyObject = msg_send![app, keyWindow];
         let main_window: *mut AnyObject = msg_send![app, mainWindow];
-        let active_window = if !key_window.is_null() && is_gpui_window(key_window) {
+        let active_window = if !key_window.is_null() && is_maui_window(key_window) {
             Some(key_window)
-        } else if !main_window.is_null() && is_gpui_window(main_window) {
+        } else if !main_window.is_null() && is_maui_window(main_window) {
             Some(main_window)
         } else {
             None
@@ -646,7 +646,7 @@ unsafe fn apply_simple_fullscreen_plan(
 
         // Changing the style mask makes AppKit resign the window's key status and
         // first responder, so keyboard input stops reaching the editor. Re-make the
-        // window key and restore the GPUI view as first responder.
+        // window key and restore the MAUI view as first responder.
         let _: () = msg_send![native_window, makeKeyAndOrderFront: ptr::null_mut::<AnyObject>()];
         let _: Bool = msg_send![native_window, makeFirstResponder: native_view];
     }
@@ -1186,7 +1186,7 @@ impl MacWindow {
                     Rc::new(DisplayLinkFrames::new(
                         marker,
                         |target, selector| {
-                            // `native_view` is a live `GPUIView` (`NSView` subclass), and
+                            // `native_view` is a live `MAUIView` (`NSView` subclass), and
                             // `DisplayLink` supplies a target implementing `selector`.
                             native_view
                                 .as_ref()
@@ -1265,14 +1265,14 @@ impl MacWindow {
             (*native_window)
                 .class()
                 .instance_variable(WINDOW_STATE_IVAR)
-                .expect("GPUI window state ivar")
+                .expect("MAUI window state ivar")
                 .load_ptr::<*mut c_void>(&*native_window)
                 .write(Rc::into_raw(window.0.clone()).cast_mut().cast());
             let _: () = msg_send![native_window, setDelegate: native_window];
             (*native_view)
                 .class()
                 .instance_variable(WINDOW_STATE_IVAR)
-                .expect("GPUI view state ivar")
+                .expect("MAUI view state ivar")
                 .load_ptr::<*mut c_void>(&*native_view)
                 .write(Rc::into_raw(window.0.clone()).cast_mut().cast());
 
@@ -1339,7 +1339,7 @@ impl MacWindow {
             let main_window: *mut AnyObject = msg_send![app, mainWindow];
             let mut sheet_parent = None;
 
-            // SAFETY: This is the live GPUIView (an NSView subclass) added to the
+            // SAFETY: This is the live MAUIView (an NSView subclass) added to the
             // content view above, and window creation runs on the main thread.
             let tracking_view = &*native_view.cast::<NSView>();
 
@@ -1454,9 +1454,9 @@ impl MacWindow {
         // different document window when a panel has focus.
         let window = app.keyWindow()?;
         // SAFETY: AppKit returned a retained window on the main thread. Only
-        // GPUI's window and panel classes have the window state ivar.
+        // MAUI's window and panel classes have the window state ivar.
         unsafe {
-            if !is_gpui_window(Retained::as_ptr(&window).cast_mut().cast()) {
+            if !is_maui_window(Retained::as_ptr(&window).cast_mut().cast()) {
                 return None;
             }
             let handle = window_state_if_set(&window)?.lock().handle;
@@ -1509,10 +1509,10 @@ impl Drop for MacWindow {
     fn drop(&mut self) {
         let mut this = self.0.lock();
         // `accesskit_macos::SubclassingAdapter::for_window` strong-retains the
-        // window's content view, and that content view keeps the `GPUIView` it
+        // window's content view, and that content view keeps the `MAUIView` it
         // hosts alive. Together with the `Rc<Mutex<MacWindowState>>` parked in
         // both views' `windowState` ivar, that forms
-        // `MacWindowState -> adapter -> content view -> GPUIView -> MacWindowState`,
+        // `MacWindowState -> adapter -> content view -> MAUIView -> MacWindowState`,
         // a cycle the delegate/`frame_source` teardown below cannot break. Drop
         // the adapter here so the native view, its `CAMetalLayer` and the
         // renderer's command queue are actually released with the window.
@@ -1529,7 +1529,7 @@ impl Drop for MacWindow {
         }
         this.input_handler.take();
         // A delivery task queued by `report_visibility` may still run after the
-        // GPUI window is gone; without a callback it has nothing to notify.
+        // MAUI window is gone; without a callback it has nothing to notify.
         this.visibility_callback.take();
         this.foreground_executor
             .spawn(async move {
@@ -2402,7 +2402,7 @@ impl PlatformWindow for MacWindow {
         self.0.lock().native_views.key_down_before_callback = Some(callback);
     }
 
-    // GPUI calls this without waking the frame waker when a window only needs
+    // MAUI calls this without waking the frame waker when a window only needs
     // a present, so a paused view link must resume here too.
     fn schedule_frame(&self) {
         if let Some(view_link) = &self.2 {
@@ -2798,7 +2798,7 @@ fn get_scale_factor(native_window: *mut AnyObject) -> f32 {
     if factor == 0.0 { 2. } else { factor }
 }
 
-/// Returns whether `window` is one of GPUI's managed windows.
+/// Returns whether `window` is one of MAUI's managed windows.
 fn current_modifiers() -> Modifiers {
     unsafe {
         let modifiers: NSEventModifierFlags = msg_send![class!(NSEvent), modifierFlags];
@@ -2829,7 +2829,7 @@ fn current_capslock() -> Capslock {
     }
 }
 
-unsafe fn is_gpui_window(window: *mut AnyObject) -> bool {
+unsafe fn is_maui_window(window: *mut AnyObject) -> bool {
     unsafe {
         msg_send![window, isKindOfClass: WINDOW_CLASS]
             || msg_send![window, isKindOfClass: PANEL_CLASS]
@@ -2841,7 +2841,7 @@ unsafe fn get_window_state(object: &AnyObject) -> Rc<Mutex<MacWindowState>> {
         let raw = *object
             .class()
             .instance_variable(WINDOW_STATE_IVAR)
-            .expect("GPUI window state ivar")
+            .expect("MAUI window state ivar")
             .load::<*mut c_void>(object);
         let rc1 = Rc::from_raw(raw as *mut Mutex<MacWindowState>);
         let rc2 = rc1.clone();
@@ -2853,13 +2853,13 @@ unsafe fn get_window_state(object: &AnyObject) -> Rc<Mutex<MacWindowState>> {
 /// Returns the window state, or `None` before it is set or after it is dropped.
 ///
 /// AppKit can call methods it defines on a window, unlike the delegate methods
-/// GPUI adds, while the window is still being initialized or deallocated.
+/// MAUI adds, while the window is still being initialized or deallocated.
 unsafe fn window_state_if_set(object: &AnyObject) -> Option<Rc<Mutex<MacWindowState>>> {
     unsafe {
         let raw = *object
             .class()
             .instance_variable(WINDOW_STATE_IVAR)
-            .expect("GPUI window state ivar")
+            .expect("MAUI window state ivar")
             .load::<*mut c_void>(object);
         if raw.is_null() {
             return None;
@@ -2876,7 +2876,7 @@ unsafe fn drop_window_state(object: &AnyObject) {
         let ivar = object
             .class()
             .instance_variable(WINDOW_STATE_IVAR)
-            .expect("GPUI window state ivar");
+            .expect("MAUI window state ivar");
         let raw = *ivar.load::<*mut c_void>(object);
         // Cleared so that anything the superclass calls while deallocating sees no state.
         *ivar.load_ptr::<*mut c_void>(object) = ptr::null_mut();
@@ -2971,7 +2971,7 @@ pub(crate) unsafe fn native_cursor(style: CursorStyle) -> *mut AnyObject {
 }
 
 extern "C" fn reset_cursor_rects(this: &AnyObject, _: Sel) {
-    // SAFETY: AppKit invokes cursor-rect updates on the main thread for GPUIView instances,
+    // SAFETY: AppKit invokes cursor-rect updates on the main thread for MAUIView instances,
     // whose WINDOW_STATE_IVAR is initialized when the view is created. The cursor registered
     // below is a valid NSCursor.
     unsafe {
@@ -3141,7 +3141,7 @@ extern "C" fn handle_key_event(
     match event {
         PlatformInput::KeyDown(key_down_event) => {
             // For certain keystrokes, macOS will first dispatch a "key equivalent" event.
-            // If that event isn't handled, it will then dispatch a "key down" event. GPUI
+            // If that event isn't handled, it will then dispatch a "key down" event. MAUI
             // makes no distinction between these two types of events, so we need to ignore
             // the "key down" event if we've already just processed its "key equivalent" version.
             if key_equivalent {
@@ -3254,7 +3254,7 @@ extern "C" fn handle_view_event(this: &AnyObject, _: Sel, native_event: *mut Any
         }
         _ => {}
     }
-    if lock.native_views.is_delivering_press_kept_by_gpui() {
+    if lock.native_views.is_delivering_press_kept_by_maui() {
         return;
     }
     let event = unsafe { platform_input_from_native(native_event, Some(window_height)) };
@@ -3434,7 +3434,7 @@ fn report_visibility(window_state: &Rc<Mutex<MacWindowState>>) {
     let executor = state.foreground_executor.clone();
     drop(state);
 
-    // AppKit can notify while GPUI is updating a window. Deliver observers
+    // AppKit can notify while MAUI is updating a window. Deliver observers
     // after that update completes, as activation notifications do. The state
     // is read at delivery rather than captured here so a burst of
     // notifications collapses to the final value.
@@ -3496,7 +3496,7 @@ extern "C" fn window_did_change_occlusion_state(this: &AnyObject, _: Sel, _: *mu
 /// ready, so a link created then binds to the live display.
 fn rebuild_view_display_link(frames: &DisplayLinkFrames, native_view: NonNull<NSView>) {
     frames.rebuild(|target, selector| {
-        // The window is visible, so its `GPUIView` is alive, and `DisplayLink`
+        // The window is visible, so its `MAUIView` is alive, and `DisplayLink`
         // supplies a target implementing `selector`.
         unsafe {
             native_view
@@ -3548,7 +3548,7 @@ extern "C" fn window_did_fail_to_exit_fullscreen(this: &AnyObject, _: Sel, _: *m
 }
 
 extern "C" fn window_did_exit_fullscreen(this: &AnyObject, _: Sel, _: *mut AnyObject) {
-    // SAFETY: This method is registered only on GPUI window classes, which initialize
+    // SAFETY: This method is registered only on MAUI window classes, which initialize
     // WINDOW_STATE_IVAR with an Rc<Mutex<MacWindowState>> during window creation.
     let window_state = unsafe { get_window_state(this) };
     let mut lock = window_state.as_ref().lock();
@@ -3623,7 +3623,7 @@ extern "C" fn window_did_change_screen(this: &AnyObject, _: Sel, _: *mut AnyObje
 
 fn report_display_change(window_state: &Rc<Mutex<MacWindowState>>) {
     let executor = window_state.lock().foreground_executor.clone();
-    // AppKit can post screen changes while GPUI is updating a window, e.g.
+    // AppKit can post screen changes while MAUI is updating a window, e.g.
     // from `setFrame:`, so deliver after that update completes.
     executor
         .spawn({
@@ -3671,7 +3671,7 @@ extern "C" fn window_did_change_key_status(this: &AnyObject, selector: Sel, _: *
 
     let a11y_events = {
         let mut lock = window_state.lock();
-        let is_focused = is_active && native_views::gpui_view_is_focused(&lock);
+        let is_focused = is_active && native_views::maui_view_is_focused(&lock);
         lock.accesskit_adapter
             .as_mut()
             .and_then(|adapter| adapter.update_view_focus_state(is_focused))
@@ -3890,7 +3890,7 @@ fn display_link_frame(window_state: &Rc<Mutex<MacWindowState>>) {
 }
 
 /// Draws immediately after a key press instead of waiting up to a full refresh
-/// for the next `CADisplayLink` tick, as long as GPUI has not already presented
+/// for the next `CADisplayLink` tick, as long as MAUI has not already presented
 /// since the previous tick.
 fn draw_after_input(this: &AnyObject) {
     let signal_at = PlatformFrameSignal::capture(maui_scheduler::Instant::now);
@@ -4101,7 +4101,7 @@ extern "C" fn view_did_change_effective_appearance(this: &AnyObject, _: Sel) {
         }
 
         // AppKit can relayout the standard traffic light buttons as part of
-        // applying a new appearance, so reapply GPUI's custom position.
+        // applying a new appearance, so reapply MAUI's custom position.
         state.lock().move_traffic_light();
     }
 }
@@ -4133,7 +4133,7 @@ extern "C" fn opaque_rect_for_window_move_when_in_titlebar(this: &AnyObject, _: 
 }
 
 extern "C" fn character_index_for_point(this: &AnyObject, _: Sel, position: NSPoint) -> NSUInteger {
-    let position = screen_point_to_gpui_point(this, position);
+    let position = screen_point_to_maui_point(this, position);
     with_input_handler(this, |input_handler| {
         input_handler.character_index_for_point(position)
     })
@@ -4141,7 +4141,7 @@ extern "C" fn character_index_for_point(this: &AnyObject, _: Sel, position: NSPo
     .unwrap_or(NSNotFound as NSUInteger)
 }
 
-fn screen_point_to_gpui_point(this: &AnyObject, position: NSPoint) -> Point<Pixels> {
+fn screen_point_to_maui_point(this: &AnyObject, position: NSPoint) -> Point<Pixels> {
     let frame = get_frame(this);
     let window_x = position.x - frame.origin.x;
     let window_y = frame.size.height - (position.y - frame.origin.y);
@@ -4259,7 +4259,7 @@ extern "C" fn dragging_session_ended(
     operation: NSDragOperation,
 ) {
     log::debug!("dragging_session_ended operation={}", operation.bits());
-    // SAFETY: AppKit invokes this selector on the GPUIWindow instance registered in build_classes,
+    // SAFETY: AppKit invokes this selector on the MAUIWindow instance registered in build_classes,
     // which always has WINDOW_STATE_IVAR initialized to the owning MacWindowState.
     let window_state = unsafe { get_window_state(this) };
     {
@@ -4638,7 +4638,7 @@ mod tests {
     fn display_id_for_screen_handles_missing_metadata() {
         assert_eq!(display_id_for_screen(ptr::null_mut::<AnyObject>()), None);
         autoreleasepool(|_| unsafe {
-            let mut builder = ClassBuilder::new(c"GPUIDisplayIdTestScreen", class!(NSObject))
+            let mut builder = ClassBuilder::new(c"MAUIDisplayIdTestScreen", class!(NSObject))
                 .expect("test screen class");
             builder.add_ivar::<*mut AnyObject>(c"deviceDescription");
             builder.add_method(

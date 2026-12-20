@@ -1,5 +1,5 @@
 #![cfg(any(target_os = "macos", target_os = "ios"))]
-//! Shared text rendering, task dispatch, and system services for GPUI on macOS and iOS.
+//! Shared text rendering, task dispatch, and system services for MAUI on macOS and iOS.
 
 mod dispatcher;
 pub mod display_link;

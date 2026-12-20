@@ -63,7 +63,7 @@ strum.workspace = true
 uuid.workspace = true
 
 # The macOS test-only window implementation depends on test-only APIs from both
-# GPUI and the extracted renderer. A dependency does not inherit this crate's
+# MAUI and its Metal renderer. A dependency does not inherit this crate's
 # `cfg(test)`, so dev-dependencies enable those APIs only for test builds.
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 maui = { workspace = true, features = ["test-support"] }

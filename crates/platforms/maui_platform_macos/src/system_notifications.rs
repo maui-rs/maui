@@ -240,7 +240,7 @@ impl NotificationCenter {
         }
 
         let identifier = SharedString::from(format!(
-            "gpui-system-notification-{}",
+            "maui-system-notification-{}",
             self.categories.len()
         ));
         let platform_actions: Vec<Retained<UNNotificationAction>> = actions

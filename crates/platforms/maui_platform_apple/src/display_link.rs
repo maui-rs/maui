@@ -167,9 +167,9 @@ struct FrameDemand {
     /// Whether the owner currently permits display-link ticks (e.g. visible and
     /// not inside a synchronous transaction draw).
     active: Cell<bool>,
-    /// Whether GPUI asked for a frame since the current tick began.
+    /// Whether MAUI asked for a frame since the current tick began.
     woken: Cell<bool>,
-    /// Whether GPUI has presented since the previous tick began.
+    /// Whether MAUI has presented since the previous tick began.
     presented: Cell<bool>,
 }
 
@@ -198,10 +198,10 @@ impl FrameDemand {
     }
 }
 
-/// Demand-driven `CADisplayLink` frame state shared with GPUI's frame waker so
+/// Demand-driven `CADisplayLink` frame state shared with MAUI's frame waker so
 /// that waking a paused link does not need to acquire a platform window lock.
 ///
-/// The link pauses after any tick in which GPUI neither presented nor asked for
+/// The link pauses after any tick in which MAUI neither presented nor asked for
 /// another frame, so an idle window receives no callbacks.
 pub struct DisplayLinkFrames {
     link: RefCell<DisplayLink>,
@@ -269,7 +269,7 @@ impl DisplayLinkFrames {
         self.demand.begin_frame();
     }
 
-    /// Ends a tick, pausing the link if GPUI neither presented nor asked for
+    /// Ends a tick, pausing the link if MAUI neither presented nor asked for
     /// another frame while it ran. Returns whether it paused.
     pub fn end_frame(&self) -> bool {
         let pause = self.demand.should_pause_after_frame();
@@ -294,7 +294,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn frames_pause_only_when_gpui_neither_presents_nor_asks_again() {
+    fn frames_pause_only_when_maui_neither_presents_nor_asks_again() {
         let demand = FrameDemand::default();
 
         demand.begin_frame();

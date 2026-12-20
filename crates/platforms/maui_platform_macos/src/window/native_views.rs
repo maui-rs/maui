@@ -1,11 +1,11 @@
-//! Composites platform views beneath a window's GPUI content.
+//! Composites platform views beneath a window's MAUI content.
 //!
-//! GPUI's focus decides which view receives keyboard input: the window's first
-//! responder is the native view whose handle GPUI has focused, and GPUI's own
+//! MAUI's focus decides which view receives keyboard input: the window's first
+//! responder is the native view whose handle MAUI has focused, and MAUI's own
 //! view otherwise. The overrides here keep AppKit from moving it anywhere else,
 //! except when the user clicks into a native view.
 //!
-//! A native view with keyboard input sees each key press first. GPUI is only
+//! A native view with keyboard input sees each key press first. MAUI is only
 //! offered a key ahead of it for a pending or reserved binding, and otherwise
 //! receives the keys that no view used, as AppKit passes them back up.
 
@@ -40,27 +40,27 @@ type HitTestCallback = Box<dyn FnMut(Point<Pixels>) -> Option<NativeViewId>>;
 #[derive(Default)]
 pub(super) struct NativeViews {
     views: Vec<AttachedView>,
-    /// The view GPUI has focused, which is the one that should be first responder.
+    /// The view MAUI has focused, which is the one that should be first responder.
     focused: Option<NativeViewId>,
     /// The view a mouse-down event is being delivered to, which may take
-    /// first responder even though GPUI has not focused it yet.
+    /// first responder even though MAUI has not focused it yet.
     clicked: Option<NativeViewId>,
     /// The view that was asked to take keyboard input and didn't. It isn't
-    /// asked again until it takes keyboard input itself or GPUI's focus moves,
-    /// and the GPUI view has keyboard input in its place.
+    /// asked again until it takes keyboard input itself or MAUI's focus moves,
+    /// and the MAUI view has keyboard input in its place.
     declined: Option<NativeViewId>,
-    /// Set while first responder is being matched to GPUI's focus, so that
+    /// Set while first responder is being matched to MAUI's focus, so that
     /// the requests this makes don't each start matching it again.
     reconciling: bool,
-    /// Set while AppKit delivers a mouse press over a native view that GPUI
+    /// Set while AppKit delivers a mouse press over a native view that MAUI
     /// kept, so that the press, and with it the drag and release that follow,
-    /// goes to the GPUI view. GPUI has already been told of the press.
-    delivering_press_kept_by_gpui: bool,
-    /// The mouse buttons, by number, whose presses went to a native view. GPUI
+    /// goes to the MAUI view. MAUI has already been told of the press.
+    delivering_press_kept_by_maui: bool,
+    /// The mouse buttons, by number, whose presses went to a native view. MAUI
     /// was told of each press, and is owed its release.
     buttons_pressed_in_view: Vec<isize>,
-    /// The keys, by key code, whose presses GPUI took ahead of a native view.
-    /// Their releases are GPUI's too, and not the view's, which never saw them
+    /// The keys, by key code, whose presses MAUI took ahead of a native view.
+    /// Their releases are MAUI's too, and not the view's, which never saw them
     /// pressed.
     keys_taken_before_view: Vec<u16>,
     /// Whether the pointer is over a native view, which then sets the cursor.
@@ -69,14 +69,14 @@ pub(super) struct NativeViews {
     /// What is under a pointer that isn't moving can change with any scene.
     drew_since_pointer_check: bool,
     /// Set while the window routes a key equivalent between a native view and
-    /// GPUI itself, so the GPUI view doesn't also handle it.
+    /// MAUI itself, so the MAUI view doesn't also handle it.
     routing_key_equivalent: bool,
     /// Set while a key press is delivered to a native view, which can ask the
     /// window to perform the same key as an equivalent before it has decided
     /// whether to use it.
     delivering_key_down: bool,
-    /// The key equivalent GPUI was already offered once no view performed it.
-    /// AppKit delivers it again as a key press, which must not reach GPUI twice.
+    /// The key equivalent MAUI was already offered once no view performed it.
+    /// AppKit delivers it again as a key press, which must not reach MAUI twice.
     passed_up_key_equivalent: Option<Retained<AnyObject>>,
     /// The views the last scene showed, from back to front.
     stacking: Vec<NativeViewId>,
@@ -107,13 +107,13 @@ struct Placement {
 
 impl Placement {
     /// Places a view with the given bounds and clip, both in device pixels
-    /// from the top left of the GPUI view, whose frame is `gpui_frame`.
+    /// from the top left of the MAUI view, whose frame is `maui_frame`.
     /// Returns `None` if the clip leaves none of the view visible.
     fn new(
         bounds: Bounds<ScaledPixels>,
         content_mask: Bounds<ScaledPixels>,
         scale_factor: f64,
-        gpui_frame: [f64; 4],
+        maui_frame: [f64; 4],
     ) -> Option<Self> {
         let visible = bounds.intersect(&content_mask);
         if visible.is_empty() {
@@ -121,12 +121,12 @@ impl Placement {
         }
         // AppKit measures from the bottom left of the enclosing view.
         let to_frame = |bounds: Bounds<ScaledPixels>| {
-            let [gpui_x, gpui_y, _, gpui_height] = gpui_frame;
+            let [maui_x, maui_y, _, maui_height] = maui_frame;
             let to_points = |value: ScaledPixels| f64::from(value) / scale_factor;
             let height = to_points(bounds.size.height);
             [
-                gpui_x + to_points(bounds.origin.x),
-                gpui_y + gpui_height - to_points(bounds.origin.y) - height,
+                maui_x + to_points(bounds.origin.x),
+                maui_y + maui_height - to_points(bounds.origin.y) - height,
                 to_points(bounds.size.width),
                 height,
             ]
@@ -161,10 +161,10 @@ impl NativeViews {
             .any(|attached| attached.placement.is_some())
     }
 
-    /// Whether the mouse press AppKit is delivering to the GPUI view is one GPUI
+    /// Whether the mouse press AppKit is delivering to the MAUI view is one MAUI
     /// was already told of, which the view must not dispatch again.
-    pub(super) fn is_delivering_press_kept_by_gpui(&self) -> bool {
-        self.delivering_press_kept_by_gpui
+    pub(super) fn is_delivering_press_kept_by_maui(&self) -> bool {
+        self.delivering_press_kept_by_maui
     }
 
     fn note_button_pressed_in_view(&mut self, button: isize) {
@@ -173,7 +173,7 @@ impl NativeViews {
         }
     }
 
-    /// Returns whether GPUI is owed the release of `button`, which settles it.
+    /// Returns whether MAUI is owed the release of `button`, which settles it.
     fn take_button_pressed_in_view(&mut self, button: isize) -> bool {
         let count = self.buttons_pressed_in_view.len();
         self.buttons_pressed_in_view
@@ -181,17 +181,17 @@ impl NativeViews {
         self.buttons_pressed_in_view.len() != count
     }
 
-    /// What `responder` is to the window whose own view is `gpui_view`.
+    /// What `responder` is to the window whose own view is `maui_view`.
     fn holder(
         &self,
         responder: *mut AnyObject,
         native_window: *mut AnyObject,
-        gpui_view: *mut AnyObject,
+        maui_view: *mut AnyObject,
     ) -> InputHolder {
         if responder.is_null() || responder == native_window {
             InputHolder::Window
-        } else if responder == gpui_view {
-            InputHolder::GpuiView
+        } else if responder == maui_view {
+            InputHolder::MauiView
         } else if let Some(id) = self.containing(responder) {
             InputHolder::NativeView(id)
         } else {
@@ -232,7 +232,7 @@ impl Drop for Attachment {
         let Some(window_state) = self.window_state.upgrade() else {
             return;
         };
-        let (attached, native_window, gpui_view) = {
+        let (attached, native_window, maui_view) = {
             let mut lock = window_state.lock();
             let Some(index) = lock
                 .native_views
@@ -252,14 +252,14 @@ impl Drop for Attachment {
         // the main thread because `maui::NativeView` is not `Send`.
         unsafe {
             // AppKit would otherwise hand first responder to the window itself.
-            give_up_first_responder(native_window, gpui_view, &attached.view);
+            give_up_first_responder(native_window, maui_view, &attached.view);
             attached.container.removeFromSuperview();
             attached.view.removeFromSuperview();
         }
     }
 }
 
-/// Adds `view` beneath the window's GPUI view, hidden until a scene shows it.
+/// Adds `view` beneath the window's MAUI view, hidden until a scene shows it.
 ///
 /// # Safety
 ///
@@ -272,8 +272,8 @@ pub(super) unsafe fn attach(
 ) -> Option<Box<dyn Any>> {
     // SAFETY: The caller guarantees `view` is a live `NSView`.
     let view = unsafe { Retained::retain(view.as_ptr().cast::<NSView>()) }?;
-    let gpui_view = window_state.lock().native_view.as_ptr();
-    // SAFETY: The GPUI view is live and in the window's content view, and this
+    let maui_view = window_state.lock().native_view.as_ptr();
+    // SAFETY: The MAUI view is live and in the window's content view, and this
     // runs on the main thread. The window state is unlocked because AppKit calls
     // back into the window as its view hierarchy changes.
     let container = unsafe {
@@ -281,12 +281,12 @@ pub(super) unsafe fn attach(
         let _: () = msg_send![&*container, setClipsToBounds: true];
         container.setHidden(true);
         container.addSubview(&view);
-        let content_view: *mut AnyObject = msg_send![gpui_view, superview];
+        let content_view: *mut AnyObject = msg_send![maui_view, superview];
         let _: () = msg_send![
             content_view,
             addSubview: &*container,
             positioned: NSWindowOrderingMode::Below,
-            relativeTo: gpui_view
+            relativeTo: maui_view
         ];
         container
     };
@@ -306,9 +306,9 @@ pub(super) unsafe fn attach(
 fn container_class() -> &'static AnyClass {
     static CONTAINER_CLASS: OnceLock<&'static AnyClass> = OnceLock::new();
     CONTAINER_CLASS.get_or_init(|| {
-        let name = c"GPUINativeViewContainer";
+        let name = c"MAUINativeViewContainer";
         let Some(mut decl) = ClassBuilder::new(name, class!(NSView)) else {
-            // Another copy of GPUI in this process has registered the class.
+            // Another copy of MAUI in this process has registered the class.
             return AnyClass::get(name).unwrap_or(class!(NSView));
         };
         // SAFETY: The function signature matches the selector's Objective-C signature.
@@ -385,13 +385,13 @@ pub(super) fn plan_layout(state: &MacWindowState, scene: &Scene) -> Layout {
         return Layout::default();
     }
     let scale_factor = state.scale_factor() as f64;
-    // SAFETY: The GPUI view is live for as long as the window state.
-    let gpui_frame: NSRect = unsafe { msg_send![state.native_view.as_ptr(), frame] };
-    let gpui_frame = [
-        gpui_frame.origin.x,
-        gpui_frame.origin.y,
-        gpui_frame.size.width,
-        gpui_frame.size.height,
+    // SAFETY: The MAUI view is live for as long as the window state.
+    let maui_frame: NSRect = unsafe { msg_send![state.native_view.as_ptr(), frame] };
+    let maui_frame = [
+        maui_frame.origin.x,
+        maui_frame.origin.y,
+        maui_frame.size.width,
+        maui_frame.size.height,
     ];
 
     let mut placements = Vec::new();
@@ -405,7 +405,7 @@ pub(super) fn plan_layout(state: &MacWindowState, scene: &Scene) -> Layout {
                     native_view.bounds,
                     native_view.content_mask.bounds,
                     scale_factor,
-                    gpui_frame,
+                    maui_frame,
                 )
             });
         if attached.placement != placement {
@@ -434,7 +434,7 @@ pub(super) fn apply_layout(window_state: &Rc<Mutex<MacWindowState>>, layout: Lay
     if layout.placements.is_empty() && layout.stacking.is_none() {
         return;
     }
-    let (native_window, gpui_view, placements, stacking) = {
+    let (native_window, maui_view, placements, stacking) = {
         let mut lock = window_state.lock();
         let mut placements = Vec::new();
         for (id, placement) in layout.placements {
@@ -464,7 +464,7 @@ pub(super) fn apply_layout(window_state: &Rc<Mutex<MacWindowState>>, layout: Lay
                 .collect();
             lock.native_views.stacking = stacking;
             Stacking {
-                gpui_view: lock.native_view.as_ptr().cast_const().cast(),
+                maui_view: lock.native_view.as_ptr().cast_const().cast(),
                 front_to_back,
                 attached,
                 current,
@@ -489,7 +489,7 @@ pub(super) fn apply_layout(window_state: &Rc<Mutex<MacWindowState>>, layout: Lay
             }
             None => {
                 // SAFETY: The window and both views are live, and drawing runs on the main thread.
-                unsafe { give_up_first_responder(native_window, gpui_view, &view) };
+                unsafe { give_up_first_responder(native_window, maui_view, &view) };
                 container.setHidden(true);
             }
         }
@@ -497,11 +497,11 @@ pub(super) fn apply_layout(window_state: &Rc<Mutex<MacWindowState>>, layout: Lay
     if let Some(mut stacking) = stacking
         && stacking.front_to_back.len() > 1
     {
-        // SAFETY: The GPUI view is live and in the content view, the comparison
+        // SAFETY: The MAUI view is live and in the content view, the comparison
         // function only reads `stacking`, which outlives the call, and sorting
         // reorders the subviews in place, so none of them leaves the window.
         unsafe {
-            let content_view: *mut NSView = msg_send![gpui_view, superview];
+            let content_view: *mut NSView = msg_send![maui_view, superview];
             if let Some(content_view) = content_view.as_ref() {
                 stacking.current = content_view
                     .subviews()
@@ -515,19 +515,19 @@ pub(super) fn apply_layout(window_state: &Rc<Mutex<MacWindowState>>, layout: Lay
             }
         }
     }
-    // A view that GPUI focused while it was hidden can take keyboard input now.
+    // A view that MAUI focused while it was hidden can take keyboard input now.
     reconcile_first_responder(window_state);
 }
 
 /// The order to give the content view's subviews.
 struct Stacking {
-    gpui_view: *const NSView,
+    maui_view: *const NSView,
     /// The containers of the views the scene shows, starting with the one painted last.
     front_to_back: Vec<*const NSView>,
     attached: Vec<*const NSView>,
     /// The subviews as they are ordered now, from the back. Those that aren't
     /// native views keep their places among themselves and their side of the
-    /// GPUI view.
+    /// MAUI view.
     current: Vec<*const NSView>,
 }
 
@@ -535,15 +535,15 @@ impl Stacking {
     /// How far forward a subview belongs, with greater values in front.
     fn rank(&self, view: *const NSView) -> (u8, usize) {
         let place = |view| self.current.iter().position(|current| *current == view);
-        if view == self.gpui_view {
+        if view == self.maui_view {
             (3, 0)
         } else if let Some(index) = self.front_to_back.iter().position(|shown| *shown == view) {
             // Shown views sit above hidden ones, in the scene's order.
             (2, self.front_to_back.len() - index)
         } else if self.attached.contains(&view) {
             (1, 0)
-        } else if place(view) > place(self.gpui_view) {
-            // A view the app put in front of GPUI's content stays there.
+        } else if place(view) > place(self.maui_view) {
+            // A view the app put in front of MAUI's content stays there.
             (4, place(view).unwrap_or_default())
         } else {
             // Other views, such as the blur behind a translucent window, stay
@@ -575,16 +575,16 @@ unsafe extern "C-unwind" fn compare_stacking(
 enum InputHolder {
     /// The window itself, which has it when no view does.
     Window,
-    /// The view GPUI draws its own content in.
-    GpuiView,
+    /// The view MAUI draws its own content in.
+    MauiView,
     /// An attached native view, or a view inside it.
     NativeView(NativeViewId),
-    /// A view GPUI didn't attach, such as a control the app or AppKit put in
-    /// the titlebar. GPUI's focus says nothing about those.
+    /// A view MAUI didn't attach, such as a control the app or AppKit put in
+    /// the titlebar. MAUI's focus says nothing about those.
     Other,
 }
 
-/// The native view GPUI has focused.
+/// The native view MAUI has focused.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct FocusedNativeView {
     id: NativeViewId,
@@ -595,14 +595,14 @@ struct FocusedNativeView {
     declined: bool,
 }
 
-/// A view keyboard input is moved to so that it matches GPUI's focus.
+/// A view keyboard input is moved to so that it matches MAUI's focus.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum InputTarget {
-    GpuiView,
+    MauiView,
     NativeView(NativeViewId),
 }
 
-/// Where keyboard input should move so that it matches GPUI's focus, or `None`
+/// Where keyboard input should move so that it matches MAUI's focus, or `None`
 /// to leave it with `current`.
 fn input_target_for_focus(
     focused: Option<FocusedNativeView>,
@@ -616,7 +616,7 @@ fn input_target_for_focus(
         }) => (InputTarget::NativeView(id), InputHolder::NativeView(id)),
         // A hidden view can't take keyboard input until it is shown, and a view
         // that declined it would only decline again.
-        Some(_) | None => (InputTarget::GpuiView, InputHolder::GpuiView),
+        Some(_) | None => (InputTarget::MauiView, InputHolder::MauiView),
     };
     (current != InputHolder::Other && current != holder).then_some(target)
 }
@@ -636,17 +636,17 @@ fn may_take_input(
     voice_over_reaches_it: bool,
 ) -> bool {
     match requested {
-        // AppKit offers the GPUI view keyboard input on every press inside it.
-        // While GPUI's focus stays on a native view, taking it and handing it
+        // AppKit offers the MAUI view keyboard input on every press inside it.
+        // While MAUI's focus stays on a native view, taking it and handing it
         // straight back would make the native view lose and regain keyboard
-        // input, so it is refused. A press that moves GPUI's focus does so
+        // input, so it is refused. A press that moves MAUI's focus does so
         // first, and is accepted.
-        InputHolder::GpuiView => !matches!(
+        InputHolder::MauiView => !matches!(
             focused,
             Some(FocusedNativeView { id, shown: true, .. }) if current == InputHolder::NativeView(id)
         ),
         // Web views ask for keyboard input on their own, such as when a page
-        // script focuses its window. Only GPUI's focus, a click, or VoiceOver's
+        // script focuses its window. Only MAUI's focus, a click, or VoiceOver's
         // cursor may move it.
         InputHolder::NativeView(requested) => {
             focused.is_some_and(|focused| focused.id == requested)
@@ -657,7 +657,7 @@ fn may_take_input(
     }
 }
 
-/// Records the view GPUI has focused and gives it keyboard input.
+/// Records the view MAUI has focused and gives it keyboard input.
 pub(super) fn set_focused(window_state: &Rc<Mutex<MacWindowState>>, id: Option<NativeViewId>) {
     {
         let mut lock = window_state.lock();
@@ -670,19 +670,19 @@ pub(super) fn set_focused(window_state: &Rc<Mutex<MacWindowState>>, id: Option<N
     reconcile_first_responder(window_state);
 }
 
-/// Makes the window's first responder match the view GPUI has focused.
+/// Makes the window's first responder match the view MAUI has focused.
 ///
-/// A responder that is neither the window, the GPUI view, nor inside an
+/// A responder that is neither the window, the MAUI view, nor inside an
 /// attached view is left with keyboard input, such as a control the app or
-/// AppKit put in the titlebar. GPUI's focus says nothing about those.
+/// AppKit put in the titlebar. MAUI's focus says nothing about those.
 pub(super) fn reconcile_first_responder(window_state: &Rc<Mutex<MacWindowState>>) {
     // The window is asked to move first responder, and reconciles again as it
     // does. This call sees to whatever those requests leave.
     if std::mem::replace(&mut window_state.lock().native_views.reconciling, true) {
         return;
     }
-    // One request gives keyboard input to the view GPUI has focused, and a
-    // second returns it to the GPUI view if that view declined. Nothing takes
+    // One request gives keyboard input to the view MAUI has focused, and a
+    // second returns it to the MAUI view if that view declined. Nothing takes
     // a third, so a responder that never settles can't keep this going.
     for _ in 0..2 {
         if !request_first_responder_for_focus(window_state) {
@@ -692,7 +692,7 @@ pub(super) fn reconcile_first_responder(window_state: &Rc<Mutex<MacWindowState>>
     window_state.lock().native_views.reconciling = false;
 }
 
-/// Asks the window to make the view GPUI has focused first responder, and
+/// Asks the window to make the view MAUI has focused first responder, and
 /// returns whether there was anything to ask for.
 fn request_first_responder_for_focus(window_state: &Rc<Mutex<MacWindowState>>) -> bool {
     // SAFETY: The window and views are live, and this runs on the main thread. The
@@ -702,29 +702,29 @@ fn request_first_responder_for_focus(window_state: &Rc<Mutex<MacWindowState>>) -
         let (native_window, target) = {
             let lock = window_state.lock();
             let native_window = lock.native_window;
-            let gpui_view = lock.native_view.as_ptr();
+            let maui_view = lock.native_view.as_ptr();
             let current: *mut AnyObject = msg_send![native_window, firstResponder];
             let views = &lock.native_views;
-            let current = views.holder(current, native_window, gpui_view);
+            let current = views.holder(current, native_window, maui_view);
             let target = match input_target_for_focus(views.focused(), current) {
                 Some(InputTarget::NativeView(id)) => match views.shown(id) {
                     Some(attached) => Some(attached.view.clone()),
                     None => return false,
                 },
-                Some(InputTarget::GpuiView) => None,
+                Some(InputTarget::MauiView) => None,
                 None => return false,
             };
-            (native_window, target.ok_or(gpui_view))
+            (native_window, target.ok_or(maui_view))
         };
         let _: Bool = match &target {
             Ok(view) => msg_send![native_window, makeFirstResponder: &**view],
-            Err(gpui_view) => msg_send![native_window, makeFirstResponder: *gpui_view],
+            Err(maui_view) => msg_send![native_window, makeFirstResponder: *maui_view],
         };
         true
     }
 }
 
-/// Returns first responder to the GPUI view if it is inside `view`.
+/// Returns first responder to the MAUI view if it is inside `view`.
 ///
 /// # Safety
 ///
@@ -732,7 +732,7 @@ fn request_first_responder_for_focus(window_state: &Rc<Mutex<MacWindowState>>) -
 /// without the window state locked.
 unsafe fn give_up_first_responder(
     native_window: *mut AnyObject,
-    gpui_view: *mut AnyObject,
+    maui_view: *mut AnyObject,
     view: &NSView,
 ) {
     unsafe {
@@ -740,7 +740,7 @@ unsafe fn give_up_first_responder(
         let is_view: bool = !current.is_null() && msg_send![current, isKindOfClass: class!(NSView)];
         let inside: bool = is_view && msg_send![current, isDescendantOf: view];
         if inside {
-            let _: Bool = msg_send![native_window, makeFirstResponder: gpui_view];
+            let _: Bool = msg_send![native_window, makeFirstResponder: maui_view];
         }
     }
 }
@@ -785,7 +785,7 @@ pub(super) fn add_view_methods(decl: &mut ClassBuilder) {
     }
 }
 
-/// GPUI windows subclass either `NSWindow` or `NSPanel`.
+/// MAUI windows subclass either `NSWindow` or `NSPanel`.
 fn window_superclass(this: &AnyObject) -> &'static AnyClass {
     // SAFETY: `this` is a live window.
     let is_panel: bool = unsafe { msg_send![this, isKindOfClass: class!(NSPanel)] };
@@ -796,14 +796,14 @@ fn window_superclass(this: &AnyObject) -> &'static AnyClass {
     }
 }
 
-/// Asks GPUI which native view, if any, a point in window coordinates reaches.
+/// Asks MAUI which native view, if any, a point in window coordinates reaches.
 fn hit_test_native_view(
     window_state: &Rc<Mutex<MacWindowState>>,
     position_in_window: NSPoint,
 ) -> Option<NativeViewId> {
     // AppKit can hit-test while the state is locked for another call into it.
     let mut lock = window_state.try_lock()?;
-    if !lock.native_views.is_showing_any() || lock.native_views.delivering_press_kept_by_gpui {
+    if !lock.native_views.is_showing_any() || lock.native_views.delivering_press_kept_by_maui {
         return None;
     }
     let position = convert_mouse_position(position_in_window, lock.content_size().height);
@@ -815,9 +815,9 @@ fn hit_test_native_view(
     id.filter(|id| lock.native_views.shown(*id).is_some())
 }
 
-/// Lets mouse events that GPUI routes to a native view fall through to it.
+/// Lets mouse events that MAUI routes to a native view fall through to it.
 extern "C" fn hit_test(this: &AnyObject, _: Sel, point: NSPoint) -> *mut AnyObject {
-    // SAFETY: `this` is the live GPUI view, whose state outlives it.
+    // SAFETY: `this` is the live MAUI view, whose state outlives it.
     unsafe {
         // AppKit can ask while the view is being torn down, after its state
         // has gone and it has left its superview.
@@ -837,14 +837,14 @@ extern "C" fn hit_test(this: &AnyObject, _: Sel, point: NSPoint) -> *mut AnyObje
 
 /// Notes which native view a mouse-down is headed for while AppKit delivers it,
 /// which is the only time a native view may take first responder on its own, and
-/// offers GPUI a key press ahead of the native view that would receive it.
+/// offers MAUI a key press ahead of the native view that would receive it.
 ///
-/// GPUI is given the mouse-down first. It reaches nothing behind the view, but
+/// MAUI is given the mouse-down first. It reaches nothing behind the view, but
 /// lets the window's own content notice a press outside it, and lets an element
 /// in front of the view keep the press as it would keep it from an element
 /// behind it, by stopping its propagation or preventing its default.
 extern "C" fn send_event(this: &AnyObject, _: Sel, event: *mut AnyObject) {
-    // SAFETY: `this` is a live GPUI window and `event` a live `NSEvent`.
+    // SAFETY: `this` is a live MAUI window and `event` a live `NSEvent`.
     unsafe {
         let superclass = window_superclass(this);
         let Some(window_state) = window_state_if_set(this) else {
@@ -874,19 +874,19 @@ extern "C" fn send_event(this: &AnyObject, _: Sel, event: *mut AnyObject) {
             });
             if was_taken {
                 if let Some(key_up) = platform_input_from_native(event, None) {
-                    pass_input_to_gpui(&window_state, key_up);
+                    pass_input_to_maui(&window_state, key_up);
                 }
                 return;
             }
         }
         if event_type == NSEventType::FlagsChanged {
-            // The view with keyboard input is sent the change, and GPUI isn't,
-            // though what GPUI draws can depend on the modifiers held.
+            // The view with keyboard input is sent the change, and MAUI isn't,
+            // though what MAUI draws can depend on the modifiers held.
             let _: () = msg_send![super(this, superclass), sendEvent: event];
             if let Some(modifiers_changed) =
                 modifiers_changed_beside_view(&window_state, this, event)
             {
-                pass_input_to_gpui(&window_state, modifiers_changed);
+                pass_input_to_maui(&window_state, modifiers_changed);
             }
             return;
         }
@@ -899,7 +899,7 @@ extern "C" fn send_event(this: &AnyObject, _: Sel, event: *mut AnyObject) {
             NSEventType::LeftMouseDown | NSEventType::RightMouseDown | NSEventType::OtherMouseDown
         ) {
             let position: NSPoint = msg_send![event, locationInWindow];
-            // GPUI knows where its own content leaves a native view uncovered,
+            // MAUI knows where its own content leaves a native view uncovered,
             // but not what else AppKit has in front of the view there.
             hit_test_native_view(&window_state, position)
                 .and_then(|_| native_view_under_press(&window_state, this, position))
@@ -911,7 +911,7 @@ extern "C" fn send_event(this: &AnyObject, _: Sel, event: *mut AnyObject) {
                 event_type,
                 NSEventType::LeftMouseUp | NSEventType::RightMouseUp | NSEventType::OtherMouseUp
             );
-            // GPUI was told of the press, so it is told of the release too, or
+            // MAUI was told of the press, so it is told of the release too, or
             // it would go on treating the button as held.
             let release = is_release
                 .then(|| {
@@ -925,7 +925,7 @@ extern "C" fn send_event(this: &AnyObject, _: Sel, event: *mut AnyObject) {
                 .and_then(|window_height| platform_input_from_native(event, Some(window_height)));
             let _: () = msg_send![super(this, superclass), sendEvent: event];
             if let Some(release) = release {
-                pass_input_to_gpui(&window_state, release);
+                pass_input_to_maui(&window_state, release);
             }
             return;
         }
@@ -935,17 +935,17 @@ extern "C" fn send_event(this: &AnyObject, _: Sel, event: *mut AnyObject) {
             lock.native_views.clicked = clicked;
             lock.content_size().height
         };
-        // GPUI goes first, so that focus it moves in response, such as a dismissed
+        // MAUI goes first, so that focus it moves in response, such as a dismissed
         // popover restoring focus, doesn't take keyboard input back from the view.
-        let kept_by_gpui = platform_input_from_native(event, Some(window_height))
-            .is_some_and(|mouse_down| gpui_keeps_press(&window_state, mouse_down));
+        let kept_by_maui = platform_input_from_native(event, Some(window_height))
+            .is_some_and(|mouse_down| maui_keeps_press(&window_state, mouse_down));
         {
             let mut lock = window_state.lock();
-            if kept_by_gpui {
+            if kept_by_maui {
                 // AppKit sends the drag and the release to whichever view it
-                // gives the press, so the GPUI view has to be given this one.
+                // gives the press, so the MAUI view has to be given this one.
                 lock.native_views.clicked = None;
-                lock.native_views.delivering_press_kept_by_gpui = true;
+                lock.native_views.delivering_press_kept_by_maui = true;
             } else {
                 lock.native_views.note_button_pressed_in_view(button);
             }
@@ -953,7 +953,7 @@ extern "C" fn send_event(this: &AnyObject, _: Sel, event: *mut AnyObject) {
         let _: () = msg_send![super(this, superclass), sendEvent: event];
         let mut lock = window_state.lock();
         lock.native_views.clicked = None;
-        lock.native_views.delivering_press_kept_by_gpui = false;
+        lock.native_views.delivering_press_kept_by_maui = false;
     }
 }
 
@@ -962,8 +962,8 @@ extern "C" fn send_event(this: &AnyObject, _: Sel, event: *mut AnyObject) {
 ///
 /// # Safety
 ///
-/// `window` must be a live GPUI window, and the window state must be unlocked,
-/// because hit-testing calls back into the GPUI view.
+/// `window` must be a live MAUI window, and the window state must be unlocked,
+/// because hit-testing calls back into the MAUI view.
 unsafe fn native_view_under_press(
     window_state: &Rc<Mutex<MacWindowState>>,
     window: &AnyObject,
@@ -990,7 +990,7 @@ unsafe fn native_view_under_press(
 }
 
 /// Notes whether the pointer is over a native view, and has AppKit rebuild the
-/// GPUI view's cursor rectangles when that changes.
+/// MAUI view's cursor rectangles when that changes.
 fn update_pointer_over_view(window_state: &Rc<Mutex<MacWindowState>>, position_in_window: NSPoint) {
     let over_view = hit_test_native_view(window_state, position_in_window).is_some();
     let Some(mut lock) = window_state.try_lock() else {
@@ -1001,13 +1001,13 @@ fn update_pointer_over_view(window_state: &Rc<Mutex<MacWindowState>>, position_i
     }
     lock.native_views.pointer_over_view = over_view;
     let native_window = lock.native_window;
-    let gpui_view = lock.native_view.as_ptr();
+    let maui_view = lock.native_view.as_ptr();
     drop(lock);
-    // SAFETY: The window and the GPUI view are live, and events are sent on the main
+    // SAFETY: The window and the MAUI view are live, and events are sent on the main
     // thread. The state is unlocked in case AppKit rebuilds the rectangles at once,
     // which calls back into the view.
     unsafe {
-        let _: () = msg_send![native_window, invalidateCursorRectsForView: gpui_view];
+        let _: () = msg_send![native_window, invalidateCursorRectsForView: maui_view];
     }
 }
 
@@ -1020,7 +1020,7 @@ pub(super) fn scene_drawn(state: &mut MacWindowState, scene: &Scene) {
 }
 
 /// Looks again for whether the pointer is over a native view, if a scene was
-/// drawn since it last moved: something GPUI drew may now be under it, or
+/// drawn since it last moved: something MAUI drew may now be under it, or
 /// may have gone from over the view.
 ///
 /// This runs after a frame, not as its scene is drawn, because finding what
@@ -1043,14 +1043,14 @@ pub(super) fn check_pointer_after_frame(window_state: &Rc<Mutex<MacWindowState>>
 
 /// Whether a native view sets the cursor, because the pointer is over it.
 ///
-/// The GPUI view lies over every native view, so its own cursor would
+/// The MAUI view lies over every native view, so its own cursor would
 /// otherwise replace the one the native view chooses.
 pub(super) fn native_view_sets_cursor(state: &MacWindowState) -> bool {
     state.native_views.pointer_over_view && state.native_views.is_showing_any()
 }
 
 extern "C" fn make_first_responder(this: &AnyObject, _: Sel, responder: *mut AnyObject) -> Bool {
-    // SAFETY: `this` is a live GPUI window and `responder` is null or a live responder.
+    // SAFETY: `this` is a live MAUI window and `responder` is null or a live responder.
     unsafe {
         let superclass = window_superclass(this);
         let Some(window_state) = window_state_if_set(this) else {
@@ -1065,11 +1065,11 @@ extern "C" fn make_first_responder(this: &AnyObject, _: Sel, responder: *mut Any
             return msg_send![super(this, superclass), makeFirstResponder: responder];
         }
         let views = &lock.native_views;
-        let gpui_view = lock.native_view.as_ptr();
+        let maui_view = lock.native_view.as_ptr();
         let native_window = lock.native_window;
         let current: *mut AnyObject = msg_send![this, firstResponder];
-        let current = views.holder(current, native_window, gpui_view);
-        let requested = views.holder(responder, native_window, gpui_view);
+        let current = views.holder(current, native_window, maui_view);
+        let requested = views.holder(responder, native_window, maui_view);
         let focused = views.focused();
         let clicked = views.clicked;
         let requested_is_shown =
@@ -1111,13 +1111,13 @@ extern "C" fn make_first_responder(this: &AnyObject, _: Sel, responder: *mut Any
                 }
             }
         }
-        // GPUI records a view that took keyboard input as focused when it follows.
+        // MAUI records a view that took keyboard input as focused when it follows.
         // If it could not, such as while the window's focus is disabled, this takes
         // first responder back so the two never disagree. Anything else that moved
-        // first responder away from the view GPUI has focused is undone too, such as
+        // first responder away from the view MAUI has focused is undone too, such as
         // AppKit handing it to the window itself, or a full screen transition
-        // restoring it to the GPUI view. A view that declined keyboard input isn't
-        // asked again, and the GPUI view takes it.
+        // restoring it to the MAUI view. A view that declined keyboard input isn't
+        // asked again, and the MAUI view takes it.
         reconcile_first_responder(&window_state);
         accepted
     }
@@ -1127,7 +1127,7 @@ extern "C" fn make_first_responder(this: &AnyObject, _: Sel, responder: *mut Any
 ///
 /// # Safety
 ///
-/// `window` must be a live GPUI window and `event` a live `NSEvent`.
+/// `window` must be a live MAUI window and `event` a live `NSEvent`.
 unsafe fn key_down_for_native_view(
     window_state: &Rc<Mutex<MacWindowState>>,
     window: &AnyObject,
@@ -1145,7 +1145,7 @@ unsafe fn key_down_for_native_view(
         }
         // AppKit can move first responder without asking the window, such as when
         // the responder leaves the view hierarchy. The press belongs to the view
-        // GPUI has focused, so first responder is returned to it before routing.
+        // MAUI has focused, so first responder is returned to it before routing.
         if lock
             .native_views
             .focused
@@ -1166,7 +1166,7 @@ unsafe fn key_down_for_native_view(
     }
 }
 
-/// Records whether GPUI took the press of a key ahead of the native view,
+/// Records whether MAUI took the press of a key ahead of the native view,
 /// which decides where the key's release goes.
 fn note_key_taken_before_view(
     window_state: &Rc<Mutex<MacWindowState>>,
@@ -1181,12 +1181,12 @@ fn note_key_taken_before_view(
     }
 }
 
-/// Returns a change of modifiers for GPUI to hear of, if a native view has
-/// keyboard input and GPUI hasn't heard of this change.
+/// Returns a change of modifiers for MAUI to hear of, if a native view has
+/// keyboard input and MAUI hasn't heard of this change.
 ///
 /// # Safety
 ///
-/// `window` must be a live GPUI window and `event` a live `NSEvent`.
+/// `window` must be a live MAUI window and `event` a live `NSEvent`.
 unsafe fn modifiers_changed_beside_view(
     window_state: &Rc<Mutex<MacWindowState>>,
     window: &AnyObject,
@@ -1216,7 +1216,7 @@ unsafe fn modifiers_changed_beside_view(
     }
 }
 
-/// Offers GPUI a key press that a native view has not seen, and returns whether GPUI used it.
+/// Offers MAUI a key press that a native view has not seen, and returns whether MAUI used it.
 fn offer_key_down_before_native_view(
     window_state: &Rc<Mutex<MacWindowState>>,
     key_down: KeyDownEvent,
@@ -1234,16 +1234,16 @@ fn offer_key_down_before_native_view(
     handled
 }
 
-/// Dispatches a key press that no native view used, and returns whether GPUI used it.
+/// Dispatches a key press that no native view used, and returns whether MAUI used it.
 ///
-/// This skips the input method handling a key press gets when the GPUI view
+/// This skips the input method handling a key press gets when the MAUI view
 /// has keyboard input, because the native view has already done its own.
-fn pass_key_down_to_gpui(window_state: &Rc<Mutex<MacWindowState>>, key_down: KeyDownEvent) -> bool {
-    pass_input_to_gpui(window_state, PlatformInput::KeyDown(key_down))
+fn pass_key_down_to_maui(window_state: &Rc<Mutex<MacWindowState>>, key_down: KeyDownEvent) -> bool {
+    pass_input_to_maui(window_state, PlatformInput::KeyDown(key_down))
 }
 
-/// Dispatches input in GPUI, and returns whether GPUI used it.
-fn pass_input_to_gpui(window_state: &Rc<Mutex<MacWindowState>>, input: PlatformInput) -> bool {
+/// Dispatches input in MAUI, and returns whether MAUI used it.
+fn pass_input_to_maui(window_state: &Rc<Mutex<MacWindowState>>, input: PlatformInput) -> bool {
     let Some(mut callback) = window_state.lock().event_callback.take() else {
         return false;
     };
@@ -1252,9 +1252,9 @@ fn pass_input_to_gpui(window_state: &Rc<Mutex<MacWindowState>>, input: PlatformI
     handled
 }
 
-/// Dispatches a mouse press over a native view in GPUI, and returns whether an
+/// Dispatches a mouse press over a native view in MAUI, and returns whether an
 /// element in front of the view kept it from the view.
-fn gpui_keeps_press(window_state: &Rc<Mutex<MacWindowState>>, mouse_down: PlatformInput) -> bool {
+fn maui_keeps_press(window_state: &Rc<Mutex<MacWindowState>>, mouse_down: PlatformInput) -> bool {
     let Some(mut callback) = window_state.lock().event_callback.take() else {
         return false;
     };
@@ -1263,7 +1263,7 @@ fn gpui_keeps_press(window_state: &Rc<Mutex<MacWindowState>>, mouse_down: Platfo
     !result.propagate || result.default_prevented
 }
 
-/// Lets the native view with keyboard input perform a key equivalent before GPUI.
+/// Lets the native view with keyboard input perform a key equivalent before MAUI.
 ///
 /// AppKit otherwise asks the views in an order that doesn't depend on which
 /// one has keyboard input, so that view is asked here, and the containers of
@@ -1273,7 +1273,7 @@ extern "C" fn window_perform_key_equivalent(
     _: Sel,
     event: *mut AnyObject,
 ) -> Bool {
-    // SAFETY: `this` is a live GPUI window and `event` a live `NSEvent`.
+    // SAFETY: `this` is a live MAUI window and `event` a live `NSEvent`.
     unsafe {
         let superclass = window_superclass(this);
         let Some(window_state) = window_state_if_set(this) else {
@@ -1310,7 +1310,7 @@ extern "C" fn window_perform_key_equivalent(
         // seen the key and left it, since a web view claims every key equivalent
         // the first time and sends back the ones its page doesn't use.
         window_state.lock().native_views.passed_up_key_equivalent = Retained::retain(event);
-        Bool::new(pass_key_down_to_gpui(&window_state, key_down))
+        Bool::new(pass_key_down_to_maui(&window_state, key_down))
     }
 }
 
@@ -1318,7 +1318,7 @@ extern "C" fn window_perform_key_equivalent(
 ///
 /// # Safety
 ///
-/// `window` must be a live GPUI window.
+/// `window` must be a live MAUI window.
 unsafe fn native_view_with_keyboard_input(
     window_state: &Rc<Mutex<MacWindowState>>,
     window: &AnyObject,
@@ -1331,9 +1331,9 @@ unsafe fn native_view_with_keyboard_input(
     Some(attached.view.clone())
 }
 
-/// Gives GPUI a key press that came back up the responder chain unused.
+/// Gives MAUI a key press that came back up the responder chain unused.
 extern "C" fn window_key_down(this: &AnyObject, _: Sel, event: *mut AnyObject) {
-    // SAFETY: `this` is a live GPUI window and `event` a live `NSEvent`.
+    // SAFETY: `this` is a live MAUI window and `event` a live `NSEvent`.
     unsafe {
         let superclass = window_superclass(this);
         let Some(window_state) = window_state_if_set(this) else {
@@ -1350,7 +1350,7 @@ extern "C" fn window_key_down(this: &AnyObject, _: Sel, event: *mut AnyObject) {
         let already_passed_up =
             passed_up.is_some_and(|passed_up| ptr::eq(Retained::as_ptr(&passed_up), event));
         if !already_passed_up {
-            pass_key_down_to_gpui(&window_state, key_down);
+            pass_key_down_to_maui(&window_state, key_down);
         }
         // The window's own handling of an unused key press is to beep.
     }
@@ -1363,9 +1363,9 @@ pub(super) fn is_routing_key_equivalent(window_state: &Rc<Mutex<MacWindowState>>
         .is_some_and(|lock| lock.native_views.routing_key_equivalent)
 }
 
-/// Whether assistive technology should treat the GPUI view as focused, which
+/// Whether assistive technology should treat the MAUI view as focused, which
 /// it isn't while a native view has keyboard input.
-pub(super) fn gpui_view_is_focused(state: &MacWindowState) -> bool {
+pub(super) fn maui_view_is_focused(state: &MacWindowState) -> bool {
     let native_window = state.native_window();
     if !native_window.isKeyWindow() {
         return false;
@@ -1378,7 +1378,7 @@ pub(super) fn gpui_view_is_focused(state: &MacWindowState) -> bool {
     first_responder == state.native_view.as_ptr()
 }
 
-/// Tells the accessibility adapter whether the GPUI view is first responder,
+/// Tells the accessibility adapter whether the MAUI view is first responder,
 /// which the window does not report correctly while that is changing.
 fn update_accessibility_focus(window_state: &Rc<Mutex<MacWindowState>>, is_first_responder: bool) {
     let events = {
@@ -1396,7 +1396,7 @@ fn update_accessibility_focus(window_state: &Rc<Mutex<MacWindowState>>, is_first
 }
 
 extern "C" fn become_first_responder(this: &AnyObject, _: Sel) -> Bool {
-    // SAFETY: `this` is the live GPUI view, whose state outlives it.
+    // SAFETY: `this` is the live MAUI view, whose state outlives it.
     unsafe {
         let accepted: Bool = msg_send![super(this, class!(NSView)), becomeFirstResponder];
         let Some(window_state) = window_state_if_set(this) else {
@@ -1409,8 +1409,8 @@ extern "C" fn become_first_responder(this: &AnyObject, _: Sel) -> Bool {
         if !accepted.as_bool() || lock.native_views.views.is_empty() {
             return accepted;
         }
-        // A native first responder consumes modifier changes, so GPUI may have missed
-        // some. GPUI can be in the middle of an update here, so report them afterwards.
+        // A native first responder consumes modifier changes, so MAUI may have missed
+        // some. MAUI can be in the middle of an update here, so report them afterwards.
         let executor = lock.foreground_executor.clone();
         drop(lock);
         update_accessibility_focus(&window_state, true);
@@ -1445,7 +1445,7 @@ extern "C" fn become_first_responder(this: &AnyObject, _: Sel) -> Bool {
 }
 
 extern "C" fn resign_first_responder(this: &AnyObject, _: Sel) -> Bool {
-    // SAFETY: `this` is the live GPUI view, whose state outlives it.
+    // SAFETY: `this` is the live MAUI view, whose state outlives it.
     unsafe {
         let accepted: Bool = msg_send![super(this, class!(NSView)), resignFirstResponder];
         let Some(window_state) = window_state_if_set(this) else {
@@ -1455,7 +1455,7 @@ extern "C" fn resign_first_responder(this: &AnyObject, _: Sel) -> Bool {
             .try_lock()
             .is_some_and(|lock| !lock.native_views.views.is_empty());
         if accepted.as_bool() && has_native_views {
-            // Keyboard input is leaving GPUI, so an unfinished composition ends here,
+            // Keyboard input is leaving MAUI, so an unfinished composition ends here,
             // as it would in a native text view.
             with_input_handler(this, |input_handler| input_handler.unmark_text());
             let input_context: *mut AnyObject = msg_send![this, inputContext];
@@ -1477,12 +1477,12 @@ mod tests {
             origin: point(ScaledPixels::from(x), ScaledPixels::from(y)),
             size: size(ScaledPixels::from(width), ScaledPixels::from(height)),
         };
-        // A 400 by 300 point GPUI view at twice the scale, 10 points above the
+        // A 400 by 300 point MAUI view at twice the scale, 10 points above the
         // bottom of the content view.
-        let gpui_frame = [0., 10., 400., 300.];
+        let maui_frame = [0., 10., 400., 300.];
         let bounds = scaled(100., 40., 200., 400.);
 
-        let unclipped = Placement::new(bounds, scaled(0., 0., 800., 600.), 2., gpui_frame);
+        let unclipped = Placement::new(bounds, scaled(0., 0., 800., 600.), 2., maui_frame);
         assert_eq!(
             unclipped,
             Some(Placement {
@@ -1493,7 +1493,7 @@ mod tests {
 
         // Clipping the top 60 and left 20 pixels shrinks the container, and the
         // view keeps its size and stays where it was in the window.
-        let clipped = Placement::new(bounds, scaled(120., 100., 800., 600.), 2., gpui_frame);
+        let clipped = Placement::new(bounds, scaled(120., 100., 800., 600.), 2., maui_frame);
         assert_eq!(
             clipped,
             Some(Placement {
@@ -1502,31 +1502,31 @@ mod tests {
             })
         );
 
-        let hidden = Placement::new(bounds, scaled(0., 500., 800., 100.), 2., gpui_frame);
+        let hidden = Placement::new(bounds, scaled(0., 500., 800., 100.), 2., maui_frame);
         assert_eq!(hidden, None);
     }
 
     #[test]
-    fn keyboard_input_follows_gpui_focus_except_from_views_gpui_did_not_attach() {
-        use InputHolder::{GpuiView, NativeView, Other, Window};
+    fn keyboard_input_follows_maui_focus_except_from_views_maui_did_not_attach() {
+        use InputHolder::{MauiView, NativeView, Other, Window};
         let shown = focused(1, true);
         let hidden = focused(1, false);
         let to_view = Some(InputTarget::NativeView(id(1)));
-        let to_gpui = Some(InputTarget::GpuiView);
+        let to_maui = Some(InputTarget::MauiView);
         for (focused, current, moves_to) in [
             // Focusing a native view gives it keyboard input, wherever that was.
-            (shown, GpuiView, to_view),
+            (shown, MauiView, to_view),
             (shown, Window, to_view),
             (shown, NativeView(id(2)), to_view),
             (shown, NativeView(id(1)), None),
-            // Focusing GPUI's own content takes it back.
-            (None, NativeView(id(1)), to_gpui),
-            (None, Window, to_gpui),
-            (None, GpuiView, None),
+            // Focusing MAUI's own content takes it back.
+            (None, NativeView(id(1)), to_maui),
+            (None, Window, to_maui),
+            (None, MauiView, None),
             // So does hiding the focused view.
-            (hidden, NativeView(id(1)), to_gpui),
-            (hidden, GpuiView, None),
-            // A control GPUI knows nothing about keeps it either way.
+            (hidden, NativeView(id(1)), to_maui),
+            (hidden, MauiView, None),
+            // A control MAUI knows nothing about keeps it either way.
             (shown, Other, None),
             (None, Other, None),
         ] {
@@ -1539,40 +1539,40 @@ mod tests {
     }
 
     #[test]
-    fn views_take_keyboard_input_only_when_gpui_focus_a_click_or_voice_over_allows() {
-        use InputHolder::{GpuiView, NativeView, Other};
+    fn views_take_keyboard_input_only_when_maui_focus_a_click_or_voice_over_allows() {
+        use InputHolder::{MauiView, NativeView, Other};
         let (view, view_2) = (NativeView(id(1)), NativeView(id(2)));
         let (shown, hidden) = (focused(1, true), focused(1, false));
         let (click, click_2) = (Some(id(1)), Some(id(2)));
 
         // A page asking on its own is refused, as is a view other than the one
-        // GPUI focused or the one being clicked.
-        assert!(!may_take_input(view, GpuiView, None, None, false));
-        assert!(!may_take_input(view_2, GpuiView, shown, None, false));
-        assert!(!may_take_input(view, GpuiView, None, click_2, false));
-        // GPUI's focus allows it, even before the view is shown. So do a click
+        // MAUI focused or the one being clicked.
+        assert!(!may_take_input(view, MauiView, None, None, false));
+        assert!(!may_take_input(view_2, MauiView, shown, None, false));
+        assert!(!may_take_input(view, MauiView, None, click_2, false));
+        // MAUI's focus allows it, even before the view is shown. So do a click
         // on the view and VoiceOver's cursor.
-        assert!(may_take_input(view, GpuiView, shown, None, false));
-        assert!(may_take_input(view, GpuiView, hidden, None, false));
-        assert!(may_take_input(view, GpuiView, None, click, false));
-        assert!(may_take_input(view, GpuiView, None, None, true));
+        assert!(may_take_input(view, MauiView, shown, None, false));
+        assert!(may_take_input(view, MauiView, hidden, None, false));
+        assert!(may_take_input(view, MauiView, None, click, false));
+        assert!(may_take_input(view, MauiView, None, None, true));
 
-        // AppKit offers the GPUI view every press inside it, which is refused
+        // AppKit offers the MAUI view every press inside it, which is refused
         // while the focused native view is shown and has keyboard input.
-        assert!(!may_take_input(GpuiView, view, shown, None, false));
-        // It is accepted once GPUI's focus has left the view, while the view is
+        assert!(!may_take_input(MauiView, view, shown, None, false));
+        // It is accepted once MAUI's focus has left the view, while the view is
         // being hidden, and from a view that isn't the focused one.
-        assert!(may_take_input(GpuiView, view, None, None, false));
-        assert!(may_take_input(GpuiView, view, hidden, None, false));
-        assert!(may_take_input(GpuiView, view_2, shown, None, false));
+        assert!(may_take_input(MauiView, view, None, None, false));
+        assert!(may_take_input(MauiView, view, hidden, None, false));
+        assert!(may_take_input(MauiView, view_2, shown, None, false));
 
-        // A control GPUI did not attach takes it freely.
+        // A control MAUI did not attach takes it freely.
         assert!(may_take_input(Other, view, shown, None, false));
     }
 
     #[test]
-    fn a_view_that_declines_keyboard_input_leaves_it_with_the_gpui_view() {
-        use InputHolder::{GpuiView, NativeView, Window};
+    fn a_view_that_declines_keyboard_input_leaves_it_with_the_maui_view() {
+        use InputHolder::{MauiView, NativeView, Window};
         let declined = Some(FocusedNativeView {
             id: id(1),
             shown: true,
@@ -1582,13 +1582,13 @@ mod tests {
         // declines it. Asking the view again would never end.
         assert_eq!(
             input_target_for_focus(declined, Window),
-            Some(InputTarget::GpuiView)
+            Some(InputTarget::MauiView)
         );
-        assert_eq!(input_target_for_focus(declined, GpuiView), None);
+        assert_eq!(input_target_for_focus(declined, MauiView), None);
         // The view can still take keyboard input itself, such as on a click.
         assert!(may_take_input(
             NativeView(id(1)),
-            GpuiView,
+            MauiView,
             declined,
             Some(id(1)),
             false
@@ -1596,7 +1596,7 @@ mod tests {
     }
 
     #[test]
-    fn gpui_is_owed_the_release_of_each_button_pressed_in_a_native_view() {
+    fn maui_is_owed_the_release_of_each_button_pressed_in_a_native_view() {
         let mut views = NativeViews::default();
         views.note_button_pressed_in_view(0);
         views.note_button_pressed_in_view(1);
@@ -1604,20 +1604,20 @@ mod tests {
         assert!(views.take_button_pressed_in_view(0));
         assert!(!views.take_button_pressed_in_view(0));
         assert!(views.take_button_pressed_in_view(1));
-        // A button pressed elsewhere reaches GPUI the usual way.
+        // A button pressed elsewhere reaches MAUI the usual way.
         assert!(!views.take_button_pressed_in_view(2));
     }
 
     #[test]
-    fn stacking_puts_shown_views_between_the_gpui_view_and_everything_else() {
+    fn stacking_puts_shown_views_between_the_maui_view_and_everything_else() {
         // The views are only compared by address.
         let views = [0u8; 6];
-        let [gpui_view, front, back, hidden, behind, above] =
+        let [maui_view, front, back, hidden, behind, above] =
             [0, 1, 2, 3, 4, 5].map(|index| NonNull::from(&views[index]).cast::<NSView>());
         // AppKit draws later subviews in front, and sorts ascending.
-        let mut back_to_front = [front, behind, gpui_view, hidden, above, back];
+        let mut back_to_front = [front, behind, maui_view, hidden, above, back];
         let mut stacking = Stacking {
-            gpui_view: gpui_view.as_ptr(),
+            maui_view: maui_view.as_ptr(),
             front_to_back: vec![front.as_ptr(), back.as_ptr()],
             attached: vec![hidden.as_ptr(), back.as_ptr(), front.as_ptr()],
             current: back_to_front
@@ -1635,10 +1635,10 @@ mod tests {
                 NSComparisonResult::Descending => std::cmp::Ordering::Greater,
             }
         });
-        // Views that aren't native views stay on their side of the GPUI view.
+        // Views that aren't native views stay on their side of the MAUI view.
         assert_eq!(
             back_to_front,
-            [behind, hidden, back, front, gpui_view, above]
+            [behind, hidden, back, front, maui_view, above]
         );
     }
 

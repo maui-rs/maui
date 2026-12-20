@@ -80,7 +80,7 @@ impl ProcessInfoObserver {
         let (sender, mut receiver) = mpsc::unbounded();
         let block = RcBlock::new(move |_: std::ptr::NonNull<NSNotification>| {
             // Notifications can arrive synchronously or off-thread. Defer application
-            // callbacks so they cannot reenter GPUI while it is already borrowed.
+            // callbacks so they cannot reenter MAUI while it is already borrowed.
             if sender.unbounded_send(()).is_err() {
                 log::debug!("process info observer stopped before notification delivery");
             }

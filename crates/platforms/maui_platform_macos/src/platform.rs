@@ -64,16 +64,16 @@ static mut APP_DELEGATE_CLASS: *const AnyClass = ptr::null();
 unsafe fn build_classes() {
     unsafe {
         APP_CLASS = {
-            let mut decl = ClassBuilder::new(c"GPUIApplication", class!(NSApplication))
-                .expect("failed to register GPUIApplication");
+            let mut decl = ClassBuilder::new(c"MAUIApplication", class!(NSApplication))
+                .expect("failed to register MAUIApplication");
             decl.add_ivar::<*mut c_void>(MAC_PLATFORM_IVAR);
             decl.register()
         }
     };
     unsafe {
         APP_DELEGATE_CLASS = {
-            let mut decl = ClassBuilder::new(c"GPUIApplicationDelegate", class!(NSResponder))
-                .expect("failed to register GPUIApplicationDelegate");
+            let mut decl = ClassBuilder::new(c"MAUIApplicationDelegate", class!(NSResponder))
+                .expect("failed to register MAUIApplicationDelegate");
             decl.add_ivar::<*mut c_void>(MAC_PLATFORM_IVAR);
             decl.add_method(
                 sel!(applicationWillFinishLaunching:),
@@ -92,7 +92,7 @@ unsafe fn build_classes() {
                 will_terminate as extern "C-unwind" fn(_, Sel, *mut AnyObject),
             );
             decl.add_method(
-                sel!(handleGPUIMenuItem:),
+                sel!(handleMAUIMenuItem:),
                 handle_menu_item as extern "C-unwind" fn(_, Sel, *mut AnyObject),
             );
             // Add menu item handlers so that OS save panels have the correct key commands
@@ -367,9 +367,9 @@ impl MacPlatform {
                         Some(maui::OsAction::SelectAll) => sel!(selectAll:),
                         // "undo:" and "redo:" are always disabled in our case, as
                         // we don't have a NSTextView/NSTextField to enable them on.
-                        Some(maui::OsAction::Undo) => sel!(handleGPUIMenuItem:),
-                        Some(maui::OsAction::Redo) => sel!(handleGPUIMenuItem:),
-                        None => sel!(handleGPUIMenuItem:),
+                        Some(maui::OsAction::Undo) => sel!(handleMAUIMenuItem:),
+                        Some(maui::OsAction::Redo) => sel!(handleMAUIMenuItem:),
+                        None => sel!(handleMAUIMenuItem:),
                     };
 
                     let item;
@@ -1064,8 +1064,8 @@ impl Platform for MacPlatform {
         let window_number = |window: *mut AnyObject| -> Option<isize> {
             (!window.is_null()).then(|| unsafe { msg_send![window, windowNumber] })
         };
-        // AppKit's cursor for this app, mapped back to the style GPUI would
-        // have set it from. `None` when it is not one GPUI sets.
+        // AppKit's cursor for this app, mapped back to the style MAUI would
+        // have set it from. `None` when it is not one MAUI sets.
         let current_cursor = Retained::as_ptr(&NSCursor::currentCursor()).cast::<AnyObject>();
         let current_cursor_style = CursorStyle::iter().find(|style| {
             // SAFETY: The platform is only used on the main thread.
@@ -1537,7 +1537,7 @@ extern "C-unwind" fn handle_menu_item(this: &AnyObject, _: Sel, item: *mut AnyOb
             } else {
                 msg_send![item, tag]
             };
-            // Menu items GPUI didn't create, such as ones an application adds to
+            // Menu items MAUI didn't create, such as ones an application adds to
             // the menu bar through AppKit, can reach this method with a tag that
             // has no action. Release the lock on that path too, before taking it
             // again below.
