@@ -11,6 +11,7 @@ readme = "README.md"
 
 [package.metadata.maui]
 min-api-version = 22
+min-wearable-api-version = 20
 
 [lints]
 workspace = true

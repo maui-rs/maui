@@ -364,4 +364,7 @@ fn tv_and_watch_plugins_have_independent_native_targets() {
     assert!(!build.contains("apple-ios"));
     assert!(!root.join("platforms/ios").exists());
     assert!(manifest.contains("[package.metadata.maui.plugin.ohos]"));
+    let result = maui(temp.path(), &["build", "watchos", "--wearable"]);
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("--wearable requires ohos"));
 }

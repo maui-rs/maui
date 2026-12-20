@@ -102,8 +102,8 @@ def main():
             raise SystemExit(f"Development packages in {label}: {', '.join(sorted(tools))}")
     for label, package, target in EXTENSIONS:
         if package == "maui_platform_ohos":
-            minimum = by_name[package]["metadata"]["maui"]["min-api-version"]
-            label += f" (API {minimum}+)"
+            levels = by_name[package]["metadata"]["maui"]
+            label += f" (API {levels['min-api-version']}+, watches API {levels['min-wearable-api-version']}+)"
         tree = dependencies(package, target, [])
         if package == "maui_cli" and tree & {"maui", "maui_plugin"}:
             raise SystemExit("The CLI must package hosts without linking the UI or plugin runtime")

@@ -23,6 +23,9 @@ pub(super) enum Action {
     /// Check plugin requirements without compiling or installing a toolchain.
     Check {
         platform: Platform,
+        /// Check the HarmonyOS smartwatch package.
+        #[arg(long)]
+        wearable: bool,
         #[arg(long, value_delimiter = ',')]
         features: Vec<String>,
     },
@@ -32,8 +35,12 @@ impl Action {
     pub(super) fn execute(self) -> Result<()> {
         match self {
             Self::Init { platforms, dry_run } => init(&platforms, dry_run),
-            Self::Check { platform, features } => {
-                maui_build::check_platform(platform, &features)?;
+            Self::Check {
+                platform,
+                features,
+                wearable,
+            } => {
+                maui_build::check_platform(platform, &features, wearable)?;
                 println!("Checked {} plugin requirements.", platform.name());
                 Ok(())
             }
