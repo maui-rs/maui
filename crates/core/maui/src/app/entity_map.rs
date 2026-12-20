@@ -1,4 +1,4 @@
-use crate::{App, AppContext, GpuiBorrow, VisualContext, Window, seal::Sealed};
+use crate::{App, AppContext, MauiBorrow, VisualContext, Window, seal::Sealed};
 use anyhow::{Context as _, Result};
 use derive_more::{Deref, DerefMut};
 #[cfg(any(test, maui_leak_detection))]
@@ -510,7 +510,7 @@ impl std::fmt::Debug for AnyEntity {
 }
 
 /// A strong, well-typed reference to a struct which is managed
-/// by GPUI
+/// by MAUI
 #[derive(Deref, DerefMut)]
 pub struct Entity<T> {
     #[deref]
@@ -585,7 +585,7 @@ impl<T: 'static> Entity<T> {
 
     /// Updates the entity referenced by this handle with the given function.
     #[inline]
-    pub fn as_mut<'a, C: AppContext>(&self, cx: &'a mut C) -> GpuiBorrow<'a, T> {
+    pub fn as_mut<'a, C: AppContext>(&self, cx: &'a mut C) -> MauiBorrow<'a, T> {
         cx.as_mut(self)
     }
 

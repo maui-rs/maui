@@ -13,7 +13,7 @@ use crate::{
     Context, Entity, EntityId, ForegroundExecutor, Global, Pixels, PlatformHeadlessRenderer,
     PlatformTextSystem, Render, Reservation, Size, Task, TestDispatcher, TextSystem, Window,
     WindowBounds, WindowHandle, WindowOptions,
-    app::{GpuiBorrow, GpuiMode, test_context::test_window},
+    app::{AppMode, MauiBorrow, test_context::test_window},
     platform::TestPlatform,
 };
 use anyhow::Result;
@@ -87,7 +87,7 @@ impl HeadlessAppContext {
         let text_system = Arc::new(TextSystem::new(platform_text_system));
         let http_client = maui_http_client::FakeHttpClient::with_404_response();
         let app = App::new_app(platform, asset_source, http_client);
-        app.borrow_mut().mode = GpuiMode::test();
+        app.borrow_mut().mode = AppMode::test();
 
         Self {
             app,
@@ -230,7 +230,7 @@ impl AppContext for HeadlessAppContext {
         app.update_entity(handle, update)
     }
 
-    fn as_mut<'a, T>(&'a mut self, _: &Entity<T>) -> GpuiBorrow<'a, T>
+    fn as_mut<'a, T>(&'a mut self, _: &Entity<T>) -> MauiBorrow<'a, T>
     where
         T: 'static,
     {

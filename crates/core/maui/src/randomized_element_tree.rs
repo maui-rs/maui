@@ -71,7 +71,7 @@ impl crate::Scene {
     /// Report the finished scene outside timing, without instrumenting painting.
     #[cfg(feature = "bench-support")]
     pub fn report_scene_stats(&self, label: std::fmt::Arguments<'_>) {
-        if std::env::var("GPUI_BENCH_SCENE_STATS").as_deref() == Ok("1") {
+        if std::env::var("MAUI_BENCH_SCENE_STATS").as_deref() == Ok("1") {
             let counts = self.primitive_counts();
             eprintln!(
                 "scene stats {label}: batches={}, primitives={} {counts:?}",
@@ -770,7 +770,7 @@ pub struct RecoloredChildren {
     pub notified: usize,
 }
 
-/// A persistent root view for randomized GPUI element-tree tests and benchmarks.
+/// A persistent root view for randomized MAUI element-tree tests and benchmarks.
 pub struct RandomizedElementTree {
     shared_style: Option<Entity<bool>>,
     snapshot: Rc<RefCell<RandomizedElementTreeSnapshot>>,
@@ -3571,7 +3571,7 @@ mod tests {
     fn explicit_frames(cx: &mut TestAppContext) {
         // Keep the deterministic dispatcher and test platform, but don't let
         // flush_effects draw an intermediate frame before we can inspect it.
-        cx.update(|app| app.mode = crate::app::GpuiMode::Production);
+        cx.update(|app| app.mode = crate::app::AppMode::Production);
     }
 
     #[derive(Debug, PartialEq)]

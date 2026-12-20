@@ -43,7 +43,7 @@ fn generate_reflected_trait(trait_item: ItemTrait) -> TokenStream {
 
     // Determine if we're being called from within the maui crate
     let call_site = Span::call_site();
-    let inspector_reflection_path = if is_called_from_gpui_crate(call_site) {
+    let inspector_reflection_path = if is_called_from_maui_crate(call_site) {
         quote! { crate::inspector_reflection }
     } else {
         quote! { ::maui::inspector_reflection }
@@ -186,7 +186,7 @@ fn extract_cfg_attributes(attrs: &[Attribute]) -> Vec<Attribute> {
         .collect()
 }
 
-fn is_called_from_gpui_crate(_span: Span) -> bool {
+fn is_called_from_maui_crate(_span: Span) -> bool {
     // Check if we're being called from within the maui crate by examining the call site
     // This is a heuristic approach - we check if the current crate name is "maui"
     std::env::var("CARGO_PKG_NAME").is_ok_and(|name| name == "maui")

@@ -221,14 +221,14 @@ impl Drop for AppRefMut<'_> {
     }
 }
 
-/// A reference to a GPUI application, typically constructed in the `main` function of your app.
+/// A reference to a MAUI application, typically constructed in the `main` function of your app.
 /// You won't interact with this type much outside of initial configuration and startup.
 pub struct Application(Rc<AppCell>);
 
 /// A strong handle to an [`Application`] started with [`Application::run_embedded`].
 ///
 /// Dropping this handle releases the app, so an embedder must hold it for as long as the
-/// app should run. While held, it is the embedder's entry point back into GPUI each time
+/// app should run. While held, it is the embedder's entry point back into MAUI each time
 /// the external run loop gives it control.
 pub struct ApplicationHandle {
     app: Rc<AppCell>,
@@ -270,7 +270,7 @@ impl Application {
     /// [`div().role()`][crate::StatefulInteractiveElement::role]) silently
     /// no-op.
     ///
-    /// See the [accessibility guide](https://gpui.rs/docs/app/accessibility/) for an overview of
+    /// See the [accessibility guide](https://maui.rs/docs/app/accessibility/) for an overview of
     /// the features this disables.
     pub fn new_inaccessible(platform: Rc<dyn Platform>) -> Self {
         let this = Self::with_platform(platform);
@@ -366,8 +366,8 @@ impl Application {
     ///
     /// On ordinary platforms `Platform::run` blocks for the lifetime of the app, and the
     /// app state is kept alive by [`Application::run`]'s stack frame. Embedded platforms —
-    /// where the run loop belongs to someone else, e.g. GPUI compiled into a Wasm guest,
-    /// or a GPUI view hosted inside a foreign native application — implement
+    /// where the run loop belongs to someone else, e.g. MAUI compiled into a Wasm guest,
+    /// or a MAUI view hosted inside a foreign native application — implement
     /// `Platform::run` to invoke the launch callback and return immediately. This method
     /// supports that shape: it returns an [`ApplicationHandle`] that keeps the app alive
     /// and lets the embedder re-enter it whenever the external run loop yields control.
@@ -438,7 +438,7 @@ type Handler = Box<dyn FnMut(&mut App) -> bool + 'static>;
 type AppLifecycleHandler = Box<dyn FnMut(AppLifecyclePhase, &mut App) -> bool + 'static>;
 type DisplayHandler = Box<dyn FnMut(DisplayEvent, &mut App) -> bool + 'static>;
 
-/// The properties of a display that GPUI reports changes to.
+/// The properties of a display that MAUI reports changes to.
 #[derive(Clone, Copy, PartialEq)]
 struct DisplayState {
     bounds: Bounds<Pixels>,
@@ -567,7 +567,7 @@ pub enum QuitMode {
     Explicit,
 }
 
-/// Controls when GPUI hides the mouse cursor in response to keyboard input.
+/// Controls when MAUI hides the mouse cursor in response to keyboard input.
 ///
 /// Restoration on mouse motion is handled by the platform layer; this enum
 /// only describes the policy for *triggering* a hide.
@@ -951,7 +951,7 @@ impl SystemWindowTabController {
     }
 }
 
-pub(crate) enum GpuiMode {
+pub(crate) enum AppMode {
     #[cfg(any(test, feature = "test-support"))]
     Test {
         skip_drawing: bool,
@@ -959,10 +959,10 @@ pub(crate) enum GpuiMode {
     Production,
 }
 
-impl GpuiMode {
+impl AppMode {
     #[cfg(any(test, feature = "test-support"))]
     fn test() -> Self {
-        GpuiMode::Test {
+        AppMode::Test {
             skip_drawing: false,
         }
     }
@@ -971,8 +971,8 @@ impl GpuiMode {
     pub(crate) fn skip_drawing(&self) -> bool {
         match self {
             #[cfg(any(test, feature = "test-support"))]
-            GpuiMode::Test { skip_drawing } => *skip_drawing,
-            GpuiMode::Production => false,
+            AppMode::Test { skip_drawing } => *skip_drawing,
+            AppMode::Production => false,
         }
     }
 }
@@ -1073,7 +1073,7 @@ pub struct App {
     pub(crate) text_rendering_mode: Rc<Cell<TextRenderingMode>>,
 
     window_update_stack: Vec<WindowUpdateEntry>,
-    pub(crate) mode: GpuiMode,
+    pub(crate) mode: AppMode,
     pub(crate) cursor_hide_mode: CursorHideMode,
     reduce_motion: bool,
     /// Origin of the shared clock that phase-locks synced repeating animations.
@@ -1161,7 +1161,7 @@ impl App {
                 platform: platform.clone(),
                 text_system: text_system.clone(),
                 text_rendering_mode: Rc::new(Cell::new(TextRenderingMode::default())),
-                mode: GpuiMode::Production,
+                mode: AppMode::Production,
                 actions: Rc::new(ActionRegistry::default()),
                 pending_updates: 0,
                 drag: DragState::default(),
@@ -1549,7 +1549,7 @@ impl App {
         self.cursor_hide_mode
     }
 
-    /// Sets the policy controlling when GPUI hides the cursor in response
+    /// Sets the policy controlling when MAUI hides the cursor in response
     /// to keyboard input.
     pub fn set_cursor_hide_mode(&mut self, mode: CursorHideMode) {
         self.cursor_hide_mode = mode;
@@ -2510,7 +2510,7 @@ impl App {
                 }
             } else {
                 #[cfg(any(test, feature = "test-support"))]
-                if matches!(self.mode, GpuiMode::Test { .. }) {
+                if matches!(self.mode, AppMode::Test { .. }) {
                     for window in self
                         .windows
                         .values()
@@ -3280,7 +3280,7 @@ impl App {
         self.platform.update_jump_list(menus, entries)
     }
 
-    /// Set the prompt renderer for GPUI. This will replace the default or platform specific
+    /// Set the prompt renderer for MAUI. This will replace the default or platform specific
     /// prompts with this custom implementation.
     pub fn set_prompt_builder(
         &mut self,
@@ -3303,7 +3303,7 @@ impl App {
         self.prompt_builder = Some(PromptBuilder::Default);
     }
 
-    /// Remove an asset from GPUI's cache
+    /// Remove an asset from MAUI's cache
     ///
     /// Views waiting for a pending load are notified, so they request the asset again.
     pub fn remove_asset<A: Asset>(&mut self, source: &A::Source) {
@@ -3325,7 +3325,7 @@ impl App {
         }
     }
 
-    /// Check whether an asset is present in GPUI's cache (loading or loaded),
+    /// Check whether an asset is present in MAUI's cache (loading or loaded),
     /// without fetching it.
     #[cfg(any(test, feature = "test-support"))]
     pub fn has_asset<A: Asset>(&self, source: &A::Source) -> bool {
@@ -3369,7 +3369,7 @@ impl App {
         self.focus_handles.weak(id)
     }
 
-    /// Tell GPUI that an entity has changed and observers of it should be notified.
+    /// Tell MAUI that an entity has changed and observers of it should be notified.
     pub fn notify(&mut self, entity_id: EntityId) {
         let window_invalidators = mem::take(
             self.window_invalidators_by_entity
@@ -3611,11 +3611,11 @@ impl AppContext for App {
         result.unwrap()
     }
 
-    fn as_mut<'a, T>(&'a mut self, handle: &Entity<T>) -> GpuiBorrow<'a, T>
+    fn as_mut<'a, T>(&'a mut self, handle: &Entity<T>) -> MauiBorrow<'a, T>
     where
         T: 'static,
     {
-        GpuiBorrow::new(handle.clone(), self)
+        MauiBorrow::new(handle.clone(), self)
     }
 
     #[inline(always)]
@@ -3823,12 +3823,12 @@ impl HttpClient for NullHttpClient {
     }
 }
 
-/// A mutable reference to an entity owned by GPUI
-pub struct GpuiBorrow<'a, T> {
+/// A mutable borrow that notifies observers when the guard is dropped.
+pub struct MauiBorrow<'a, T> {
     guard: scopeguard::ScopeGuard<(Lease<T>, &'a mut App), fn((Lease<T>, &'a mut App))>,
 }
 
-impl<'a, T: 'static> GpuiBorrow<'a, T> {
+impl<'a, T: 'static> MauiBorrow<'a, T> {
     fn new(inner: Entity<T>, app: &'a mut App) -> Self {
         app.start_update();
         let lease = app.entities.lease(&inner);
@@ -3842,19 +3842,19 @@ impl<'a, T: 'static> GpuiBorrow<'a, T> {
     }
 }
 
-impl<'a, T: 'static> std::borrow::Borrow<T> for GpuiBorrow<'a, T> {
+impl<'a, T: 'static> std::borrow::Borrow<T> for MauiBorrow<'a, T> {
     fn borrow(&self) -> &T {
         &self.guard.0
     }
 }
 
-impl<'a, T: 'static> std::borrow::BorrowMut<T> for GpuiBorrow<'a, T> {
+impl<'a, T: 'static> std::borrow::BorrowMut<T> for MauiBorrow<'a, T> {
     fn borrow_mut(&mut self) -> &mut T {
         &mut self.guard.0
     }
 }
 
-impl<'a, T: 'static> std::ops::Deref for GpuiBorrow<'a, T> {
+impl<'a, T: 'static> std::ops::Deref for MauiBorrow<'a, T> {
     type Target = T;
 
     fn deref(&self) -> &Self::Target {
@@ -3862,7 +3862,7 @@ impl<'a, T: 'static> std::ops::Deref for GpuiBorrow<'a, T> {
     }
 }
 
-impl<'a, T: 'static> std::ops::DerefMut for GpuiBorrow<'a, T> {
+impl<'a, T: 'static> std::ops::DerefMut for MauiBorrow<'a, T> {
     fn deref_mut(&mut self) -> &mut T {
         &mut self.guard.0
     }
@@ -4226,7 +4226,7 @@ mod test {
     }
 
     #[test]
-    fn test_gpui_borrow() {
+    fn test_maui_borrow() {
         let cx = TestAppContext::single();
         let observation_count = Rc::new(RefCell::new(0));
 

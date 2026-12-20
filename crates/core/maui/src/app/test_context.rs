@@ -6,7 +6,7 @@ use crate::{
     MouseUpEvent, Pixels, Platform, PlatformTextSystem, Point, Render, Result, SharedString, Size,
     SystemNotification, SystemNotificationResponse, Task, TestDispatcher, TextSystem,
     VisualContext, Window, WindowBounds, WindowHandle, WindowOptions, WindowVisibility,
-    app::GpuiMode,
+    app::AppMode,
     platform::{TestPlatform, TestWindow},
     window::{DrawPhase, ElementArenaScope},
 };
@@ -77,7 +77,7 @@ impl AppContext for TestAppContext {
         app.update_entity(handle, update)
     }
 
-    fn as_mut<'a, T>(&'a mut self, _: &Entity<T>) -> super::GpuiBorrow<'a, T>
+    fn as_mut<'a, T>(&'a mut self, _: &Entity<T>) -> super::MauiBorrow<'a, T>
     where
         T: 'static,
     {
@@ -184,7 +184,7 @@ impl TestAppContext {
         let text_system = Arc::new(TextSystem::new(platform.text_system()));
 
         let app = App::new_app(platform.clone(), asset_source, http_client);
-        app.borrow_mut().mode = GpuiMode::test();
+        app.borrow_mut().mode = AppMode::test();
 
         Self {
             app,
@@ -205,7 +205,7 @@ impl TestAppContext {
 
     /// Skip all drawing operations for the duration of this test.
     pub fn skip_drawing(&mut self) {
-        self.app.borrow_mut().mode = GpuiMode::Test { skip_drawing: true };
+        self.app.borrow_mut().mode = AppMode::Test { skip_drawing: true };
     }
 
     /// Create a single TestAppContext, for non-multi-client tests
@@ -1184,7 +1184,7 @@ impl AppContext for VisualTestContext {
         self.cx.update_entity(handle, update)
     }
 
-    fn as_mut<'a, T>(&'a mut self, handle: &Entity<T>) -> super::GpuiBorrow<'a, T>
+    fn as_mut<'a, T>(&'a mut self, handle: &Entity<T>) -> super::MauiBorrow<'a, T>
     where
         T: 'static,
     {

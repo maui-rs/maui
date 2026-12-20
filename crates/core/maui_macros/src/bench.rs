@@ -102,7 +102,7 @@ pub(crate) fn bench(args: TokenStream, function: TokenStream) -> TokenStream {
     }
 
     let outer_fn_name = inner_fn.sig.ident.clone();
-    let inner_fn_name = format_ident!("__gpui_bench_{}", outer_fn_name);
+    let inner_fn_name = format_ident!("__maui_bench_{}", outer_fn_name);
     inner_fn.sig.ident = inner_fn_name.clone();
 
     // A `StdRng` parameter may appear anywhere; the others are, in order, the input

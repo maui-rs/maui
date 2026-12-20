@@ -2391,7 +2391,7 @@ impl Window {
             let mut cx = cx.to_async();
             Box::new(move |position| {
                 // The platform can ask while this window is already being
-                // updated, in which case the event stays with GPUI.
+                // updated, in which case the event stays with MAUI.
                 handle
                     .update(&mut cx, |_, window, _| {
                         window.hit_test_native_view(position)
@@ -2643,7 +2643,7 @@ impl Window {
 
     /// This window's part of [`App::debug_state`].
     ///
-    /// Values GPUI caches are reported next to what the platform reports now,
+    /// Values MAUI caches are reported next to what the platform reports now,
     /// so a stale cache shows up as a mismatch.
     pub(crate) fn debug_state(&self) -> serde_json::Value {
         let platform_window = &self.platform_window;
@@ -3347,7 +3347,7 @@ impl Window {
         self.platform_window.show_soft_keyboard();
     }
 
-    /// Requests dismissal of the virtual keyboard without changing GPUI focus.
+    /// Requests dismissal of the virtual keyboard without changing MAUI focus.
     pub fn dismiss_virtual_keyboard(&self) {
         self.platform_window.hide_soft_keyboard();
     }
@@ -5978,7 +5978,7 @@ impl Window {
     }
 
     /// Obtain the bounds computed for the given LayoutId relative to the window. This method will usually be invoked by
-    /// GPUI itself automatically in order to pass your element its `Bounds` automatically.
+    /// MAUI itself automatically in order to pass your element its `Bounds` automatically.
     ///
     /// This method should only be called as part of element drawing.
     pub fn layout_bounds(&mut self, layout_id: LayoutId) -> Bounds<Pixels> {
@@ -6182,7 +6182,7 @@ impl Window {
     /// Notifies native text services that the focused component's text changed.
     ///
     /// Text components should call this after application-driven edits, in addition
-    /// to notifying GPUI to redraw. Unfocused or unregistered components are ignored.
+    /// to notifying MAUI to redraw. Unfocused or unregistered components are ignored.
     pub fn notify_text_input_changed(&self, focus_handle: &FocusHandle) {
         if self.focused_text_input == Some(focus_handle.id) && focus_handle.is_focused(self) {
             self.platform_window
@@ -6193,7 +6193,7 @@ impl Window {
     /// Notifies native text services that the focused component's selection changed.
     ///
     /// Text components should call this after application-driven selection changes,
-    /// in addition to notifying GPUI to redraw.
+    /// in addition to notifying MAUI to redraw.
     pub fn notify_text_selection_changed(&self, focus_handle: &FocusHandle) {
         if self.focused_text_input == Some(focus_handle.id) && focus_handle.is_focused(self) {
             self.platform_window
@@ -7337,7 +7337,7 @@ impl Window {
     {
         let prompt_builder = cx.prompt_builder.take();
         let Some(prompt_builder) = prompt_builder else {
-            unreachable!("Re-entrant window prompting is not supported by GPUI");
+            unreachable!("Re-entrant window prompting is not supported by MAUI");
         };
 
         let answers = answers
@@ -7378,7 +7378,7 @@ impl Window {
         receiver
     }
 
-    /// Returns whether a prompt rendered by GPUI is currently active in this window.
+    /// Returns whether a prompt rendered by MAUI is currently active in this window.
     ///
     /// This is only true for prompts rendered in the window (see
     /// [`App::set_prompt_builder`]), not for platform-native prompt dialogs.
@@ -7655,7 +7655,7 @@ impl Window {
     /// activated, a redraw is forced, so gated work is recomputed before the
     /// next tree update is sent to the platform.
     ///
-    /// See the [accessibility guide](https://gpui.rs/docs/app/accessibility/) for an overview.
+    /// See the [accessibility guide](https://maui.rs/docs/app/accessibility/) for an overview.
     pub fn is_a11y_active(&self) -> bool {
         self.a11y.is_active()
     }
@@ -7669,7 +7669,7 @@ impl Window {
     /// The listener will be called when a screen reader requests the given
     /// action on the node identified by `node_id`.
     ///
-    /// See the [accessibility guide](https://gpui.rs/docs/app/accessibility/) for an overview.
+    /// See the [accessibility guide](https://maui.rs/docs/app/accessibility/) for an overview.
     pub fn on_a11y_action(
         &mut self,
         node_id: accesskit::NodeId,
@@ -8617,7 +8617,7 @@ mod tests {
             self, ForegroundJournalEntry, FrameSkipReason, IntervalBoundary,
         };
 
-        cx.app.borrow_mut().mode = crate::app::GpuiMode::Production;
+        cx.app.borrow_mut().mode = crate::app::AppMode::Production;
         let window = cx.add_window(|_, _| EmptyView);
         let platform_window = cx.test_window(window.into());
         platform_window.simulate_frame_request(RequestFrameOptions::default());
@@ -8677,7 +8677,7 @@ mod tests {
         use maui_scheduler::Instant;
 
         // Test mode draws during effect flushing, bypassing platform frame throttling.
-        cx.app.borrow_mut().mode = crate::app::GpuiMode::Production;
+        cx.app.borrow_mut().mode = crate::app::AppMode::Production;
         let (journal, _guard) =
             journal::install_test_foreground_journal(256, 4, cx.executor().into());
         let mut collector = journal.collector();
@@ -8789,7 +8789,7 @@ mod tests {
         }
 
         // Test mode draws during effect flushing, bypassing platform frame throttling.
-        cx.app.borrow_mut().mode = crate::app::GpuiMode::Production;
+        cx.app.borrow_mut().mode = crate::app::AppMode::Production;
         let window = cx
             .app
             .borrow_mut()
@@ -8853,7 +8853,7 @@ mod tests {
         assert!(dirty_samples > dirty_before);
     }
 
-    /// A stale cache is only visible if the snapshot reports GPUI's cached
+    /// A stale cache is only visible if the snapshot reports MAUI's cached
     /// value separately from what the platform reports now.
     #[maui::test]
     fn test_debug_state_reports_cached_and_platform_values(cx: &mut TestAppContext) {

@@ -19,7 +19,7 @@ use crate::{
     GpuStatsUnsupported, Pixels, Platform, PlatformHeadlessRenderer, PlatformTextSystem, Render,
     Reservation, Size, SvgRenderer, Task, ThreadedDispatcher, VisualContext, Window, WindowBounds,
     WindowHandle, WindowOptions,
-    app::GpuiBorrow,
+    app::MauiBorrow,
     platform::TestPlatform,
     profiler::{
         self, FrameEvent, FrameTimingCollector,
@@ -95,7 +95,7 @@ pub struct ForegroundWorkSummary {
     pub frame_budget_overruns_max: u64,
 }
 
-/// A small report produced by GPUI benchmarks.
+/// A small report produced by MAUI benchmarks.
 #[derive(Clone)]
 pub struct BenchReport {
     frame_snapshot: Rc<RefCell<WindowFrameSnapshot>>,
@@ -235,7 +235,7 @@ impl BenchReport {
     /// Returns aggregate statistics for total foreground executor work
     /// observed during the measured interval: every task poll, action
     /// handler, and input dispatch on the foreground thread, whether or not
-    /// it produced a window draw. This is captured through GPUI's foreground
+    /// it produced a window draw. This is captured through MAUI's foreground
     /// journal, so it requires no window and surfaces a slow or stalled task
     /// even when nothing was drawn while it ran.
     ///
@@ -269,7 +269,7 @@ impl BenchReport {
             return;
         }
 
-        eprintln!("GPUI bench report (all observed iterations): {benchmark_name}");
+        eprintln!("MAUI bench report (all observed iterations): {benchmark_name}");
         eprintln!("  note: includes Criterion warmup/calibration");
         self.metrics.print("  ");
         self.print_histogram("window dirty-to-draw", &frame_snapshot.dirty_to_draw);
@@ -583,7 +583,7 @@ where
         .run_until(|| output.borrow_mut().take())
 }
 
-/// A GPUI app context for Criterion benchmarks.
+/// A MAUI app context for Criterion benchmarks.
 ///
 /// `BenchAppContext` is intentionally separate from `TestAppContext`: it owns a
 /// benchmark app instance and exposes only the app/window operations needed by
@@ -676,7 +676,7 @@ impl<'a, 'measurement> BenchAppContext<'a, 'measurement> {
         &self.foreground_executor
     }
 
-    /// Updates the app and flushes synchronous GPUI effects afterward.
+    /// Updates the app and flushes synchronous MAUI effects afterward.
     pub fn update<R>(&mut self, update: impl FnOnce(&mut App) -> R) -> R {
         let mut app = self.app.borrow_mut();
         app.update(update)
@@ -724,7 +724,7 @@ impl<'a, 'measurement> BenchAppContext<'a, 'measurement> {
         });
     }
 
-    /// Alternates draining queued work with GPUI update cycles until neither
+    /// Alternates draining queued work with MAUI update cycles until neither
     /// makes progress, so state dropped by benchmark code is fully released.
     ///
     /// Dropped entities are released only inside an update's effect flush, and
@@ -771,11 +771,11 @@ impl<'a, 'measurement> BenchAppContext<'a, 'measurement> {
     /// Measures a generic benchmark workload using Criterion's iteration loop.
     ///
     /// The closure is invoked once per Criterion iteration with this
-    /// benchmark app context so it can update GPUI state. Each iteration then
+    /// benchmark app context so it can update MAUI state. Each iteration then
     /// delivers the scheduled frame batch, without draining foreground tasks.
     ///
     /// Any window draws triggered by the workload are recorded into the
-    /// benchmark's frame report through the GPUI frame profiler.
+    /// benchmark's frame report through the MAUI frame profiler.
     pub fn bench_iter(&mut self, mut benchmark: impl FnMut(&mut Self)) {
         let bencher = self.take_bencher("bench_iter");
         self.dispatch_pending_frames(|| true);
@@ -798,15 +798,15 @@ impl<'a, 'measurement> BenchAppContext<'a, 'measurement> {
         self.replace_bencher(bencher);
     }
 
-    /// Measures a GPUI task to completion using Criterion's iteration loop.
+    /// Measures a MAUI task to completion using Criterion's iteration loop.
     ///
     /// The closure is invoked once per Criterion iteration. The returned task
     /// may depend on foreground work, background work, timers, or external
-    /// workers that wake GPUI tasks. Its output is dropped after the timed
+    /// workers that wake MAUI tasks. Its output is dropped after the timed
     /// interval.
     ///
     /// Any window draws triggered by the task are recorded into the benchmark's
-    /// frame report through the GPUI frame profiler.
+    /// frame report through the MAUI frame profiler.
     pub fn bench_task<Output>(&mut self, mut benchmark: impl FnMut(&mut Self) -> Task<Output>)
     where
         Output: 'static,
@@ -814,7 +814,7 @@ impl<'a, 'measurement> BenchAppContext<'a, 'measurement> {
         self.bench_batched_task_internal("bench_task", |_| (), |_, cx| benchmark(cx));
     }
 
-    /// Measures a GPUI task with per-iteration setup outside the timed interval.
+    /// Measures a MAUI task with per-iteration setup outside the timed interval.
     ///
     /// `setup` runs before timing starts. The returned input is passed by mutable
     /// reference to `benchmark`, which returns the task whose completion is
@@ -906,7 +906,7 @@ impl<'a, 'measurement> BenchAppContext<'a, 'measurement> {
     /// This measures work and rendering cost, not display latency: there is no
     /// pacing, and the report's frame budget does not control execution.
     ///
-    /// Frame events are collected through the GPUI frame profiler
+    /// Frame events are collected through the MAUI frame profiler
     /// ([`crate::profiler::record_frame_event`]), which is enabled for the
     /// duration of the measurement.
     pub fn bench_renderer<V>(
@@ -1187,7 +1187,7 @@ impl<'a, 'measurement> BenchAppContext<'a, 'measurement> {
         );
     }
 
-    /// Runs GPUI benchmark teardown.
+    /// Runs MAUI benchmark teardown.
     ///
     /// Cancels any timers still armed on the shared dispatcher and drains the
     /// work that cancellation unblocks so they can't fire during a later
@@ -1249,7 +1249,7 @@ impl AppContext for BenchAppContext<'_, '_> {
         app.update_entity(handle, update)
     }
 
-    fn as_mut<'b, T>(&'b mut self, _: &Entity<T>) -> GpuiBorrow<'b, T>
+    fn as_mut<'b, T>(&'b mut self, _: &Entity<T>) -> MauiBorrow<'b, T>
     where
         T: 'static,
     {
@@ -1309,7 +1309,7 @@ impl AppContext for BenchAppContext<'_, '_> {
     }
 }
 
-/// A window-specific context for GPUI benchmarks.
+/// A window-specific context for MAUI benchmarks.
 ///
 /// This is separate from `VisualTestContext`; it provides access to a benchmark
 /// window without exposing test-only helpers such as input simulation.
@@ -1401,7 +1401,7 @@ impl AppContext for BenchWindowContext<'_, '_> {
         self.cx.update_entity(handle, update)
     }
 
-    fn as_mut<'b, T>(&'b mut self, handle: &Entity<T>) -> GpuiBorrow<'b, T>
+    fn as_mut<'b, T>(&'b mut self, handle: &Entity<T>) -> MauiBorrow<'b, T>
     where
         T: 'static,
     {

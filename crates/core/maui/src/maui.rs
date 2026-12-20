@@ -7,7 +7,7 @@
         reason = "actions! generates public actions in private test modules"
     )
 )]
-#![allow(clippy::type_complexity)] // Not useful, GPUI makes heavy use of callbacks
+#![allow(clippy::type_complexity)] // Not useful, MAUI makes heavy use of callbacks
 
 extern crate self as maui;
 pub mod prelude;
@@ -20,7 +20,7 @@ pub use maui_plugin as plugin;
 pub extern crate maui_http_client as http_client;
 #[cfg(any(test, feature = "test-support"))]
 pub extern crate proptest;
-/// Subsecond entry points for hot-patching callbacks outside GPUI's render boundaries.
+/// Subsecond entry points for hot-patching callbacks outside MAUI's render boundaries.
 #[cfg(all(
     feature = "hot-reload",
     any(
@@ -132,7 +132,7 @@ pub use app::VisualTestAppContext;
 pub use app::{
     AnyDrag, AnyEntity, AnyTooltip, AnyWeakEntity, App, Application, ApplicationHandle, AsyncApp,
     AsyncWindowContext, Context, CursorHideMode, Entity, EntityId, ExternalDragPayloadSource,
-    GpuiBorrow, InputPreference, KeystrokeEvent, QuitMode, SHUTDOWN_TIMEOUT,
+    InputPreference, KeystrokeEvent, MauiBorrow, QuitMode, SHUTDOWN_TIMEOUT,
     SystemWindowTabController, WeakEntity,
 };
 #[doc(hidden)]
@@ -353,12 +353,12 @@ pub use pollster::block_on;
 use std::{any::Any, future::Future};
 
 pub(crate) mod seal {
-    /// A mechanism for restricting implementations of a trait to only those in GPUI.
+    /// A mechanism for restricting implementations of a trait to only those in MAUI.
     /// See: <https://predr.ag/blog/definitive-guide-to-sealed-traits-in-rust/>
     pub trait Sealed {}
 }
 
-/// The context trait, allows the different contexts in GPUI to be used
+/// The context trait, allows the different contexts in MAUI to be used
 /// interchangeably for certain operations.
 pub trait AppContext {
     /// Create a new entity in the app context.
@@ -392,7 +392,7 @@ pub trait AppContext {
         T: 'static;
 
     /// Update a entity in the app context.
-    fn as_mut<'a, T>(&'a mut self, handle: &Entity<T>) -> GpuiBorrow<'a, T>
+    fn as_mut<'a, T>(&'a mut self, handle: &Entity<T>) -> MauiBorrow<'a, T>
     where
         T: 'static;
 
@@ -448,7 +448,7 @@ impl<T: 'static> Reservation<T> {
     }
 }
 
-/// This trait is used for the different visual contexts in GPUI that
+/// This trait is used for the different visual contexts in MAUI that
 /// require a window to be present.
 pub trait VisualContext: AppContext {
     /// The result type for window operations.
@@ -484,7 +484,7 @@ pub trait VisualContext: AppContext {
         V: Focusable;
 }
 
-/// A trait for tying together the types of a GPUI entity and the events it can
+/// A trait for tying together the types of a MAUI entity and the events it can
 /// emit.
 pub trait EventEmitter<E: Any>: 'static {}
 
@@ -531,7 +531,7 @@ where
     }
 }
 
-/// Information about the GPU GPUI is running on.
+/// Information about the GPU MAUI is running on.
 #[derive(Default, Debug, serde::Serialize, serde::Deserialize, Clone)]
 pub struct GpuSpecs {
     /// Whether the GPU is really a fake (like `llvmpipe`) running on the CPU.

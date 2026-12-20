@@ -3,7 +3,7 @@ use crate::{
     Bounds, ClipboardItem, Context, Entity, EntityId, ForegroundExecutor, Global, InputEvent,
     Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
     Platform, Point, Render, Result, Size, Task, TestDispatcher, TextSystem, VisualTestPlatform,
-    Window, WindowBounds, WindowHandle, WindowOptions, app::GpuiMode,
+    Window, WindowBounds, WindowHandle, WindowOptions, app::AppMode,
 };
 use anyhow::anyhow;
 use std::{future::Future, rc::Rc, sync::Arc, time::Duration};
@@ -15,7 +15,7 @@ use std::{future::Future, rc::Rc, sync::Arc, time::Duration};
 /// `VisualTestAppContext` uses the real `MacPlatform` to produce actual rendered output.
 ///
 /// Windows created through this context are positioned off-screen (at coordinates like -10000, -10000)
-/// so they are invisible to the user. Screenshots come from GPUI's own render through
+/// so they are invisible to the user. Screenshots come from MAUI's own render through
 /// [`Window::render_to_image`], not from the compositor, so they don't need the window on screen.
 #[derive(Clone)]
 pub struct VisualTestAppContext {
@@ -74,7 +74,7 @@ impl VisualTestAppContext {
         let http_client = maui_http_client::FakeHttpClient::with_404_response();
 
         let app = App::new_app(platform.clone(), asset_source, http_client);
-        app.borrow_mut().mode = GpuiMode::test();
+        app.borrow_mut().mode = AppMode::test();
 
         Self {
             app,
@@ -420,7 +420,7 @@ impl AppContext for VisualTestAppContext {
         app.update_entity(handle, update)
     }
 
-    fn as_mut<'a, T>(&'a mut self, _: &Entity<T>) -> crate::GpuiBorrow<'a, T>
+    fn as_mut<'a, T>(&'a mut self, _: &Entity<T>) -> crate::MauiBorrow<'a, T>
     where
         T: 'static,
     {

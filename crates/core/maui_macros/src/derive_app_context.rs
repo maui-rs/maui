@@ -54,7 +54,7 @@ pub(crate) fn derive_app_context(input: TokenStream) -> TokenStream {
             fn as_mut<'y, 'z, T>(
                 &'y mut self,
                 handle: &'z ::maui::Entity<T>,
-            ) -> ::maui::GpuiBorrow<'y, T>
+            ) -> ::maui::MauiBorrow<'y, T>
             where
                 T: 'static,
             {

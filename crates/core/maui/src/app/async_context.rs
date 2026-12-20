@@ -1,6 +1,6 @@
 use crate::{
     AnyView, AnyWindowHandle, App, AppCell, AppContext, BackgroundExecutor, BorrowAppContext,
-    Entity, EntityId, EventEmitter, Focusable, ForegroundExecutor, Global, GpuiBorrow,
+    Entity, EntityId, EventEmitter, Focusable, ForegroundExecutor, Global, MauiBorrow,
     PromptButton, PromptLevel, Render, Reservation, Result, Subscription, Task, VisualContext,
     Window, WindowHandle,
 };
@@ -67,7 +67,7 @@ impl AppContext for AsyncApp {
         app.update_entity(handle, update)
     }
 
-    fn as_mut<'a, T>(&'a mut self, _handle: &Entity<T>) -> GpuiBorrow<'a, T>
+    fn as_mut<'a, T>(&'a mut self, _handle: &Entity<T>) -> MauiBorrow<'a, T>
     where
         T: 'static,
     {
@@ -445,7 +445,7 @@ impl AppContext for AsyncWindowContext {
         self.app.update_entity(handle, update)
     }
 
-    fn as_mut<'a, T>(&'a mut self, _: &Entity<T>) -> GpuiBorrow<'a, T>
+    fn as_mut<'a, T>(&'a mut self, _: &Entity<T>) -> MauiBorrow<'a, T>
     where
         T: 'static,
     {
