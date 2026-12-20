@@ -580,7 +580,7 @@ impl AppleTextSystemState {
     }
 
     /// The ID of a font Core Text shaped a run with, found by its PostScript name. Fonts without
-    /// one share an ID, as GPUI has no other name to tell them apart by.
+    /// one share an ID, as MAUI has no other name to tell them apart by.
     fn id_for_native_font(
         &mut self,
         requested_font: CTFont,
@@ -1168,20 +1168,20 @@ mod tests {
         fonts
             .add_fonts(vec![
                 Cow::Borrowed(include_bytes!(
-                    "../../../core/maui/test_fonts/GpuiTestColor.ttf"
+                    "../../../core/maui/test_fonts/MauiTestColor.ttf"
                 )),
                 Cow::Borrowed(include_bytes!(
-                    "../../../core/maui/test_fonts/GpuiTestFallback-Regular.ttf"
+                    "../../../core/maui/test_fonts/MauiTestFallback-Regular.ttf"
                 )),
                 Cow::Borrowed(include_bytes!(
-                    "../../../core/maui/test_fonts/GpuiTestFallback-Bold.ttf"
+                    "../../../core/maui/test_fonts/MauiTestFallback-Bold.ttf"
                 )),
             ])
             .unwrap();
-        let mut primary = font("GpuiTestColor");
-        primary.fallbacks = Some(FontFallbacks::from_fonts(vec!["GpuiTestFallback".into()]));
+        let mut primary = font("MauiTestColor");
+        primary.fallbacks = Some(FontFallbacks::from_fonts(vec!["MauiTestFallback".into()]));
         let primary = fonts.font_id(&primary).unwrap();
-        let mut fallback = font("GpuiTestFallback");
+        let mut fallback = font("MauiTestFallback");
         let regular = fonts.font_id(&fallback).unwrap();
         fallback.weight = FontWeight::BOLD;
         let bold = fonts.font_id(&fallback).unwrap();

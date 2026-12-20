@@ -16,9 +16,9 @@ use crate::{
 
 /// The bundled font family whose glyphs for "A" and "m" are color glyphs. It has no other
 /// glyphs.
-const COLOR_FONT: &str = "GpuiTestColor";
+const COLOR_FONT: &str = "MauiTestColor";
 /// The bundled font family whose Bold face covers "m" and "x", and Regular face only "m".
-const FALLBACK_FONT: &str = "GpuiTestFallback";
+const FALLBACK_FONT: &str = "MauiTestFallback";
 
 /// A font of `family` with `weight` and `style`.
 fn face(family: &'static str, weight: FontWeight, style: FontStyle) -> Font {
@@ -51,7 +51,7 @@ pub const SCRIPT_SAMPLES: [(&str, &str); 10] = [
     ("Chinese", "你好，世界。排版测试"),
     ("Japanese", "こんにちは、世界。カタカナと漢字"),
     ("Korean", "안녕하세요, 세계"),
-    ("CJK with Latin", "GPUI 渲染测试 Rendering テスト 123"),
+    ("CJK with Latin", "MAUI 渲染测试 Rendering テスト 123"),
 ];
 
 /// Paragraphs that wrap in the `text_scripts` scene, labelled like [`SCRIPT_SAMPLES`].
@@ -416,10 +416,10 @@ pub(crate) fn text_shaping() -> SceneSpec {
         "text_shaping",
         "Shaping features with the bundled fonts. Rows: Lilex programming ligatures, which \
          join \"=>\", \"!=\" and the like into single glyphs; the same with the `calt` feature \
-         off, which must show the characters separately; GpuiTestColor, whose \"A\" is a red \
+         off, which must show the characters separately; MauiTestColor, whose \"A\" is a red \
          color glyph and whose \"m\" is blank, with \"b\" falling back to Lilex in the text \
          color; \
-         GpuiTestColor falling back to GpuiTestFallback, whose Bold face alone has an \"x\"; \
+         MauiTestColor falling back to MauiTestFallback, whose Bold face alone has an \"x\"; \
          combining accents next to the same letters precomposed, which must look identical; \
          kerning pairs in IBM Plex Sans; and one line mixing fonts, weights and slants, whose \
          runs must share a baseline.",

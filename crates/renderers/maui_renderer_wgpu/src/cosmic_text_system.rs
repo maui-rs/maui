@@ -1278,7 +1278,7 @@ impl CosmicTextSystemState {
 
         if line_is_rtl {
             // cosmic-text lays a right-to-left line out from its right edge, so
-            // its glyphs come back in right-to-left order. GPUI's wrapping and
+            // its glyphs come back in right-to-left order. MAUI's wrapping and
             // painting expect visual order, left to right, as DirectWrite and
             // Core Text return. Reverse the clusters, keeping each cluster's
             // glyphs in order.
@@ -1835,9 +1835,9 @@ mod tests {
 
     #[test]
     fn fallback_font_prefers_configured_faces_and_skips_exclusions() -> Result<()> {
-        const COLOR_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/GpuiTestColor.ttf");
+        const COLOR_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/MauiTestColor.ttf");
         const FORMAT_13_FONT: &[u8] =
-            include_bytes!("../../../core/maui/test_fonts/GpuiTestFormat13.ttf");
+            include_bytes!("../../../core/maui/test_fonts/MauiTestFormat13.ttf");
         let text_system = CosmicTextSystem::new_without_system_fonts("Lilex");
         text_system.add_fonts(vec![
             Cow::Borrowed(COLOR_FONT),
@@ -1846,12 +1846,12 @@ mod tests {
         ])?;
         let primary = text_system.font_id(&Font {
             fallbacks: Some(FontFallbacks::from_fonts(vec![
-                "GpuiTestFormat13".into(),
+                "MauiTestFormat13".into(),
                 "Lilex".into(),
             ])),
-            ..maui::font("GpuiTestColor")
+            ..maui::font("MauiTestColor")
         })?;
-        let first = text_system.font_id(&maui::font("GpuiTestFormat13"))?;
+        let first = text_system.font_id(&maui::font("MauiTestFormat13"))?;
         let second = text_system.font_id(&maui::font("Lilex"))?;
         assert_eq!(text_system.fallback_font(primary, 'b', &[]), Some(first));
         assert_eq!(
@@ -1867,7 +1867,7 @@ mod tests {
 
     #[test]
     fn fallback_font_exports_the_selected_color_face() -> Result<()> {
-        const COLOR_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/GpuiTestColor.ttf");
+        const COLOR_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/MauiTestColor.ttf");
         let text_system = CosmicTextSystem::new_without_system_fonts("Lilex");
         text_system.add_fonts(vec![Cow::Borrowed(COLOR_FONT), Cow::Borrowed(LILEX)])?;
         let primary = text_system.font_id(&maui::font("Lilex"))?;
@@ -1939,7 +1939,7 @@ mod tests {
                         };
                         let bold = Font {
                             weight: FontWeight::BOLD,
-                            ..font("GpuiTestVariable")
+                            ..font("MauiTestVariable")
                         };
                         let regular = font("IBM Plex Sans");
                         for (font, text, y, height, x_clip, y_clip) in [
@@ -1991,7 +1991,7 @@ mod tests {
                 "../../../core/maui/assets/fonts/ibm-plex-sans/IBMPlexSans-Italic.ttf"
             )),
             Cow::Borrowed(include_bytes!(
-                "../../../core/maui/test_fonts/GpuiTestVariable.ttf"
+                "../../../core/maui/test_fonts/MauiTestVariable.ttf"
             )),
         ])?;
         let mut cx = maui::HeadlessAppContext::new(Arc::new(system));

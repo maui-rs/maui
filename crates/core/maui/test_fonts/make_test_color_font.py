@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Generate the color test fonts.
 
-GpuiTestColor.ttf has one COLRv0 color glyph ("A"). Tests use it to verify
+MauiTestColor.ttf has one COLRv0 color glyph ("A"). Tests use it to verify
 that color-glyph capability is detected from font tables (COLR/CPAL), not
 from a font's PostScript name.
 
-GpuiTestColorV1.ttf has one COLRv1 color glyph ("A") that also has a plain
+MauiTestColorV1.ttf has one COLRv1 color glyph ("A") that also has a plain
 outline. Tests use it for color glyphs that a rasterizer without COLRv1
 support has to draw from their outline.
 
@@ -78,9 +78,9 @@ def build(family, base_contours, colr):
 
 
 def main():
-    build("GpuiTestColor", (), buildCOLR({"A": [("layer0", 0)]}, version=0))
+    build("MauiTestColor", (), buildCOLR({"A": [("layer0", 0)]}, version=0))
     build(
-        "GpuiTestColorV1",
+        "MauiTestColorV1",
         [SQUARE],
         buildCOLR(
             {

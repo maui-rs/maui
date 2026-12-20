@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate GpuiVisualTofu.ttf: a font that draws every character as a crossed box.
+"""Generate MauiVisualTofu.ttf: a font that draws every character as a crossed box.
 
 Scenes list it as their last fallback font, after the bundled script fonts, so a
 character no bundled font covers shows as this box instead of falling back to
@@ -15,7 +15,7 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib.tables._c_m_a_p import cmap_format_13
 
 UPEM = 1000
-FAMILY = "GpuiVisualTofu"
+FAMILY = "MauiVisualTofu"
 ADVANCE = 600
 LEFT, RIGHT, BOTTOM, TOP = 80, 520, 0, 700
 STROKE = 50

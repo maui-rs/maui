@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate GpuiTestWithoutM.ttf: a font with a glyph for "x" but none for "m".
+"""Generate MauiTestWithoutM.ttf: a font with a glyph for "x" but none for "m".
 
 Script and emoji fonts often have no Latin glyphs. Tests use this font to verify
 that such a font still works as a fallback font. Its 1024 units per em tell its
@@ -12,7 +12,7 @@ from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 
 UPEM = 1024
-FAMILY = "GpuiTestWithoutM"
+FAMILY = "MauiTestWithoutM"
 ADVANCE = 600
 
 

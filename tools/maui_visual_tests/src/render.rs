@@ -28,18 +28,18 @@ const FONTS: &[&[u8]] = &[
     maui_asset!("assets/fonts/lilex/Lilex-Bold.ttf"),
     maui_asset!("assets/fonts/lilex/Lilex-Italic.ttf"),
     maui_asset!("assets/fonts/lilex/Lilex-BoldItalic.ttf"),
-    maui_asset!("test_fonts/GpuiTestColor.ttf"),
-    maui_asset!("test_fonts/GpuiTestFallback-Regular.ttf"),
-    maui_asset!("test_fonts/GpuiTestFallback-Bold.ttf"),
+    maui_asset!("test_fonts/MauiTestColor.ttf"),
+    maui_asset!("test_fonts/MauiTestFallback-Regular.ttf"),
+    maui_asset!("test_fonts/MauiTestFallback-Bold.ttf"),
     include_bytes!("../fonts/noto/NotoSansArabic-Regular.ttf"),
     include_bytes!("../fonts/noto/NotoSansHebrew-Regular.ttf"),
     include_bytes!("../fonts/noto/NotoSansDevanagari-Regular.ttf"),
-    include_bytes!("../fonts/GpuiVisualTofu.ttf"),
+    include_bytes!("../fonts/MauiVisualTofu.ttf"),
 ];
 
 /// The font family that draws every character as a crossed box. It ends every fallback list,
 /// so a character no bundled font covers shows as that box instead of in a system font.
-pub const TOFU_FONT: &str = "GpuiVisualTofu";
+pub const TOFU_FONT: &str = "MauiVisualTofu";
 
 /// The fallback families, in order, of all text in scenes: the bundled fonts for scripts IBM
 /// Plex Sans and Lilex lack, then [`TOFU_FONT`].

@@ -2458,8 +2458,8 @@ mod tests {
     #[test]
     fn font_data_preserves_collection_face_index() -> Result<()> {
         let collection = test_font_collection([
-            include_bytes!("../../../core/maui/test_fonts/GpuiTestFeatures.ttf"),
-            include_bytes!("../../../core/maui/test_fonts/GpuiTestWithoutM.ttf"),
+            include_bytes!("../../../core/maui/test_fonts/MauiTestFeatures.ttf"),
+            include_bytes!("../../../core/maui/test_fonts/MauiTestWithoutM.ttf"),
         ]);
         let system = DirectWriteTextSystem::new()?;
         system.add_fonts(vec![Cow::Owned(collection.clone())])?;
@@ -2469,8 +2469,8 @@ mod tests {
                 .font_data(id)
                 .with_context(|| format!("missing {family} data"))
         };
-        let first = load("GpuiTestFeatures")?;
-        let second = load("GpuiTestWithoutM")?;
+        let first = load("MauiTestFeatures")?;
+        let second = load("MauiTestWithoutM")?;
         assert_eq!((first.index, second.index), (0, 1));
         assert!(first.data.as_ref().as_ref() == collection);
         assert!(Arc::ptr_eq(&first.data, &second.data));

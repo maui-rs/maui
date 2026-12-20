@@ -921,7 +921,7 @@ mod tests {
     #[test]
     fn svg_text_falls_back_to_format_13_glyphs() -> Result<()> {
         let renderer = test_renderer();
-        let fallback = include_bytes!("../test_fonts/GpuiTestFormat13.ttf");
+        let fallback = include_bytes!("../test_fonts/MauiTestFormat13.ttf");
         renderer
             .text_system
             .add_fonts(vec![Cow::Borrowed(fallback)])?;

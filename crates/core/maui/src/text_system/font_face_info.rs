@@ -236,8 +236,8 @@ mod tests {
     use super::*;
     use skrifa::MetadataProvider;
 
-    const COLOR_FONT: &[u8] = include_bytes!("../../test_fonts/GpuiTestColor.ttf");
-    const COLOR_V1_FONT: &[u8] = include_bytes!("../../test_fonts/GpuiTestColorV1.ttf");
+    const COLOR_FONT: &[u8] = include_bytes!("../../test_fonts/MauiTestColor.ttf");
+    const COLOR_V1_FONT: &[u8] = include_bytes!("../../test_fonts/MauiTestColorV1.ttf");
     const LILEX: &[u8] = include_bytes!("../../assets/fonts/lilex/Lilex-Regular.ttf");
 
     const LAYERS: ColorGlyphSupport = ColorGlyphSupport {

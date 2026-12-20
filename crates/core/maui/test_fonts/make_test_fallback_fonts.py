@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate GpuiTestFallback-Regular.ttf and GpuiTestFallback-Bold.ttf: one
+"""Generate MauiTestFallback-Regular.ttf and MauiTestFallback-Bold.ttf: one
 family whose faces cover different characters.
 
 Both faces have glyphs for "m" and "y". Only Bold has a glyph for "x". Tests
@@ -14,7 +14,7 @@ from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 
 UPEM = 1000
-FAMILY = "GpuiTestFallback"
+FAMILY = "MauiTestFallback"
 ADVANCE = 600
 
 

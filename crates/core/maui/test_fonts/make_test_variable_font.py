@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Generate GpuiTestVariable.ttf: a variable font with Regular and Bold
-named instances, and GpuiTestWeightAxis.ttf: a variable font with a weight
+"""Generate MauiTestVariable.ttf: a variable font with Regular and Bold
+named instances, and MauiTestWeightAxis.ttf: a variable font with a weight
 axis and no named instances.
 
 Each glyph is a stem that is 100 units wide at weight 400 and 250 units wide
@@ -9,10 +9,10 @@ instance instead of the default one.
 
 Besides `wght`, the font has a `MONO` axis whose only value is named "Mono".
 DirectWrite puts that name in the weight-stretch-style family name
-("GpuiTestVariable Mono"), so tests also cover selecting the font by its
-typographic family name ("GpuiTestVariable").
+("MauiTestVariable Mono"), so tests also cover selecting the font by its
+typographic family name ("MauiTestVariable").
 
-GpuiTestWeightAxis's weight axis runs from 100 to 900, with stems 40 units
+MauiTestWeightAxis's weight axis runs from 100 to 900, with stems 40 units
 wide at 100, 100 at 400 and 250 at 900. Tests use it to verify that a variable
 font is drawn at the requested weight, also when it is a fallback font.
 
@@ -24,16 +24,16 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib.tables.TupleVariation import TupleVariation
 
 UPEM = 1000
-OUT = "GpuiTestVariable.ttf"
-FAMILY = "GpuiTestVariable"
-AXIS_OUT = "GpuiTestWeightAxis.ttf"
-AXIS_FAMILY = "GpuiTestWeightAxis"
+OUT = "MauiTestVariable.ttf"
+FAMILY = "MauiTestVariable"
+AXIS_OUT = "MauiTestWeightAxis.ttf"
+AXIS_FAMILY = "MauiTestWeightAxis"
 THIN_STEM = 40
 ADVANCE = 600
 STEM_LEFT = 100
 REGULAR_STEM = 100
 BOLD_STEM = 250
-# GPUI skips primary fonts without an "m", which it measures layout with.
+# MAUI skips primary fonts without an "m", which it measures layout with.
 CHARS = "bdhilmnot"
 
 

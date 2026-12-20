@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate GpuiTestFormat13.ttf: a font whose only `cmap` subtable is format 13.
+"""Generate MauiTestFormat13.ttf: a font whose only `cmap` subtable is format 13.
 
 Format 13 maps ranges of characters to one glyph each, as last-resort fonts do.
 This font maps printable ASCII and the Private Use Area to a box. Tests use it
@@ -13,7 +13,7 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib.tables._c_m_a_p import CmapSubtable
 
 UPEM = 1000
-FAMILY = "GpuiTestFormat13"
+FAMILY = "MauiTestFormat13"
 ADVANCE = 600
 
 

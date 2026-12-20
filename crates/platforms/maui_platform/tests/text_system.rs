@@ -17,11 +17,11 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-const VARIABLE_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/GpuiTestVariable.ttf");
+const VARIABLE_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/MauiTestVariable.ttf");
 /// A weight axis from 100 to 900 and no named instances; covers "m" and "l".
 #[cfg(not(target_os = "windows"))]
 const WEIGHT_AXIS_FONT: &[u8] =
-    include_bytes!("../../../core/maui/test_fonts/GpuiTestWeightAxis.ttf");
+    include_bytes!("../../../core/maui/test_fonts/MauiTestWeightAxis.ttf");
 const IBM_PLEX: &[u8] =
     include_bytes!("../../../core/maui/assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf");
 const NOTO_ARABIC: &[u8] =
@@ -30,22 +30,22 @@ const NOTO_HEBREW: &[u8] =
     include_bytes!("../../../../tools/maui_visual_tests/fonts/noto/NotoSansHebrew-Regular.ttf");
 const LILEX: &[u8] = include_bytes!("../../../core/maui/assets/fonts/lilex/Lilex-Regular.ttf");
 const LILEX_BOLD: &[u8] = include_bytes!("../../../core/maui/assets/fonts/lilex/Lilex-Bold.ttf");
-const FEATURES_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/GpuiTestFeatures.ttf");
+const FEATURES_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/MauiTestFeatures.ttf");
 /// Covers "A" and "m" but not "b", with ascent 800 and descent 200 at 1000 units per em.
-const COLOR_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/GpuiTestColor.ttf");
+const COLOR_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/MauiTestColor.ttf");
 /// Covers "A" with a COLRv1 color glyph that also has a plain outline.
-const COLOR_V1_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/GpuiTestColorV1.ttf");
+const COLOR_V1_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/MauiTestColorV1.ttf");
 /// Both faces cover "m" and "y", with a different glyph ID for "y"; only Bold covers "x".
 const FALLBACK_REGULAR: &[u8] =
-    include_bytes!("../../../core/maui/test_fonts/GpuiTestFallback-Regular.ttf");
+    include_bytes!("../../../core/maui/test_fonts/MauiTestFallback-Regular.ttf");
 const FALLBACK_BOLD: &[u8] =
-    include_bytes!("../../../core/maui/test_fonts/GpuiTestFallback-Bold.ttf");
+    include_bytes!("../../../core/maui/test_fonts/MauiTestFallback-Bold.ttf");
 /// Maps printable ASCII and the Private Use Area to one glyph with only a format 13 `cmap`
 /// subtable. See `crates/core/maui/test_fonts/make_test_format_13_font.py`.
-const FORMAT_13_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/GpuiTestFormat13.ttf");
+const FORMAT_13_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/MauiTestFormat13.ttf");
 /// Has a glyph for "x" but none for "m", and 1024 units per em. See
 /// `crates/core/maui/test_fonts/make_test_without_m_font.py`.
-const WITHOUT_M_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/GpuiTestWithoutM.ttf");
+const WITHOUT_M_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/MauiTestWithoutM.ttf");
 
 /// Whether a text system applies an OpenType feature when the font doesn't mention it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,7 +58,7 @@ enum FeatureDefault {
     Off,
 }
 
-/// The features `GpuiTestFeatures` implements, each changing only the letter next to it. See
+/// The features `MauiTestFeatures` implements, each changing only the letter next to it. See
 /// `crates/core/maui/test_fonts/make_test_features_font.py`.
 const OPENTYPE_FEATURES: &[(&str, char, FeatureDefault)] = &[
     ("ccmp", 'a', FeatureDefault::Required),
@@ -99,16 +99,16 @@ fn svg_uses_fonts_registered_on_the_shared_text_system() -> Result<()> {
         Cow::Borrowed(FORMAT_13_FONT),
     ])?;
     let font = SvgTextFont {
-        family: "Missing Family, GpuiTestFormat13",
+        family: "Missing Family, MauiTestFormat13",
         weight: "normal",
         style: "normal",
         size: 20.,
     };
     let advance = renderer.measure_text_width("iW", &font)?;
-    // Both glyphs in GpuiTestFormat13 advance 600 units per 1000-unit em.
+    // Both glyphs in MauiTestFormat13 advance 600 units per 1000-unit em.
     assert!((advance - 24.).abs() < 0.01, "measured {advance}px");
     let stack = SvgTextFont {
-        family: "GpuiTestColor, GpuiTestFormat13",
+        family: "MauiTestColor, MauiTestFormat13",
         ..font
     };
     let advance = renderer.measure_text_width("b", &stack)?;
@@ -126,7 +126,7 @@ fn typographic_bounds_follow_the_outline_not_the_advance() -> Result<()> {
     for (weight, width) in [(FontWeight::NORMAL, 100.), (FontWeight::BOLD, 250.)] {
         let id = system.font_id(&Font {
             weight,
-            ..font("GpuiTestVariable")
+            ..font("MauiTestVariable")
         })?;
         let stem = system.glyph_for_char(id, 'l').context("missing stem")?;
         let space = system.glyph_for_char(id, ' ').context("missing space")?;
@@ -218,7 +218,7 @@ fn raster_bounds_place_ink_at_the_scaled_outline() -> Result<()> {
 fn variable_font_draws_bold_with_its_bold_instance() -> Result<()> {
     let text_system = maui_platform::current_text_system();
     text_system.add_fonts(vec![Cow::Borrowed(VARIABLE_FONT)])?;
-    let family = "GpuiTestVariable";
+    let family = "MauiTestVariable";
     let regular = text_system.font_id(&font(family))?;
     let bold = text_system.font_id(&Font {
         weight: FontWeight::BOLD,
@@ -274,7 +274,7 @@ fn variable_font_draws_weights_between_its_named_instances() -> Result<()> {
         .map(|weight| {
             let font_id = text_system.font_id(&Font {
                 weight,
-                ..font("GpuiTestVariable")
+                ..font("MauiTestVariable")
             })?;
             ink_width(&*text_system, font_id, 'l')
         })
@@ -301,7 +301,7 @@ fn variable_font_without_named_instances_draws_the_requested_weight() -> Result<
         .map(|weight| {
             let font_id = text_system.font_id(&Font {
                 weight,
-                ..font("GpuiTestWeightAxis")
+                ..font("MauiTestWeightAxis")
             })?;
             ink_width(&*text_system, font_id, 'l')
         })
@@ -326,7 +326,7 @@ fn variable_font_lays_out_text_at_the_requested_weight() -> Result<()> {
         .map(|weight| {
             let font_id = text_system.font_id(&Font {
                 weight,
-                ..font("GpuiTestWeightAxis")
+                ..font("MauiTestWeightAxis")
             })?;
             let layout = text_system.layout_line("l", px(16.), &[FontRun { font_id, len: 1 }]);
             let run = layout.runs.first().context("no run for 'l'")?;
@@ -350,7 +350,7 @@ fn variable_font_reuses_clamped_weights() -> Result<()> {
     let select = |weight| {
         text_system.font_id(&Font {
             weight: FontWeight(weight),
-            ..font("GpuiTestWeightAxis")
+            ..font("MauiTestWeightAxis")
         })
     };
     let thin = select(80.)?;
@@ -366,7 +366,7 @@ fn variable_font_keeps_run_ids_across_feature_changes() -> Result<()> {
     text_system.add_fonts(vec![Cow::Borrowed(WEIGHT_AXIS_FONT)])?;
     let primary = Font {
         weight: FontWeight(550.),
-        ..font("GpuiTestWeightAxis")
+        ..font("MauiTestWeightAxis")
     };
     let first = text_system.font_id(&primary)?;
     let second = text_system.font_id(&Font {
@@ -399,10 +399,10 @@ fn variable_font_ignores_inverted_weight_bounds() -> Result<()> {
 
     let text_system = maui_platform::current_text_system();
     text_system.add_fonts(vec![Cow::Owned(bytes)])?;
-    let regular = text_system.font_id(&font("GpuiTestWeightAxis"))?;
+    let regular = text_system.font_id(&font("MauiTestWeightAxis"))?;
     let bold = text_system.font_id(&Font {
         weight: FontWeight::BOLD,
-        ..font("GpuiTestWeightAxis")
+        ..font("MauiTestWeightAxis")
     })?;
     assert_eq!(regular, bold);
     Ok(())
@@ -939,7 +939,7 @@ fn ligatures_break_between_font_runs_falling_back_to_one_font() -> Result<()> {
     let ligature = lilex_glyphs(">>");
     assert_ne!(ligature, [&greater_than[..], &greater_than[..]].concat());
 
-    let [variable, color] = ["GpuiTestVariable", "GpuiTestColor"].map(|family| {
+    let [variable, color] = ["MauiTestVariable", "MauiTestColor"].map(|family| {
         text_system.font_id(&Font {
             fallbacks: Some(FontFallbacks::from_fonts(vec!["Lilex".into()])),
             ..font(family)
@@ -1366,7 +1366,7 @@ fn tab_stops_use_the_initial_font() -> Result<()> {
 fn opentype_features_apply_by_default_or_on_request() -> Result<()> {
     let text_system = maui_platform::current_text_system();
     text_system.add_fonts(vec![Cow::Borrowed(FEATURES_FONT)])?;
-    let family = "GpuiTestFeatures";
+    let family = "MauiTestFeatures";
     let plain_font_id = text_system.font_id(&font(family))?;
     let font_size = px(16.);
 
@@ -1414,7 +1414,7 @@ fn fallback_fonts_shape_characters_the_font_lacks() -> Result<()> {
     text_system.add_fonts(vec![Cow::Borrowed(LILEX), Cow::Borrowed(COLOR_FONT)])?;
     let font_id = text_system.font_id(&Font {
         fallbacks: Some(FontFallbacks::from_fonts(vec!["Lilex".into()])),
-        ..font("GpuiTestColor")
+        ..font("MauiTestColor")
     })?;
     let lilex_id = text_system.font_id(&font("Lilex"))?;
 
@@ -1441,12 +1441,12 @@ fn fallback_fonts_with_a_format_13_cmap_shape_characters_the_font_lacks() -> Res
     ])?;
     let font_id = text_system.font_id(&Font {
         fallbacks: Some(FontFallbacks::from_fonts(vec![
-            "GpuiTestFormat13".into(),
+            "MauiTestFormat13".into(),
             "Lilex".into(),
         ])),
-        ..font("GpuiTestColor")
+        ..font("MauiTestColor")
     })?;
-    let format_13_id = text_system.font_id(&font("GpuiTestFormat13"))?;
+    let format_13_id = text_system.font_id(&font("MauiTestFormat13"))?;
 
     let layout = text_system.layout_line("Ab", px(16.), &[FontRun { font_id, len: 2 }]);
 
@@ -1474,10 +1474,10 @@ fn fallback_fonts_without_an_m_shape_characters_the_font_lacks() -> Result<()> {
     ])?;
     let font_id = text_system.font_id(&Font {
         fallbacks: Some(FontFallbacks::from_fonts(vec![
-            "GpuiTestWithoutM".into(),
+            "MauiTestWithoutM".into(),
             "Lilex".into(),
         ])),
-        ..font("GpuiTestColor")
+        ..font("MauiTestColor")
     })?;
 
     let layout = text_system.layout_line("Ax", px(16.), &[FontRun { font_id, len: 2 }]);
@@ -1508,12 +1508,12 @@ fn fallback_fonts_shape_characters_only_some_of_their_faces_cover() -> Result<()
     ])?;
     let font_id = text_system.font_id(&Font {
         weight: FontWeight::BOLD,
-        fallbacks: Some(FontFallbacks::from_fonts(vec!["GpuiTestFallback".into()])),
-        ..font("GpuiTestVariable")
+        fallbacks: Some(FontFallbacks::from_fonts(vec!["MauiTestFallback".into()])),
+        ..font("MauiTestVariable")
     })?;
     let fallback_bold_id = text_system.font_id(&Font {
         weight: FontWeight::BOLD,
-        ..font("GpuiTestFallback")
+        ..font("MauiTestFallback")
     })?;
 
     let layout = text_system.layout_line("bx", px(16.), &[FontRun { font_id, len: 2 }]);
@@ -1538,12 +1538,12 @@ fn fallback_fonts_shape_characters_only_a_heavier_face_covers() -> Result<()> {
         Cow::Borrowed(FALLBACK_BOLD),
     ])?;
     let font_id = text_system.font_id(&Font {
-        fallbacks: Some(FontFallbacks::from_fonts(vec!["GpuiTestFallback".into()])),
-        ..font("GpuiTestVariable")
+        fallbacks: Some(FontFallbacks::from_fonts(vec!["MauiTestFallback".into()])),
+        ..font("MauiTestVariable")
     })?;
     let fallback_bold_id = text_system.font_id(&Font {
         weight: FontWeight::BOLD,
-        ..font("GpuiTestFallback")
+        ..font("MauiTestFallback")
     })?;
 
     let layout = text_system.layout_line("bx", px(16.), &[FontRun { font_id, len: 2 }]);
@@ -1573,12 +1573,12 @@ fn fallback_fonts_follow_a_weight_the_font_lacks() -> Result<()> {
     for weight in [FontWeight::NORMAL, FontWeight::BOLD] {
         let font_id = text_system.font_id(&Font {
             weight,
-            fallbacks: Some(FontFallbacks::from_fonts(vec!["GpuiTestFallback".into()])),
-            ..font("GpuiTestColor")
+            fallbacks: Some(FontFallbacks::from_fonts(vec!["MauiTestFallback".into()])),
+            ..font("MauiTestColor")
         })?;
         let fallback_id = text_system.font_id(&Font {
             weight,
-            ..font("GpuiTestFallback")
+            ..font("MauiTestFallback")
         })?;
 
         let layout = text_system.layout_line("Ay", px(16.), &[FontRun { font_id, len: 2 }]);
@@ -1611,8 +1611,8 @@ fn variable_fallback_fonts_draw_a_weight_the_font_lacks() -> Result<()> {
         .map(|weight| {
             let font_id = text_system.font_id(&Font {
                 weight,
-                fallbacks: Some(FontFallbacks::from_fonts(vec!["GpuiTestWeightAxis".into()])),
-                ..font("GpuiTestColor")
+                fallbacks: Some(FontFallbacks::from_fonts(vec!["MauiTestWeightAxis".into()])),
+                ..font("MauiTestColor")
             })?;
             let layout = text_system.layout_line("Al", px(16.), &[FontRun { font_id, len: 2 }]);
             let (fallback_id, glyph_id) = layout
@@ -1627,10 +1627,10 @@ fn variable_fallback_fonts_draw_a_weight_the_font_lacks() -> Result<()> {
                 Some(FaceGlyph::new(&*text_system, fallback_id, glyph_id)),
                 expected_glyph(
                     &*text_system,
-                    text_system.font_id(&font("GpuiTestWeightAxis"))?,
+                    text_system.font_id(&font("MauiTestWeightAxis"))?,
                     'l'
                 ),
-                "'l' falls back to GpuiTestWeightAxis at {weight:?}"
+                "'l' falls back to MauiTestWeightAxis at {weight:?}"
             );
             glyph_ink_width(&*text_system, fallback_id, glyph_id)
         })
@@ -1650,12 +1650,12 @@ fn adding_the_same_fonts_twice_keeps_one_family_and_its_fallbacks() -> Result<()
     }
     let font_id = text_system.font_id(&Font {
         fallbacks: Some(FontFallbacks::from_fonts(vec!["Lilex".into()])),
-        ..font("GpuiTestColor")
+        ..font("MauiTestColor")
     })?;
     let lilex_id = text_system.font_id(&font("Lilex"))?;
 
     let font_names = text_system.all_font_names();
-    for family in ["Lilex", "GpuiTestColor"] {
+    for family in ["Lilex", "MauiTestColor"] {
         let count = font_names.iter().filter(|name| *name == family).count();
         assert_eq!(count, 1, "{family} is listed {count} times");
     }
@@ -1677,9 +1677,9 @@ fn fallback_glyphs_do_not_change_line_ascent_or_descent() -> Result<()> {
     for primary in [
         Font {
             fallbacks: Some(FontFallbacks::from_fonts(vec!["Lilex".into()])),
-            ..font("GpuiTestColor")
+            ..font("MauiTestColor")
         },
-        font("GpuiTestColor"),
+        font("MauiTestColor"),
     ] {
         let primary_id = text_system.font_id(&primary)?;
         for text in ["Am", "Amb", "A\u{2029}b", "A\u{1c}b"] {
@@ -1699,7 +1699,7 @@ fn fallback_glyphs_do_not_change_line_ascent_or_descent() -> Result<()> {
         }
     }
 
-    let primary_id = text_system.font_id(&font("GpuiTestColor"))?;
+    let primary_id = text_system.font_id(&font("MauiTestColor"))?;
     let layout = text_system.layout_line(
         "Amb",
         font_size,
@@ -1772,7 +1772,7 @@ fn missing_weights_and_styles_select_the_face_the_family_has() -> Result<()> {
 #[test]
 fn all_font_names_lists_added_families() -> Result<()> {
     let text_system = maui_platform::current_text_system();
-    let families = ["GpuiTestFeatures", "GpuiTestFallback"];
+    let families = ["MauiTestFeatures", "MauiTestFallback"];
     let font_names = text_system.all_font_names();
     for family in families {
         assert!(
@@ -1798,7 +1798,7 @@ fn all_font_names_lists_added_families() -> Result<()> {
 fn adding_fonts_resolves_families_that_failed_to_resolve_before() -> Result<()> {
     let platform_text_system = maui_platform::current_text_system();
     let text_system = TextSystem::new(platform_text_system.clone());
-    let missing = font("GpuiTestFeatures");
+    let missing = font("MauiTestFeatures");
     let fallback_id = text_system.resolve_font(&missing);
     assert_eq!(text_system.resolve_font(&missing), fallback_id);
 
@@ -1835,7 +1835,7 @@ fn color_glyphs_are_shaped_as_emoji() -> Result<()> {
         assert_eq!(Some(glyph_id), expected_id);
         assert!(!is_emoji, "Lilex has no color glyphs");
     }
-    let color_glyphs = shaped("GpuiTestColor")?;
+    let color_glyphs = shaped("MauiTestColor")?;
     assert_eq!(color_glyphs.len(), 2);
     for ((expected_id, glyph_id, is_emoji), (character, has_color_layers)) in
         color_glyphs.into_iter().zip([('A', true), ('m', false)])
@@ -1847,7 +1847,7 @@ fn color_glyphs_are_shaped_as_emoji() -> Result<()> {
         );
     }
 
-    let color_id = text_system.font_id(&font("GpuiTestColor"))?;
+    let color_id = text_system.font_id(&font("MauiTestColor"))?;
     let raster_bounds = |character| -> Result<_> {
         let glyph_id = text_system
             .glyph_for_char(color_id, character)
@@ -1888,7 +1888,7 @@ fn colr_v1_glyphs_are_drawn() -> Result<()> {
 
     let text_system = maui_platform::current_text_system();
     text_system.add_fonts(vec![Cow::Borrowed(COLOR_V1_FONT)])?;
-    let font_id = text_system.font_id(&font("GpuiTestColorV1"))?;
+    let font_id = text_system.font_id(&font("MauiTestColorV1"))?;
     let font_size = px(24.);
     let layout = text_system.layout_line("A", font_size, &[FontRun { font_id, len: 1 }]);
     let glyphs = layout

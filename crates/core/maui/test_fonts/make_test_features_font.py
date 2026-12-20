@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate GpuiTestFeatures.ttf: one letter per OpenType feature.
+"""Generate MauiTestFeatures.ttf: one letter per OpenType feature.
 
 Each feature below has a lookup that changes only its own letter: a
 substitution feature replaces the letter with a glyph that no character maps
@@ -21,7 +21,7 @@ UPEM = 1000
 ADVANCE = 600
 SUBSTITUTED_ADVANCE = 900
 EXTRA_ADVANCE = 300
-OUT = "GpuiTestFeatures.ttf"
+OUT = "MauiTestFeatures.ttf"
 
 # Features HarfBuzz applies to Latin text by default, by the table they belong to.
 DEFAULT_SUBSTITUTIONS = ["ccmp", "locl", "rlig", "rvrn", "calt", "clig", "liga", "rclt"]
@@ -72,11 +72,11 @@ def main():
     builder.setupHorizontalHeader(ascent=800, descent=-200)
     builder.setupNameTable(
         {
-            "familyName": "GpuiTestFeatures",
+            "familyName": "MauiTestFeatures",
             "styleName": "Regular",
-            "uniqueFontIdentifier": "GpuiTestFeatures-Regular",
-            "fullName": "GpuiTestFeatures",
-            "psName": "GpuiTestFeatures-Regular",
+            "uniqueFontIdentifier": "MauiTestFeatures-Regular",
+            "fullName": "MauiTestFeatures",
+            "psName": "MauiTestFeatures-Regular",
             "version": "Version 1.0",
         }
     )
