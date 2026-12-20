@@ -137,6 +137,8 @@ impl WebWindowInner {
             self.register_key_up(),
             self.register_before_input(),
             self.register_input(),
+            self.register_copy_or_cut("copy"),
+            self.register_copy_or_cut("cut"),
             self.register_paste(),
             self.register_composition_start(),
             self.register_composition_update(),
@@ -1024,6 +1026,53 @@ impl WebWindowInner {
         })
     }
 
+    fn register_copy_or_cut(self: &Rc<Self>, kind: &'static str) -> EventListenerHandle {
+        let this = Rc::clone(self);
+        self.listen_input(kind, move |event: JsValue| {
+            let event: web_sys::ClipboardEvent = event.unchecked_into();
+            if event.default_prevented() || !event.cancelable() || this.is_composing.get() {
+                return;
+            }
+            let Some(data) = event.clipboard_data() else {
+                return;
+            };
+            this.with_input_handler(|handler| {
+                let Some(selection) = handler.selected_text_range(false) else {
+                    return;
+                };
+                if selection.range.is_empty()
+                    || handler.marked_text_range().is_some()
+                    || (kind == "cut" && !handler.query_accepts_focused_text_input())
+                {
+                    return;
+                }
+                let mut actual = None;
+                let Some(text) = handler.text_for_range(selection.range.clone(), &mut actual)
+                else {
+                    return;
+                };
+                if text.is_empty() || actual.is_some_and(|range| range != selection.range) {
+                    return;
+                }
+                // Commit the event data before changing the document. A denied or
+                // read-only clipboard must never turn a cut into a deletion.
+                event.prevent_default();
+                if data.set_data("text/plain", &text).is_ok()
+                    && kind == "cut"
+                    && data.get_data("text/plain").is_ok_and(|value| value == text)
+                {
+                    handler.replace_text_in_range(Some(selection.range), "");
+                }
+            });
+            this.schedule_ime_mirror_sync();
+        })
+    }
+
+    pub(crate) fn invalidate_paste(&self) {
+        self.paste_revision
+            .set(self.paste_revision.get().wrapping_add(1));
+    }
+
     /// Paste is delivered through the DOM `paste` event rather than
     /// `Platform::read_from_clipboard`: the browser's asynchronous clipboard
     /// read API cannot fit that synchronous signature, while `ClipboardEvent`
@@ -1032,13 +1081,15 @@ impl WebWindowInner {
     ///
     /// Text-only pastes reach the input handler synchronously. Pasted image
     /// files only expose their bytes through asynchronous blob reads, so
-    /// pastes containing images are delivered once those reads resolve — to
-    /// whichever input handler is focused at that point, matching how an
-    /// application-level paste action would behave.
+    /// a paste with images must wait for the bytes and still belong to the
+    /// same editor and selection when those reads resolve.
     fn register_paste(self: &Rc<Self>) -> EventListenerHandle {
         let this = Rc::clone(self);
         self.listen_input("paste", move |event: JsValue| {
             let event: web_sys::ClipboardEvent = event.unchecked_into();
+            if event.default_prevented() || !event.cancelable() || this.is_composing.get() {
+                return;
+            }
             let Some(clipboard_data) = event.clipboard_data() else {
                 return;
             };
@@ -1070,18 +1121,29 @@ impl WebWindowInner {
             if text.is_none() && image_files.is_empty() {
                 return;
             }
+            let Some(Some(target)) = this.with_input_handler(|handler| {
+                handler
+                    .query_accepts_focused_text_input()
+                    .then(|| handler.focus_id())
+                    .flatten()
+            }) else {
+                return;
+            };
             event.prevent_default();
+            this.invalidate_paste();
 
             if image_files.is_empty() {
                 if let Some(text) = text {
                     this.with_input_handler(|handler| {
                         handler.paste(ClipboardItem::new_string(text));
                     });
+                    this.schedule_ime_mirror_sync();
                 }
                 return;
             }
 
-            let this = Rc::clone(&this);
+            let revision = this.paste_revision.get();
+            let this = Rc::downgrade(&this);
             wasm_bindgen_futures::spawn_local(async move {
                 let mut entries = Vec::new();
                 if let Some(text) = text {
@@ -1100,12 +1162,21 @@ impl WebWindowInner {
                         }
                     }
                 }
-                if entries.is_empty() {
+                let Some(this) = this.upgrade() else { return };
+                if entries.is_empty()
+                    || this.paste_revision.get() != revision
+                    || this.is_composing.get()
+                {
                     return;
                 }
                 this.with_input_handler(|handler| {
-                    handler.paste(ClipboardItem { entries });
+                    if handler.focus_id() == Some(target)
+                        && handler.query_accepts_focused_text_input()
+                    {
+                        handler.paste(ClipboardItem { entries });
+                    }
                 });
+                this.schedule_ime_mirror_sync();
             });
         })
     }
@@ -1179,6 +1250,7 @@ impl WebWindowInner {
                 if this.suppress_focus_status_events.get() {
                     return;
                 }
+                this.invalidate_paste();
                 this.refresh_active_status();
             },
         )

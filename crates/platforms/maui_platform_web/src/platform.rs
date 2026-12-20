@@ -664,6 +664,10 @@ impl Platform for WebPlatform {
         })
     }
 
+    fn uses_native_clipboard_events(&self) -> bool {
+        true
+    }
+
     fn write_to_clipboard_async(&self, item: ClipboardItem) -> Task<Result<(), ClipboardError>> {
         let Some(text) = item.text() else {
             return Task::ready(Err(ClipboardError::UnsupportedContent));
