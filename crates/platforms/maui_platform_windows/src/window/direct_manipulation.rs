@@ -1,7 +1,6 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use anyhow::Result;
 use maui::*;
 use maui_foundation::ResultExt;
 use windows::Win32::{
@@ -30,7 +29,7 @@ pub(super) struct DirectManipulationHandler {
 }
 
 impl DirectManipulationHandler {
-    pub(super) fn new(window: HWND, scale_factor: f32) -> Result<Self> {
+    pub(super) fn new(window: HWND, scale_factor: f32) -> windows_core::Result<Self> {
         unsafe {
             let manager: IDirectManipulationManager =
                 CoCreateInstance(&DirectManipulationManager, None, CLSCTX_INPROC_SERVER)?;

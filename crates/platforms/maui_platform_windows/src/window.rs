@@ -174,7 +174,7 @@ struct WindowsWindowState {
     hovered: Cell<bool>,
     mouse_tracking: Cell<bool>,
     last_visibility: Cell<Option<WindowVisibility>>,
-    direct_manipulation: DirectManipulationHandler,
+    direct_manipulation: Option<DirectManipulationHandler>,
 
     renderer: RefCell<GraphicsRenderer>,
     /// Set when the next `draw_window` call must be treated as a forced
@@ -245,8 +245,19 @@ impl WindowsWindowState {
         let click_state = ClickState::new();
         let caption_button_press = CaptionButtonPress::default();
 
-        let direct_manipulation = DirectManipulationHandler::new(hwnd, scale_factor)
-            .context("initializing Direct Manipulation")?;
+        // Precision touchpad gestures are optional. Mouse and wheel events arrive
+        // through the window procedure even when Direct Manipulation is absent.
+        let direct_manipulation = match DirectManipulationHandler::new(hwnd, scale_factor) {
+            Ok(handler) => Some(handler),
+            Err(error)
+                if error.code() == ERROR_MOD_NOT_FOUND.to_hresult()
+                    || error.code() == REGDB_E_CLASSNOTREG =>
+            {
+                log::warn!("Direct Manipulation unavailable, touchpad gestures disabled: {error}");
+                None
+            }
+            Err(error) => return Err(error).context("initializing Direct Manipulation"),
+        };
 
         Ok(Self {
             frame: Cell::default(),

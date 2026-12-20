@@ -978,9 +978,9 @@ impl WindowsWindowInner {
             .update(handle, new_dpi as u32, self.hide_title_bar)
             .log_err();
 
-        self.state
-            .direct_manipulation
-            .set_scale_factor(new_scale_factor);
+        if let Some(handler) = &self.state.direct_manipulation {
+            handler.set_scale_factor(new_scale_factor);
+        }
 
         if is_maximized {
             // SAFETY: This is the live HWND receiving WM_DPICHANGED.
@@ -1599,7 +1599,10 @@ impl WindowsWindowInner {
     }
 
     fn handle_dm_pointer_hit_test(&self, wparam: WPARAM) -> Option<isize> {
-        self.state.direct_manipulation.on_pointer_hit_test(wparam);
+        self.state
+            .direct_manipulation
+            .as_ref()?
+            .on_pointer_hit_test(wparam);
         None
     }
 
@@ -1622,11 +1625,12 @@ impl WindowsWindowInner {
         };
         let mut request_frame = self.state.callbacks.request_frame.take()?;
 
-        self.state.direct_manipulation.update();
-
-        let events = self.state.direct_manipulation.drain_events();
-        if !events.is_empty() {
-            if let Some(mut func) = self.state.callbacks.input.take() {
+        if let Some(handler) = &self.state.direct_manipulation {
+            handler.update();
+            let events = handler.drain_events();
+            if !events.is_empty()
+                && let Some(mut func) = self.state.callbacks.input.take()
+            {
                 for event in events {
                     func(event);
                 }
