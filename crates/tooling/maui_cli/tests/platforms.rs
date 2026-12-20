@@ -1196,7 +1196,7 @@ export function createPagePlugin() {
                 Err(_) => 10,
             };
             this.update(cx, |counter, cx| {
-                counter.0 += delta;
+                counter.count += delta;
                 cx.notify();
             }).ok();
         }).detach();

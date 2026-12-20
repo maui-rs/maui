@@ -2,16 +2,24 @@ use maui::prelude::*;
 use maui::{Window, div, px, rgb};
 
 #[derive(Default)]
-pub struct Counter(u32);
+pub struct Counter {
+    count: u32,
+    focus: Option<maui::FocusHandle>,
+}
 
 impl Counter {
     pub(crate) fn increment(&mut self) {
-        self.0 += 1;
+        self.count += 1;
     }
 }
 
 impl Render for Counter {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let focus = self.focus.get_or_insert_with(|| {
+            let focus = cx.focus_handle();
+            window.focus(&focus, cx);
+            focus
+        });
         div()
             .size_full()
             .flex()
@@ -21,6 +29,7 @@ impl Render for Counter {
             .child(
                 div()
                     .id("increment")
+                    .track_focus(focus)
                     .cursor_pointer()
                     .rounded(px(12.))
                     .bg(rgb(0x165de8))
@@ -28,7 +37,7 @@ impl Render for Counter {
                     .py(px(16.))
                     .text_size(px(20.))
                     .text_color(rgb(0xffffff))
-                    .child(format!("MAUI  +  {}", self.0))
+                    .child(format!("MAUI  +  {}", self.count))
                     .on_click(cx.listener(|counter, _, _, cx| {
                         counter.increment();
                         cx.notify();
