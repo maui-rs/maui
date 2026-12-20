@@ -11,8 +11,8 @@ use crate::window::WebWindow;
 use anyhow::Result;
 use futures::channel::oneshot;
 use maui::{
-    ActivityGuard, AnyWindowHandle, ClipboardEntry, ClipboardImagePreferences, ClipboardItem,
-    ClipboardReadError, ClipboardString, CursorStyle, ForegroundExecutor, GestureTuning,
+    ActivityGuard, AnyWindowHandle, ClipboardEntry, ClipboardError, ClipboardImagePreferences,
+    ClipboardItem, ClipboardString, CursorStyle, ForegroundExecutor, GestureTuning,
     PathPromptOptions, Platform, PlatformDisplay, PlatformGestures, PlatformKeyboardLayout,
     PlatformTextSystem, PlatformWindow, ScrollPhysics, Task, WindowAppearance, WindowKind,
     WindowParams, popup::PopupNotSupportedError,
@@ -587,25 +587,28 @@ impl Platform for WebPlatform {
         *self.clipboard_image_preferences.borrow_mut() = preferences;
     }
 
-    fn read_from_clipboard_async(&self) -> Task<Result<Option<ClipboardItem>, ClipboardReadError>> {
-        let navigator = self.browser_window.navigator();
-        // `navigator.clipboard` is undefined outside secure contexts; probing
-        // first avoids a wasm-bindgen abort from invoking a method on
-        // `undefined`.
-        let clipboard_available = js_sys::Reflect::get(navigator.as_ref(), &"clipboard".into())
-            .is_ok_and(|clipboard| !clipboard.is_undefined() && !clipboard.is_null());
-        if !clipboard_available {
-            return Task::ready(Err(ClipboardReadError::Unavailable));
+    fn read_from_clipboard_async(&self) -> Task<Result<Option<ClipboardItem>, ClipboardError>> {
+        // Start the promise within the gesture, before scheduling the Rust task.
+        let Ok(clipboard) = browser_clipboard(&self.browser_window) else {
+            return Task::ready(Err(ClipboardError::Unavailable));
+        };
+        if !has_method(&clipboard, "read") {
+            let promise = clipboard_promise(&clipboard, "readText", None);
+            return self.foreground_executor.spawn(async move {
+                let text = wasm_bindgen_futures::JsFuture::from(promise?)
+                    .await
+                    .map_err(clipboard_rejection_error)?
+                    .as_string()
+                    .ok_or(ClipboardError::UnsupportedContent)?;
+                Ok((!text.is_empty()).then(|| ClipboardItem::new_string(text)))
+            });
         }
-        // `read()` must be called synchronously so it is still covered by the
-        // user activation (e.g. the click on a context-menu item) that
-        // triggered this read.
-        let read = navigator.clipboard().read();
+        let read = clipboard_promise(&clipboard, "read", None);
         let preferences = self.clipboard_image_preferences.borrow().clone();
         self.foreground_executor.spawn(async move {
-            let items = wasm_bindgen_futures::JsFuture::from(read)
+            let items = wasm_bindgen_futures::JsFuture::from(read?)
                 .await
-                .map_err(clipboard_read_rejection_error)?;
+                .map_err(clipboard_rejection_error)?;
             let mut entries = Vec::new();
             let mut saw_unsupported_type = false;
             for item in js_sys::Array::from(&items).iter() {
@@ -654,21 +657,25 @@ impl Platform for WebPlatform {
             if !entries.is_empty() {
                 Ok(Some(ClipboardItem { entries }))
             } else if saw_unsupported_type {
-                Err(ClipboardReadError::UnsupportedContent)
+                Err(ClipboardError::UnsupportedContent)
             } else {
                 Ok(None)
             }
         })
     }
 
-    fn write_to_clipboard(&self, item: ClipboardItem) {
-        if let Some(text) = item.text()
-            && let Some(window) = web_sys::window()
-        {
-            // Fire-and-forget; called synchronously inside the user's input
-            // event, which satisfies the browser's user-activation requirement.
-            drop(window.navigator().clipboard().write_text(&text));
-        }
+    fn write_to_clipboard_async(&self, item: ClipboardItem) -> Task<Result<(), ClipboardError>> {
+        let Some(text) = item.text() else {
+            return Task::ready(Err(ClipboardError::UnsupportedContent));
+        };
+        let promise = browser_clipboard(&self.browser_window)
+            .and_then(|clipboard| clipboard_promise(&clipboard, "writeText", Some(&text)));
+        self.foreground_executor.spawn(async move {
+            wasm_bindgen_futures::JsFuture::from(promise?)
+                .await
+                .map_err(clipboard_rejection_error)?;
+            Ok(())
+        })
     }
 
     fn write_credentials(&self, _url: &str, _username: &str, _password: &[u8]) -> Task<Result<()>> {
@@ -678,7 +685,9 @@ impl Platform for WebPlatform {
     }
 
     fn read_credentials(&self, _url: &str) -> Task<Result<Option<(String, Vec<u8>)>>> {
-        Task::ready(Ok(None))
+        Task::ready(Err(anyhow::anyhow!(
+            "credential storage is not available on the web"
+        )))
     }
 
     fn delete_credentials(&self, _url: &str) -> Task<Result<()>> {
@@ -696,18 +705,43 @@ impl Platform for WebPlatform {
     }
 }
 
-/// Maps a `navigator.clipboard.read()` rejection to a [`ClipboardReadError`].
-///
-/// Only `NotAllowedError` and `SecurityError` mean the user or browser
-/// refused access; other rejections (e.g. `DataError`) indicate content the
-/// clipboard could not represent, where "allow clipboard access" guidance
-/// would mislead.
-fn clipboard_read_rejection_error(error: JsValue) -> ClipboardReadError {
+fn browser_clipboard(window: &web_sys::Window) -> Result<JsValue, ClipboardError> {
+    js_sys::Reflect::get(window.navigator().as_ref(), &"clipboard".into())
+        .ok()
+        .filter(|value| !value.is_undefined() && !value.is_null())
+        .ok_or(ClipboardError::Unavailable)
+}
+
+fn has_method(clipboard: &JsValue, name: &str) -> bool {
+    js_sys::Reflect::get(clipboard, &name.into()).is_ok_and(|value| value.is_function())
+}
+
+// Some engines expose text operations without exposing the full Clipboard API.
+// Catch synchronous exceptions as well as rejected promises.
+fn clipboard_promise(
+    clipboard: &JsValue,
+    name: &str,
+    text: Option<&str>,
+) -> Result<js_sys::Promise, ClipboardError> {
+    let method = js_sys::Reflect::get(clipboard, &name.into())
+        .map_err(clipboard_rejection_error)?
+        .dyn_into::<js_sys::Function>()
+        .map_err(|_| ClipboardError::Unavailable)?;
+    let result = match text {
+        Some(text) => method.call1(clipboard, &text.into()),
+        None => method.call0(clipboard),
+    }
+    .map_err(clipboard_rejection_error)?;
+    result.dyn_into().map_err(|_| ClipboardError::Failed)
+}
+
+fn clipboard_rejection_error(error: JsValue) -> ClipboardError {
     match js_error_name(&error).as_deref() {
         Some("NotAllowedError") | Some("SecurityError") => {
-            ClipboardReadError::Denied(js_error_message(&error))
+            ClipboardError::Denied(js_error_message(&error))
         }
-        _ => ClipboardReadError::UnsupportedContent,
+        Some("DataError") | Some("NotSupportedError") => ClipboardError::UnsupportedContent,
+        _ => ClipboardError::Failed,
     }
 }
 

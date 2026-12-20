@@ -55,8 +55,8 @@ use crate::inspector::InspectorElementRegistry;
 use crate::subscription::{SingleSubscriberSet, SubscriberSet};
 use crate::{
     Action, ActionBuildError, ActivationPolicy, ActivityGuard, AnyView, AnyWindowHandle,
-    AppContext, AppLifecyclePhase, Asset, AssetSource, BackgroundExecutor, Bounds, ClipboardItem,
-    ClipboardReadError, DispatchPhase, DisplayChanges, DisplayEvent, DisplayId, EventEmitter,
+    AppContext, AppLifecyclePhase, Asset, AssetSource, BackgroundExecutor, Bounds, ClipboardError,
+    ClipboardItem, DispatchPhase, DisplayChanges, DisplayEvent, DisplayId, EventEmitter,
     FocusHandle, FocusId, ForegroundExecutor, Global, KeyBinding, KeyContext, Keymap, Keystroke,
     LayoutId, Menu, MenuItem, MissingGlyph, PathPromptOptions, Pixels, Platform, PlatformDisplay,
     PlatformKeyboardLayout, PlatformKeyboardMapper, Point, PowerMode, Priority, PromptButton,
@@ -2137,7 +2137,9 @@ impl App {
         self.platform.text_scale_factor()
     }
 
-    /// Reads data from the platform clipboard.
+    /// Reads immediately available clipboard data. Returns `None` for hosts
+    /// that require asynchronous access. Use [`App::read_from_clipboard_async`]
+    /// to distinguish an unavailable clipboard from an empty one.
     pub fn read_from_clipboard(&self) -> Option<ClipboardItem> {
         self.platform.read_from_clipboard()
     }
@@ -2149,9 +2151,7 @@ impl App {
     /// on platforms where clipboard access is asynchronous and
     /// permission-gated (e.g. web), the synchronous read always returns
     /// `None` while this method performs a real read.
-    pub fn read_from_clipboard_async(
-        &self,
-    ) -> Task<Result<Option<ClipboardItem>, ClipboardReadError>> {
+    pub fn read_from_clipboard_async(&self) -> Task<Result<Option<ClipboardItem>, ClipboardError>> {
         self.platform.read_from_clipboard_async()
     }
 
@@ -2174,6 +2174,19 @@ impl App {
     /// Writes data to the platform clipboard.
     pub fn write_to_clipboard(&self, item: ClipboardItem) {
         self.platform.write_to_clipboard(item)
+    }
+
+    /// Starts a clipboard write. Await success before removing the source text in a cut.
+    pub fn write_to_clipboard_async(
+        &self,
+        item: ClipboardItem,
+    ) -> Task<Result<(), ClipboardError>> {
+        self.platform.write_to_clipboard_async(item)
+    }
+
+    /// Whether text controls should leave clipboard shortcuts to the host.
+    pub fn uses_native_clipboard_events(&self) -> bool {
+        self.platform.uses_native_clipboard_events()
     }
 
     /// Reads data from the primary selection buffer.

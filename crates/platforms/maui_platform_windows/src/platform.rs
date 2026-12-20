@@ -882,12 +882,21 @@ impl Platform for WindowsPlatform {
         should_auto_hide_scrollbars().log_err().unwrap_or(false)
     }
 
-    fn write_to_clipboard(&self, item: ClipboardItem) {
-        write_to_clipboard(item);
+    fn write_to_clipboard_async(
+        &self,
+        item: ClipboardItem,
+    ) -> maui::Task<Result<(), maui::ClipboardError>> {
+        maui::Task::ready(write_to_clipboard(self.handle, item))
     }
 
     fn read_from_clipboard(&self) -> Option<ClipboardItem> {
         self.inner.read_from_clipboard()
+    }
+
+    fn read_from_clipboard_async(
+        &self,
+    ) -> maui::Task<Result<Option<ClipboardItem>, maui::ClipboardError>> {
+        maui::Task::ready(self.inner.try_read_from_clipboard())
     }
 
     fn set_clipboard_image_preferences(&self, preferences: ClipboardImagePreferences) {
@@ -1023,6 +1032,10 @@ impl Platform for WindowsPlatform {
 
 impl WindowsPlatformInner {
     pub(crate) fn read_from_clipboard(&self) -> Option<ClipboardItem> {
+        self.try_read_from_clipboard().ok().flatten()
+    }
+
+    fn try_read_from_clipboard(&self) -> Result<Option<ClipboardItem>, maui::ClipboardError> {
         let preferences = self.clipboard_image_preferences.borrow().clone();
         read_from_clipboard(preferences.as_ref())
     }

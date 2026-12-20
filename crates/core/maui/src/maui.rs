@@ -242,11 +242,13 @@ pub use platform::ThreadedDispatcher;
 pub use platform::VisualTestPlatform;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub use platform::WindowingModes;
+#[doc(hidden)]
+pub use platform::host_clipboard::HostClipboard;
 #[cfg(all(any(target_os = "linux", target_os = "freebsd"), feature = "wayland"))]
 pub use platform::layer_shell;
 pub use platform::{
     A11yCallbacks, ActivationPolicy, ActivityGuard, AppLifecyclePhase, AsKeystroke, AtlasEntry,
-    AtlasKey, Autocapitalize, Capslock, ClipboardEntry, ClipboardItem, ClipboardReadError,
+    AtlasKey, Autocapitalize, Capslock, ClipboardEntry, ClipboardError, ClipboardItem,
     ClipboardString, CursorStyle, CursorStyleIter, Decorations, DisplayChanges, DisplayEvent,
     DisplayId, DummyKeyboardMapper, FontData, FrameRequestSource, GenericFontFamily,
     GraphicalEnvironment, HeadlessAtlas, InputHandler, InvalidKeystrokeError,

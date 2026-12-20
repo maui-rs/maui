@@ -3,7 +3,7 @@ use std::sync::LazyLock;
 use anyhow::Result;
 use itertools::Itertools;
 use windows::Win32::{
-    Foundation::{HANDLE, HGLOBAL},
+    Foundation::{HANDLE, HGLOBAL, HWND},
     System::{
         DataExchange::{
             CloseClipboard, CountClipboardFormats, EmptyClipboard, EnumClipboardFormats,
@@ -120,38 +120,45 @@ fn png_fallback(item: &ClipboardItem) -> Option<Vec<u8>> {
     })
 }
 
-pub(crate) fn write_to_clipboard(item: ClipboardItem) {
-    let png = png_fallback(&item);
-    let Some(_clip) = ClipboardGuard::open() else {
-        return;
-    };
-
-    let result: Result<()> = (|| {
-        unsafe { EmptyClipboard()? };
-        for entry in item.entries() {
-            match entry {
-                ClipboardEntry::String(string) => write_string(string)?,
-                ClipboardEntry::Image(image) => {
-                    set_clipboard_bytes(image.bytes(), image_format_id(&image.format)?)?;
-                }
-                ClipboardEntry::ExternalPaths(_) => {}
-            }
-        }
-        if let Some(png) = png {
-            set_clipboard_bytes(&png, *CLIPBOARD_PNG_FORMAT)?;
-        }
-        Ok(())
-    })();
-
-    if let Err(e) = result {
-        log::error!("Failed to write to clipboard: {e}");
+pub(crate) fn write_to_clipboard(
+    owner: HWND,
+    item: ClipboardItem,
+) -> Result<(), maui::ClipboardError> {
+    if !item
+        .entries()
+        .iter()
+        .any(|entry| matches!(entry, ClipboardEntry::String(_) | ClipboardEntry::Image(_)))
+    {
+        return Err(maui::ClipboardError::UnsupportedContent);
     }
+    let png = png_fallback(&item);
+    // EmptyClipboard assigns ownership to this window. Opening with NULL
+    // would leave SetClipboardData without an owner for the new data.
+    let _clip = ClipboardGuard::open(Some(owner)).ok_or(maui::ClipboardError::Unavailable)?;
+    write_entries(item, png).map_err(|_| maui::ClipboardError::Failed)
+}
+
+fn write_entries(item: ClipboardItem, png: Option<Vec<u8>>) -> Result<()> {
+    unsafe { EmptyClipboard()? };
+    for entry in item.entries() {
+        match entry {
+            ClipboardEntry::String(string) => write_string(string)?,
+            ClipboardEntry::Image(image) => {
+                set_clipboard_bytes(image.bytes(), image_format_id(&image.format)?)?;
+            }
+            ClipboardEntry::ExternalPaths(_) => {}
+        }
+    }
+    if let Some(png) = png {
+        set_clipboard_bytes(&png, *CLIPBOARD_PNG_FORMAT)?;
+    }
+    Ok(())
 }
 
 pub(crate) fn read_from_clipboard(
     preferences: Option<&ClipboardImagePreferences>,
-) -> Option<ClipboardItem> {
-    let _clip = ClipboardGuard::open()?;
+) -> Result<Option<ClipboardItem>, maui::ClipboardError> {
+    let _clip = ClipboardGuard::open(None).ok_or(maui::ClipboardError::Unavailable)?;
 
     let mut entries = Vec::new();
     let mut have_text = false;
@@ -191,10 +198,13 @@ pub(crate) fn read_from_clipboard(
     }
 
     if entries.is_empty() {
+        if count == 0 {
+            return Ok(None);
+        }
         log_unsupported_clipboard_formats();
-        return None;
+        return Err(maui::ClipboardError::UnsupportedContent);
     }
-    Some(ClipboardItem { entries })
+    Ok(Some(ClipboardItem { entries }))
 }
 
 fn order_images(
@@ -371,8 +381,8 @@ fn log_unsupported_clipboard_formats() {
 struct ClipboardGuard;
 
 impl ClipboardGuard {
-    fn open() -> Option<Self> {
-        match unsafe { OpenClipboard(None) } {
+    fn open(owner: Option<HWND>) -> Option<Self> {
+        match unsafe { OpenClipboard(owner) } {
             Ok(()) => Some(Self),
             Err(e) => {
                 log::error!("Failed to open clipboard: {e}");
@@ -423,7 +433,7 @@ impl Drop for LockedGlobal {
 
 #[cfg(feature = "test-support")]
 pub fn read_raw_clipboard_text() -> Option<String> {
-    let _clip = ClipboardGuard::open()?;
+    let _clip = ClipboardGuard::open(None)?;
     get_clipboard_string(CF_UNICODETEXT.0 as u32)
 }
 
