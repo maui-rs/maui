@@ -22,7 +22,7 @@ links = "maui"
 workspace = true
 
 [features]
-default = ["font-kit", "wayland", "x11", "image"]
+default = ["wayland", "x11", "image"]
 http = ["dep:maui_http_client"]
 image = [
     "dep:image", "image/bmp", "image/dds", "image/exr", "image/ff",
@@ -49,7 +49,6 @@ inspector = ["maui_macros/inspector"]
 leak-detection = []
 # `PlatformHeadlessRenderer`, which renderer tests and benchmarks draw scenes with.
 headless-renderer = []
-font-kit = []
 plugins = ["dep:maui_plugin"]
 plugin-host = ["plugins", "maui_plugin/host"]
 wayland = []
@@ -182,7 +181,7 @@ env_logger.workspace = true
 futures-concurrency.workspace = true
 postage = { workspace = true, features = ["blocking"] }
 web-time.workspace = true
-maui_platform = { path = "../../platforms/maui_platform", default-features = false, features = ["font-kit", "wayland", "x11", "http"] }
+maui_platform = { path = "../../platforms/maui_platform", default-features = false, features = ["wayland", "x11", "http"] }
 lyon_extra = "1.1.0"
 rand = { workspace = true, default-features = true }
 static_assertions = "1.1"

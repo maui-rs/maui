@@ -216,18 +216,7 @@ impl MacPlatform {
         let marker = main_thread_marker().expect("Mac platform not created on main thread");
         let foreground_executor = ForegroundExecutor::new(Arc::new(AppleDispatcher::new()));
 
-        #[cfg(feature = "font-kit")]
         let text_system = Arc::new(maui_platform_apple::AppleTextSystem::new());
-
-        #[cfg(not(feature = "font-kit"))]
-        let text_system = {
-            if !headless {
-                log::warn!(
-                    "maui_platform_macos was compiled without the `font-kit` feature, so no text will be rendered."
-                );
-            }
-            Arc::new(maui::NoopTextSystem::new())
-        };
 
         let state = Mutex::new(MacPlatformState {
             headless,

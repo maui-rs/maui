@@ -24,7 +24,6 @@ bench-support = ["maui/bench-support", "headless-renderer", "maui_renderer_metal
 test-support = ["maui/test-support", "headless-renderer", "maui_renderer_metal/test-support"]
 headless-renderer = ["maui/headless-renderer", "maui_renderer_metal/headless-renderer"]
 runtime_shaders = ["maui_renderer_metal/runtime_shaders"]
-font-kit = ["maui_platform_apple/font-kit"]
 
 [dependencies]
 maui.workspace = true

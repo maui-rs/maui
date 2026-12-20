@@ -6,15 +6,13 @@ pub mod display_link;
 pub mod keychain;
 pub mod process_info;
 
-#[cfg(feature = "font-kit")]
+mod fonts;
 mod open_type;
-#[cfg(feature = "font-kit")]
 mod text_system;
 
 use objc2::MainThreadMarker;
 
 pub use dispatcher::{AppleActivity, AppleDispatcher};
-#[cfg(feature = "font-kit")]
 pub use text_system::AppleTextSystem;
 
 #[inline]

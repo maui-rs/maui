@@ -1330,9 +1330,6 @@ fn text_shaping_available() -> bool {
     )) {
         eprintln!("text benchmarks require x11 or wayland on Linux for production text shaping");
         false
-    } else if cfg!(all(target_os = "macos", not(feature = "font-kit"))) {
-        eprintln!("text benchmarks require font-kit on macOS for production text shaping");
-        false
     } else {
         true
     }

@@ -16,7 +16,6 @@ use maui_renderer_metal as renderer;
 
 /// The CoreText text system, for code that needs one without a [`MacPlatform`], which can only
 /// be created on the main thread.
-#[cfg(feature = "font-kit")]
 pub use maui_platform_apple::AppleTextSystem;
 
 pub mod metal_renderer {

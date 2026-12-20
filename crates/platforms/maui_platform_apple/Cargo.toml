@@ -18,14 +18,6 @@ workspace = true
 path = "src/maui_platform_apple.rs"
 doctest = false
 
-[features]
-default = []
-font-kit = [
-    "dep:font-kit", "dep:core-graphics", "dep:core-foundation", "dep:core-foundation-sys",
-    "dep:core-text", "dep:objc2-core-text", "dep:parking_lot", "dep:pathfinder_geometry",
-    "dep:smallvec",
-]
-
 [dependencies]
 maui.workspace = true
 
@@ -33,27 +25,24 @@ maui.workspace = true
 anyhow.workspace = true
 async-task.workspace = true
 block2.workspace = true
-core-foundation = { workspace = true, optional = true }
-core-foundation-sys = { workspace = true, optional = true }
-core-graphics = { workspace = true, optional = true }
-core-text = { workspace = true, optional = true }
+core-foundation.workspace = true
+core-foundation-sys.workspace = true
+core-graphics.workspace = true
+core-text.workspace = true
 dispatch2 = { workspace = true, features = ["block2"] }
 futures.workspace = true
-# WARNING: If you change this, you must also publish a new version of zed-font-kit to crates.io
-font-kit = { workspace = true, optional = true, features = ["source"] }
 maui_foundation = { workspace = true, features = ["collections", "diagnostics"] }
 libc.workspace = true
 log.workspace = true
 mach2.workspace = true
 objc2.workspace = true
 objc2-core-foundation = { workspace = true, features = ["std", "CFData", "CFDictionary", "CFString", "CFNumber", "CFBase", "CFCGTypes"] }
-objc2-core-text = { workspace = true, optional = true, features = ["CTParagraphStyle"] }
+objc2-core-text = { workspace = true, features = ["CTParagraphStyle"] }
 objc2-foundation = { workspace = true, features = ["NSThread", "NSNotification", "NSOperation", "NSProcessInfo", "block2"] }
 objc2-quartz-core = { workspace = true, features = ["CADisplayLink", "objc2-core-foundation"] }
 objc2-security.workspace = true
-parking_lot = { workspace = true, optional = true }
-pathfinder_geometry = { workspace = true, optional = true }
-smallvec = { workspace = true, optional = true }
+parking_lot.workspace = true
+smallvec.workspace = true
 thiserror.workspace = true
 
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dev-dependencies]

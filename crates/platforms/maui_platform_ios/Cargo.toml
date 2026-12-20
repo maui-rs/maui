@@ -44,7 +44,7 @@ anyhow.workspace = true
 block2.workspace = true
 futures.workspace = true
 maui.workspace = true
-maui_platform_apple = { workspace = true, features = ["font-kit"] }
+maui_platform_apple.workspace = true
 maui_renderer_metal.workspace = true
 log.workspace = true
 objc2.workspace = true

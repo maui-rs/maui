@@ -21,19 +21,18 @@ test = false
 doctest = false
 
 [features]
-default = ["image", "font-kit", "wayland", "x11", "runtime_shaders"]
+default = ["image", "wayland", "x11", "runtime_shaders"]
 image = ["maui/image"]
 http = ["maui/http", "maui_platform_web/http"]
 # Threads in the browser: needs a nightly toolchain and a cross-origin-isolated
 # page. Off, maui_platform_web builds on stable.
 multithreaded = ["maui_platform_web/multithreaded"]
 bench-support = ["maui/bench-support", "maui_platform_macos/bench-support", "maui_platform_windows/bench-support", "maui_renderer_wgpu/bench-support", "headless-renderer", "text-system"]
-font-kit = ["maui_platform_macos/font-kit"]
 # `current_headless_renderer`: the platform's renderer, drawing into an offscreen texture.
 headless-renderer = ["maui/headless-renderer", "maui_platform_macos/headless-renderer", "maui_platform_windows/headless-renderer", "maui_renderer_wgpu/headless-renderer"]
 inspector = ["maui/inspector"]
 # `current_text_system`: the platform's real text system, built without a `Platform`.
-text-system = ["font-kit", "maui_renderer_wgpu"]
+text-system = ["maui_renderer_wgpu"]
 test-support = ["maui/test-support", "maui_platform_macos/test-support", "maui_platform_windows/test-support", "maui_renderer_wgpu/test-support", "headless-renderer", "text-system"]
 runtime_shaders = ["maui_platform_macos/runtime_shaders", "maui_platform_ios/runtime_shaders"]
 wayland = ["maui_platform_linux/wayland"]
