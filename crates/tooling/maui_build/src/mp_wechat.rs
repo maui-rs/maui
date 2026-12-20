@@ -77,6 +77,7 @@ fn prepare_wasm(bytes: &[u8]) -> Result<Vec<u8>> {
         "memory",
         "_initialize",
         "maui_input",
+        "maui_download",
         "maui_output",
         "maui_event",
         "maui_instances",

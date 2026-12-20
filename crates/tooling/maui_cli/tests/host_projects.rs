@@ -350,8 +350,8 @@ permissions = ["ohos.permission.CAMERA"]
             "ohos",
             "entry/src/main/module.json5",
             "ohos.permission.CAMERA",
-            r#""module":{"#,
-            r#""module":{requestPermissions:[{name:'ohos.permission.CAMERA'},],"#,
+            r#""requestPermissions":["#,
+            r#""requestPermissions":[{name:'ohos.permission.CAMERA'},"#,
         ),
         (
             "mp-wechat",

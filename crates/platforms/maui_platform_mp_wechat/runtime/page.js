@@ -27,6 +27,8 @@ const PRESS = 9,
   CANCEL = 12,
   EDIT = 13,
   BLUR = 14,
+  DOWNLOAD = 15,
+  DOWNLOAD_FAILED = 16,
   CLIPBOARD = 17
 
 function release(state) {
@@ -105,6 +107,8 @@ function mount(page, state) {
 
 function teardown(state) {
   release(state)
+  for (const task of state.downloads.values()) if (task) task.abort()
+  state.downloads.clear()
   for (const instance of state.instances.values()) {
     if (instance && typeof instance.dispose === 'function') {
       try {
@@ -125,6 +129,7 @@ function failure(page, state, error) {
   page.setData({ mauiError: String(error.message || error) })
 }
 
+// Keep binary payloads out of the JSON channel used for plugins and navigation.
 function transferClipboard(page, state, { id, text }) {
   const write = typeof text === 'string'
   state.clipboard = id
@@ -148,6 +153,53 @@ function transferClipboard(page, state, { id, text }) {
           reply(0, data)
         },
         fail,
+      })
+    }
+  } catch (error) {
+    fail(error)
+  }
+}
+
+function download(page, state, command) {
+  const tasks = state.downloads
+  if (command.cancel) {
+    const task = tasks.get(command.cancel)
+    tasks.delete(command.cancel)
+    if (task) task.abort()
+    return
+  }
+  const { id, url, timeout, limit } = command
+  const active = () => sessions.get(page) === state && tasks.has(id)
+  const fail = (error) => {
+    if (!active()) return
+    tasks.delete(id)
+    dispatch(page, state, DOWNLOAD_FAILED, id, 0, String(error.errMsg || error).slice(0, 1024))
+  }
+  // A host can invoke callbacks synchronously. Install the task before handling them.
+  tasks.set(id, null)
+  try {
+    const request = wx.request({
+      url, timeout, method: 'GET', responseType: 'arraybuffer', dataType: 'other',
+      success: ({ data, statusCode }) => {
+        if (!active()) return
+        if (!(data instanceof ArrayBuffer)) return fail('Expected a binary response')
+        if (data.byteLength > limit) return fail('Response too large')
+        const offset = state.wasm.maui_download(id, data.byteLength)
+        if (!offset) return fail('Response buffer unavailable')
+        new Uint8Array(state.wasm.memory.buffer, offset, data.byteLength).set(new Uint8Array(data))
+        tasks.delete(id)
+        dispatch(page, state, DOWNLOAD, id, statusCode)
+      },
+      fail,
+    })
+    if (!active()) return
+    tasks.set(id, request)
+    if (request.onHeadersReceived) {
+      request.onHeadersReceived(({ header }) => {
+        if (active() && Number(header['Content-Length'] || header['content-length']) > limit) {
+          fail('Response too large')
+          request.abort()
+        }
       })
     }
   } catch (error) {
@@ -223,6 +275,7 @@ function applyPacket(page, state, result) {
   }
   for (const call of packet.calls) invoke(page, state, call)
   if (packet.clipboard) transferClipboard(page, state, packet.clipboard)
+  for (const command of packet.downloads) download(page, state, command)
 }
 
 function dispatch(page, state, kind, a = 0, b = 0, value) {
@@ -283,7 +336,7 @@ function createPage(plugins = {}) {
   return {
     data: { canvas2d: false, keyboard: null, mauiError: '' },
     async onLoad(query) {
-      const state = { plugins, instances: new Map(), keyboard: null, visible: null, canvas2d: false }
+      const state = { plugins, downloads: new Map(), instances: new Map(), keyboard: null, visible: null, canvas2d: false }
       sessions.set(this, state)
       try {
         const info = wx.getAppBaseInfo ? wx.getAppBaseInfo() : wx.getSystemInfoSync()

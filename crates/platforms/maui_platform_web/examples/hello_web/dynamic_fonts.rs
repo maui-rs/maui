@@ -49,7 +49,9 @@ impl DynamicFonts {
         let http_client = cx.http_client();
         self.download = Some(cx.spawn(async move |view, cx| {
             let result: Result<Vec<u8>> = async {
-                let mut response = http_client.get(FONT_URL, Default::default(), true).await?;
+                let mut response = http_client
+                    .get(maui::http_client::HttpRequest::new(FONT_URL)?)
+                    .await?;
                 ensure!(
                     response.status().is_success(),
                     "Font request failed: HTTP {}",

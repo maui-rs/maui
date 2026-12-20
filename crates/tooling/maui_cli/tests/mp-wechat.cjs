@@ -20,11 +20,17 @@ global.Page = (options) => {
   spec = options
 }
 let sdk = '3.7.0'
+const downloads = []
 const writes = []
 const reads = []
 global.wx = {
   setClipboardData(options) { writes.push(options) },
   getClipboardData(options) { reads.push(options) },
+  request(options) {
+    const task = { ...options, abort() { this.aborted = true }, onHeadersReceived(cb) { this.headers = cb } }
+    downloads.push(task)
+    return task
+  },
   getRandomValues: ({ length, success }) =>
     success({ randomValues: require('node:crypto').randomBytes(length) }),
   getAppBaseInfo: () => ({ SDKVersion: sdk }),
@@ -65,6 +71,18 @@ function page() {
   assert.deepEqual(stale.patches, [])
   await Promise.all([first.onLoad({}), second.onLoad({})])
   const [one, two] = windows.slice(-2)
+  assert.equal(downloads.length, 2)
+  assert.equal(downloads[0].url, 'https://images.example/remote.png')
+  assert.equal(downloads[0].responseType, 'arraybuffer')
+  assert.equal(downloads[0].timeout, 60000)
+  // A binary image larger than the plugin channel's JSON limit must reach its own page.
+  const bytes = new Uint8Array(1024 * 1024)
+  bytes.set(fs.readFileSync('../../assets/icon.png'))
+  const before = one.maui_frame()
+  downloads[0].success({ data: bytes.buffer, statusCode: 200 })
+  assert(one.maui_frame() > before)
+  assert(one.maui_texture(0))
+  assert.equal(two.maui_texture(0), 0)
   const text = (page) => {
     const wasm = page === first ? one : two
     const data = new Float32Array(wasm.memory.buffer, wasm.maui_instances(), wasm.maui_count() * 16)
@@ -103,6 +121,20 @@ function page() {
   writes[1].success()
   await new Promise(setImmediate)
   assert.equal(reads.length, 1)
+  assert(downloads[1].aborted)
+  downloads[1].success({ data: bytes.buffer, statusCode: 200 })
+  assert.equal(two.maui_texture(0), 0)
+  const failed = page()
+  await failed.onLoad({})
+  downloads[2].fail({ errMsg: 'offline' })
+  assert(!failed.patches.some(patch => patch.mauiError))
+  failed.onUnload()
+  const oversized = page()
+  await oversized.onLoad({})
+  downloads[3].headers({ header: { 'Content-Length': 40 * 1024 * 1024 } })
+  assert(downloads[3].aborted)
+  assert(!oversized.patches.some(patch => patch.mauiError))
+  oversized.onUnload()
 })().catch((error) => {
   console.error(error)
   process.exitCode = 1

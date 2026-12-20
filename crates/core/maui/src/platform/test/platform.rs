@@ -417,6 +417,10 @@ impl TestPlatform {
 }
 
 impl Platform for TestPlatform {
+    fn http_client(&self) -> std::sync::Arc<dyn crate::http_client::HttpClient> {
+        crate::http_client::offline_client()
+    }
+
     fn platform_info(&self) -> crate::PlatformInfo {
         self.platform_info.get()
     }

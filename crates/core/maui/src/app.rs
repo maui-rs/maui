@@ -22,6 +22,7 @@ use itertools::Itertools;
 use parking_lot::RwLock;
 use slotmap::SlotMap;
 
+use crate::http_client::HttpClient;
 pub use async_context::*;
 #[cfg(feature = "bench-support")]
 pub use bench_context::{
@@ -39,8 +40,6 @@ use maui_foundation::{
     collections::{FxHashMap, FxHashSet, TypeIdHashMap, TypeIdHashSet},
     debug_panic,
 };
-#[cfg(feature = "http")]
-use maui_http_client::{HttpClient, Url};
 use smallvec::SmallVec;
 #[cfg(any(test, feature = "test-support"))]
 pub use test_app::*;
@@ -255,12 +254,8 @@ impl ApplicationHandle {
 impl Application {
     /// Builds an app with a caller-provided platform implementation.
     pub fn with_platform(platform: Rc<dyn Platform>) -> Self {
-        Self(App::new_app(
-            platform,
-            Arc::new(()),
-            #[cfg(feature = "http")]
-            Arc::new(NullHttpClient),
-        ))
+        let http_client = platform.http_client();
+        Self(App::new_app(platform, Arc::new(()), http_client))
     }
 
     /// Builds an app with accessibility (AccessKit) integration forcibly
@@ -311,8 +306,7 @@ impl Application {
         self
     }
 
-    /// Sets the HTTP client for the application.
-    #[cfg(feature = "http")]
+    /// Overrides the platform HTTP client used to load remote assets.
     pub fn with_http_client(self, http_client: Arc<dyn HttpClient>) -> Self {
         let mut context_lock = self.0.borrow_mut();
         context_lock.http_client = http_client;
@@ -1050,7 +1044,6 @@ pub struct App {
     file_system: Arc<dyn FileSystem>,
     image_decoder: Arc<dyn crate::ImageDecoder>,
     pub(crate) svg_renderer: SvgRenderer,
-    #[cfg(feature = "http")]
     http_client: Arc<dyn HttpClient>,
 
     // below is plain data, the drop order is insignificant here
@@ -1132,7 +1125,7 @@ impl App {
     pub(crate) fn new_app(
         platform: Rc<dyn Platform>,
         asset_source: Arc<dyn AssetSource>,
-        #[cfg(feature = "http")] http_client: Arc<dyn HttpClient>,
+        http_client: Arc<dyn HttpClient>,
     ) -> Rc<AppCell> {
         let foreground_executor = platform.foreground_executor();
         let background_executor = foreground_executor.background_executor();
@@ -1176,7 +1169,6 @@ impl App {
                 svg_renderer: SvgRenderer::new(asset_source.clone(), text_system),
                 loading_assets: Default::default(),
                 asset_source,
-                #[cfg(feature = "http")]
                 http_client,
                 globals_by_type: Default::default(),
                 entities,
@@ -2428,13 +2420,11 @@ impl App {
     }
 
     /// Returns the HTTP client for the application.
-    #[cfg(feature = "http")]
     pub fn http_client(&self) -> Arc<dyn HttpClient> {
         self.http_client.clone()
     }
 
-    /// Sets the HTTP client for the application.
-    #[cfg(feature = "http")]
+    /// Overrides the platform HTTP client used to load remote assets.
     pub fn set_http_client(&mut self, new_client: Arc<dyn HttpClient>) {
         self.http_client = new_client;
     }
@@ -3807,33 +3797,6 @@ pub struct KeystrokeEvent {
 
     /// The context stack at the time
     pub context_stack: Vec<KeyContext>,
-}
-
-#[cfg(feature = "http")]
-struct NullHttpClient;
-
-#[cfg(feature = "http")]
-impl HttpClient for NullHttpClient {
-    fn send(
-        &self,
-        _req: maui_http_client::Request<maui_http_client::AsyncBody>,
-    ) -> futures::future::BoxFuture<
-        'static,
-        anyhow::Result<maui_http_client::Response<maui_http_client::AsyncBody>>,
-    > {
-        async move {
-            anyhow::bail!("No HttpClient available");
-        }
-        .boxed()
-    }
-
-    fn user_agent(&self) -> Option<&maui_http_client::http::HeaderValue> {
-        None
-    }
-
-    fn proxy(&self) -> Option<&Url> {
-        None
-    }
 }
 
 /// A mutable borrow that notifies observers when the guard is dropped.

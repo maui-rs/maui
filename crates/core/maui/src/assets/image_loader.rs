@@ -1,37 +1,17 @@
-#[cfg(feature = "http")]
-use crate::SharedUri;
+use crate::http_client::{HttpClient, HttpRequest, StatusCode};
 use crate::{
     App, Asset, AssetLogger, Image, ImageDecodeLimits, RenderImage, Resource, SharedString,
-    file_system::ReadLimit,
+    SharedUri, file_system::ReadLimit,
 };
-use anyhow::Result;
-#[cfg(feature = "http")]
-use anyhow::anyhow;
-#[cfg(feature = "http")]
-use futures::AsyncReadExt as _;
-use futures::Future;
-#[cfg(feature = "http")]
-use maui_http_client::{
-    AsyncBody, HttpClient, HttpRequestExt as _, RedirectPolicy, Request,
-    http::header::CONTENT_LENGTH,
-};
-#[cfg(feature = "http")]
-use std::time::Duration;
+use anyhow::{Result, anyhow};
+use futures::{AsyncReadExt as _, Future};
+use http::header::CONTENT_LENGTH;
 use std::{io, sync::Arc};
 use thiserror::Error;
-
-#[cfg(feature = "http")]
-const MAX_REMOTE_IMAGE_BYTES: u64 = 32 * 1024 * 1024; // 32 MiB
-
-/// Covers the whole request, from sending it to reading the last byte of the body.
-/// The app's `HttpClient` enforces it.
-#[cfg(feature = "http")]
-const REMOTE_IMAGE_TIMEOUT: Duration = Duration::from_secs(60);
 
 const MAX_LOCAL_IMAGE_BYTES: u64 = 128 * 1024 * 1024; // 128 MiB
 
 /// The error only keeps the first line of a failure response body.
-#[cfg(feature = "http")]
 const MAX_ERROR_BODY_BYTES: u64 = 1024; // 1 KiB
 
 /// A type alias to the resource loader that the `img()` element uses.
@@ -73,7 +53,6 @@ impl Asset for ImageAssetLoader {
         source: Self::Source,
         cx: &mut App,
     ) -> impl Future<Output = Self::Output> + Send + 'static {
-        #[cfg(feature = "http")]
         let client = cx.http_client();
         let svg_renderer = cx.svg_renderer();
         let asset_source = cx.asset_source().clone();
@@ -90,15 +69,8 @@ impl Asset for ImageAssetLoader {
                     }
                     bytes
                 }
-                #[cfg(not(feature = "http"))]
-                Resource::Uri(_) => {
-                    return Err(ImageCacheError::Asset(
-                        "Remote images require the MAUI http feature".into(),
-                    ));
-                }
-                #[cfg(feature = "http")]
                 Resource::Uri(uri) => {
-                    fetch_remote_image(client, uri, MAX_REMOTE_IMAGE_BYTES).await?
+                    fetch_remote_image(client, HttpRequest::new(uri.as_ref())?).await?
                 }
                 Resource::Embedded(path) => {
                     let data = asset_source.load(path).ok().flatten();
@@ -128,27 +100,22 @@ impl Asset for ImageAssetLoader {
     }
 }
 
-#[cfg(feature = "http")]
 async fn fetch_remote_image(
     client: Arc<dyn HttpClient>,
-    uri: &SharedUri,
-    max_bytes: u64,
+    request: HttpRequest,
 ) -> Result<Vec<u8>, ImageCacheError> {
     use anyhow::Context as _;
 
+    let max_bytes = request.max_bytes;
+    let uri = SharedUri::from(request.url.as_str().to_owned());
     let too_large = || {
         ImageCacheError::from(anyhow!(
             "image at {uri} exceeds the limit of {max_bytes} bytes"
         ))
     };
 
-    let request = Request::get(uri.as_ref())
-        .follow_redirects(RedirectPolicy::FollowAll)
-        .timeout(REMOTE_IMAGE_TIMEOUT)
-        .body(AsyncBody::default())
-        .with_context(|| format!("building image request for {uri:?}"))?;
     let mut response = client
-        .send(request)
+        .get(request)
         .await
         .with_context(|| format!("loading image asset from {uri:?}"))?;
 
@@ -182,7 +149,7 @@ async fn fetch_remote_image(
     let mut body = Vec::new();
     response
         .body_mut()
-        .take(max_bytes + 1)
+        .take(max_bytes.saturating_add(1))
         .read_to_end(&mut body)
         .await?;
     if body.len() as u64 > max_bytes {
@@ -200,14 +167,13 @@ pub enum ImageCacheError {
     /// An error that occurred while reading the image from disk.
     #[error("IO error: {0}")]
     Io(Arc<std::io::Error>),
-    /// An error that occurred while processing an image.
-    #[cfg(feature = "http")]
+    /// The server returned an unsuccessful status for a remote image.
     #[error("unexpected http status for {uri}: {status}, body: {body}")]
     BadStatus {
         /// The URI of the image.
         uri: SharedUri,
         /// The HTTP status code.
-        status: maui_http_client::StatusCode,
+        status: StatusCode,
         /// The HTTP response body.
         body: String,
     },
@@ -237,17 +203,24 @@ impl From<usvg::Error> for ImageCacheError {
     }
 }
 
-#[cfg(all(test, feature = "http", not(target_family = "wasm")))]
+#[cfg(all(test, not(target_family = "wasm")))]
 mod remote {
     use super::*;
+    use crate::http_client::{AsyncBody, Response};
     use crate::{Img, TestAppContext};
     use futures::{AsyncRead, executor::block_on};
-    use maui_http_client::{FakeHttpClient, RequestTimeout, Response};
     use std::path::Path;
+    use std::time::Duration;
     use std::{pin::Pin, task::Poll};
 
     fn test_uri() -> SharedUri {
         SharedUri::from("https://example.com/image.png")
+    }
+
+    fn test_request() -> HttpRequest {
+        let mut request = HttpRequest::new(test_uri().as_ref()).unwrap();
+        request.max_bytes = 1024;
+        request
     }
 
     fn client_with_response(
@@ -256,7 +229,7 @@ mod remote {
         body: impl Fn() -> AsyncBody + Send + Sync + 'static,
     ) -> Arc<dyn HttpClient> {
         let body = Arc::new(body);
-        FakeHttpClient::create(move |_| {
+        Arc::new(move |_| {
             let body = body.clone();
             async move {
                 let mut response = Response::builder().status(status);
@@ -323,7 +296,7 @@ mod remote {
             cx.set_image_decoder(Arc::new(Decoder([format])));
             assert!(Img::extensions_for(cx).eq(["custom", "svg"]));
             cx.set_http_client(client_with_response(200, None, || {
-                AsyncBody::from("custom")
+                AsyncBody::from_bytes("custom")
             }));
             assert!(cx.fetch_asset::<ImageAssetLoader>(&resource).is_none());
             assert!(cx.fetch_asset::<MemoryImageLoader>(&image).is_none());
@@ -361,7 +334,9 @@ mod remote {
         let source = Resource::Uri(test_uri());
         cx.update(|cx| {
             cx.set_http_client(client_with_response(200, None, || {
-                AsyncBody::from(r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>"#)
+                AsyncBody::from_bytes(
+                    r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>"#,
+                )
             }));
             assert!(cx.fetch_asset::<ImageAssetLoader>(&source).is_none());
         });
@@ -392,7 +367,7 @@ mod remote {
         let source = Resource::Uri(test_uri());
         cx.update(|cx| {
             cx.set_http_client(client_with_response(200, None, || {
-                AsyncBody::from(r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><image href="local.png" width="10" height="10"/></svg>"#)
+                AsyncBody::from_bytes(r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><image href="local.png" width="10" height="10"/></svg>"#)
             }));
             assert!(cx.fetch_asset::<ImageAssetLoader>(&source).is_none());
         });
@@ -430,7 +405,7 @@ mod remote {
     #[test]
     fn reading_stops_one_byte_past_the_limit() {
         let client = client_with_response(200, None, || prefix_then_unreadable(vec![0; 1025]));
-        assert_too_large(block_on(fetch_remote_image(client, &test_uri(), 1024)));
+        assert_too_large(block_on(fetch_remote_image(client, test_request())));
     }
 
     #[test]
@@ -439,7 +414,9 @@ mod remote {
         let client = client_with_response(200, None, move || {
             AsyncBody::from_reader(futures::io::Cursor::new(vec![0; limit]))
         });
-        let body = block_on(fetch_remote_image(client, &test_uri(), limit as u64))
+        let mut request = test_request();
+        request.max_bytes = limit as u64;
+        let body = block_on(fetch_remote_image(client, request))
             .expect("body at the limit should be accepted");
         assert_eq!(body.len(), limit);
     }
@@ -448,15 +425,15 @@ mod remote {
     fn oversized_content_length_is_rejected_before_reading() {
         let client =
             client_with_response(200, Some(1025), || AsyncBody::from_reader(UnreadableBody));
-        assert_too_large(block_on(fetch_remote_image(client, &test_uri(), 1024)));
+        assert_too_large(block_on(fetch_remote_image(client, test_request())));
     }
 
     #[test]
     fn failure_status_reports_first_line_of_body() {
         let client = client_with_response(404, None, || {
-            AsyncBody::from(b"not found\nmore details".as_slice())
+            AsyncBody::from_bytes(b"not found\nmore details".as_slice())
         });
-        match block_on(fetch_remote_image(client, &test_uri(), 1024)) {
+        match block_on(fetch_remote_image(client, test_request())) {
             Err(ImageCacheError::BadStatus { uri, status, body }) => {
                 assert_eq!(uri, test_uri());
                 assert_eq!(status.as_u16(), 404);
@@ -468,7 +445,7 @@ mod remote {
         let client = client_with_response(500, None, || {
             prefix_then_unreadable(vec![b'a'; MAX_ERROR_BODY_BYTES as usize])
         });
-        match block_on(fetch_remote_image(client, &test_uri(), 1024)) {
+        match block_on(fetch_remote_image(client, test_request())) {
             Err(ImageCacheError::BadStatus { status, body, .. }) => {
                 assert_eq!(status.as_u16(), 500);
                 assert_eq!(body.len() as u64, MAX_ERROR_BODY_BYTES);
@@ -480,21 +457,18 @@ mod remote {
     #[test]
     fn remote_image_request_has_timeout() {
         let timeout = Arc::new(std::sync::Mutex::new(None));
-        let client = FakeHttpClient::create({
+        let client = Arc::new({
             let timeout = timeout.clone();
-            move |request| {
-                *timeout.lock().unwrap() = request.extensions().get::<RequestTimeout>().cloned();
+            move |request: HttpRequest| {
+                *timeout.lock().unwrap() = Some(request.timeout);
                 async {
                     Ok(Response::builder()
                         .status(200)
-                        .body(AsyncBody::from(vec![0]))?)
+                        .body(AsyncBody::from_bytes(vec![0]))?)
                 }
             }
         });
-        block_on(fetch_remote_image(client, &test_uri(), 1024)).unwrap();
-        assert_eq!(
-            *timeout.lock().unwrap(),
-            Some(RequestTimeout(REMOTE_IMAGE_TIMEOUT))
-        );
+        block_on(fetch_remote_image(client, test_request())).unwrap();
+        assert_eq!(*timeout.lock().unwrap(), Some(Duration::from_secs(60)));
     }
 }

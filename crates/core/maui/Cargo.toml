@@ -24,7 +24,6 @@ workspace = true
 [features]
 canvas = []
 default = ["wayland", "x11", "image"]
-http = ["dep:maui_http_client"]
 image = [
     "dep:image", "image/bmp", "image/dds", "image/exr", "image/ff",
     "image/gif", "image/hdr", "image/ico", "image/jpeg", "image/png",
@@ -34,7 +33,6 @@ image = [
 test-support = [
     "headless-renderer",
     "maui_bench_metrics?/test-support",
-    "http", "maui_http_client/test-support",
     "wayland",
     "x11",
     "proptest",
@@ -43,7 +41,7 @@ test-support = [
     "dep:postage",
     "dep:web-time",
 ]
-bench-support = ["http", "headless-renderer", "profiler", "dep:criterion", "dep:maui_bench_metrics"]
+bench-support = ["headless-renderer", "profiler", "dep:criterion", "dep:maui_bench_metrics"]
 inspector = ["maui_macros/inspector"]
 # Tracks every entity handle so tests can assert nothing leaked. Also enabled
 # by setting `MAUI_LEAK_DETECTION` when building; see `build.rs`.
@@ -68,6 +66,7 @@ hot-reload = [
 path = "src/maui.rs"
 
 [dependencies]
+http.workspace = true
 accesskit.workspace = true
 async-channel.workspace = true
 anyhow.workspace = true
@@ -84,7 +83,6 @@ futures.workspace = true
 futures-concurrency = { workspace = true, optional = true }
 maui_macros.workspace = true
 maui_plugin = { workspace = true, optional = true }
-maui_http_client = { workspace = true, optional = true }
 icu_segmenter.workspace = true
 image = { workspace = true, optional = true }
 inventory.workspace = true
@@ -143,6 +141,9 @@ image = { workspace = true, optional = true, features = ["rayon"] }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 async-channel = { workspace = true, features = ["std"] }
+async-lock.workspace = true
+blocking.workspace = true
+ureq.workspace = true
 
 pollster.workspace = true
 
@@ -180,21 +181,19 @@ env_logger.workspace = true
 futures-concurrency.workspace = true
 postage = { workspace = true, features = ["blocking"] }
 web-time.workspace = true
-maui_platform = { path = "../../platforms/maui_platform", default-features = false, features = ["wayland", "x11", "http"] }
+maui_platform = { path = "../../platforms/maui_platform", default-features = false, features = ["wayland", "x11"] }
 lyon_extra = "1.1.0"
 rand = { workspace = true, default-features = true }
 static_assertions = "1.1"
 maui_scheduler = { workspace = true, features = ["test-support"] }
 
 [target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
-maui_http_client = { workspace = true, features = ["test-support"] }
 proptest.workspace = true
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 objc2.workspace = true
 
 [target.'cfg(target_family = "wasm")'.dev-dependencies]
-maui_platform_web = { path = "../../platforms/maui_platform_web", features = ["http"] }
 wasm-bindgen.workspace = true
 web-sys.workspace = true
 

@@ -363,6 +363,16 @@ pub use platform_info::{OperatingSystem, PlatformInfo, PlatformTarget};
 
 #[expect(missing_docs)]
 pub trait Platform: 'static {
+    /// Provides the default transport for remote assets.
+    #[cfg(not(target_family = "wasm"))]
+    fn http_client(&self) -> Arc<dyn crate::http_client::HttpClient> {
+        crate::http_client::native_client()
+    }
+
+    /// Browser and embedded Wasm hosts supply their own transport.
+    #[cfg(target_family = "wasm")]
+    fn http_client(&self) -> Arc<dyn crate::http_client::HttpClient>;
+
     /// Returns the host OS and application target reported by this backend.
     fn platform_info(&self) -> PlatformInfo;
 

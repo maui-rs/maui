@@ -21,7 +21,7 @@ mod event_translation;
 mod events;
 #[cfg(any(target_family = "wasm", test))]
 mod glyph_cache;
-#[cfg(all(target_family = "wasm", feature = "http"))]
+#[cfg(target_family = "wasm")]
 mod http_client;
 #[cfg(target_family = "wasm")]
 mod ime_mirror;
@@ -44,7 +44,7 @@ mod window;
 pub use dispatcher::WebDispatcher;
 #[cfg(target_family = "wasm")]
 pub use display::WebDisplay;
-#[cfg(all(target_family = "wasm", feature = "http"))]
+#[cfg(target_family = "wasm")]
 pub use http_client::{FetchCredentials, FetchHttpClient};
 #[cfg(target_family = "wasm")]
 pub use keyboard::WebKeyboardLayout;

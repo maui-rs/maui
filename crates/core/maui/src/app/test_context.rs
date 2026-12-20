@@ -180,7 +180,7 @@ impl TestAppContext {
         let foreground_executor = platform.foreground_executor();
         let background_executor = foreground_executor.background_executor();
         let asset_source = Arc::new(());
-        let http_client = maui_http_client::FakeHttpClient::with_404_response();
+        let http_client = crate::http_client::offline_client();
         let text_system = Arc::new(TextSystem::new(platform.text_system()));
 
         let app = App::new_app(platform.clone(), asset_source, http_client);

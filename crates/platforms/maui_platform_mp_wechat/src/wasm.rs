@@ -17,6 +17,12 @@ macro_rules! entry {
             MAUI_PAGE.with_borrow_mut(|s|s.input(units).map_or(std::ptr::null_mut(),|v|v.as_mut_ptr()))
         }
 
+        // SAFETY: The page owns the response buffer until the next download event.
+        #[unsafe(no_mangle)]
+        pub extern "C" fn maui_download(id:u32,len:usize)->*mut u8{
+            MAUI_PAGE.with_borrow_mut(|s|s.download_buffer(id,len).map_or(std::ptr::null_mut(),|v|v.as_mut_ptr()))
+        }
+
         // SAFETY: The host calls this single export outside any other page call.
         #[unsafe(no_mangle)]
         pub extern "C" fn maui_event(kind:u32,a:u32,b:u32)->i32{

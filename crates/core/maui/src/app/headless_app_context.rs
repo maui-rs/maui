@@ -85,7 +85,7 @@ impl HeadlessAppContext {
         );
 
         let text_system = Arc::new(TextSystem::new(platform_text_system));
-        let http_client = maui_http_client::FakeHttpClient::with_404_response();
+        let http_client = crate::http_client::offline_client();
         let app = App::new_app(platform, asset_source, http_client);
         app.borrow_mut().mode = AppMode::test();
 
