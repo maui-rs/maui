@@ -1,8 +1,7 @@
 //! Text shaping behavior that every platform's text system must share.
 //!
-//! These tests run against [`maui_platform::current_text_system`]: CoreText on macOS,
-//! DirectWrite on Windows and cosmic-text on Linux. They load only fonts bundled in the
-//! repository, because system fonts differ between machines.
+//! Exercise Core Text, DirectWrite and cosmic-text through the platform API.
+//! The fixtures are bundled so results do not depend on installed fonts.
 
 use anyhow::{Context as _, Result};
 use maui::{
@@ -261,8 +260,7 @@ fn variable_font_draws_bold_with_its_bold_instance() -> Result<()> {
 
 /// A variable font is drawn at a weight between its named instances.
 ///
-/// DirectWrite provides only a variable font's named instances, so this doesn't hold on Windows
-/// until #420.
+/// DirectWrite provides only named instances of a variable font.
 #[cfg(not(target_os = "windows"))]
 #[test]
 fn variable_font_draws_weights_between_its_named_instances() -> Result<()> {
@@ -619,7 +617,7 @@ fn layout_line_orders_words_by_the_paragraph_direction() -> Result<()> {
     // Digits and spaces are weak or neutral, so the first strong character is the Arabic one.
     // cosmic-text 0.19 drops digits at the start of a right-to-left line, so this case doesn't
     // run on Linux.
-    if cfg!(any(target_os = "macos", target_os = "windows")) {
+    if cfg!(any(target_vendor = "apple", target_os = "windows")) {
         cases.push(("12 \u{0633} ab", &['2', '1', '\u{0633}', 'b', 'a']));
     }
     for (text, right_to_left) in cases {
@@ -853,7 +851,7 @@ fn separators_take_no_space_in_shaped_lines() -> Result<()> {
 
 /// cosmic-text shapes neighboring spans whose family, stretch, style, weight and features match
 /// as one, whatever their other attributes, so ligatures form across runs on Linux.
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(any(target_vendor = "apple", target_os = "windows"))]
 #[test]
 fn ligatures_break_between_font_runs() -> Result<()> {
     let text_system = maui_platform::current_text_system();
@@ -915,7 +913,7 @@ fn ligatures_break_between_font_runs() -> Result<()> {
 
 /// cosmic-text shapes neighboring spans whose family, stretch, style, weight and features match
 /// as one, whatever their other attributes, so ligatures form across runs on Linux.
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(any(target_vendor = "apple", target_os = "windows"))]
 #[test]
 fn ligatures_break_between_font_runs_falling_back_to_one_font() -> Result<()> {
     let text_system = maui_platform::current_text_system();
@@ -1014,7 +1012,7 @@ fn byte_order_marks_shape_no_glyphs() -> Result<()> {
             .iter()
             .flat_map(|run| run.glyphs.iter())
             .partition(|glyph| text[glyph.index..].starts_with('\u{feff}'));
-        if cfg!(any(target_os = "macos", target_os = "windows")) {
+        if cfg!(any(target_vendor = "apple", target_os = "windows")) {
             assert!(marks.is_empty(), "{context}: glyphs at the mark: {marks:?}");
         }
         assert_eq!(
@@ -1281,7 +1279,7 @@ fn tabs_advance_to_the_next_four_space_stop() -> Result<()> {
 ///
 /// cosmic-text, used on Linux and the web, measures each tab against the space of the tab's own
 /// font instead, so this holds only for CoreText and DirectWrite.
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(any(target_vendor = "apple", target_os = "windows"))]
 #[test]
 fn tab_stops_use_the_initial_font() -> Result<()> {
     let platform_text_system = maui_platform::current_text_system();
@@ -1557,10 +1555,6 @@ fn fallback_fonts_shape_characters_only_a_heavier_face_covers() -> Result<()> {
 }
 
 /// A font that lacks the requested weight falls back to the face of that weight.
-///
-/// CoreText picks fallback faces for the weight of the face that was matched instead, so this
-/// isn't checked on macOS until #418.
-#[cfg(not(target_os = "macos"))]
 #[test]
 fn fallback_fonts_follow_a_weight_the_font_lacks() -> Result<()> {
     let text_system = maui_platform::current_text_system();
@@ -1594,10 +1588,8 @@ fn fallback_fonts_follow_a_weight_the_font_lacks() -> Result<()> {
 
 /// A variable fallback font is drawn at the requested weight when the font lacks it.
 ///
-/// DirectWrite provides only a variable font's named instances, and Core Text draws a fallback
-/// font at the weight of the font it falls back from, so this holds only for cosmic-text, used on
-/// Linux and the web, until #418 and #420.
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+/// DirectWrite provides only named instances of a variable font.
+#[cfg(not(target_os = "windows"))]
 #[test]
 fn variable_fallback_fonts_draw_a_weight_the_font_lacks() -> Result<()> {
     let text_system = maui_platform::current_text_system();
@@ -1878,12 +1870,10 @@ enum ColorGlyphDrawing {
 
 #[test]
 fn colr_v1_glyphs_are_drawn() -> Result<()> {
-    // DirectWrite is asked only for COLRv0 layers, and swash draws only those, so both
-    // draw a COLRv1 glyph as text from its outline. CoreText's color glyph check counts
-    // COLRv1 paints, so it draws the glyph as emoji.
+    // The DirectWrite backend currently requests only COLRv0 layers.
     let expected = cfg_select! {
-        target_os = "macos" => ColorGlyphDrawing::Emoji,
-        _ => ColorGlyphDrawing::Text,
+        target_os = "windows" => ColorGlyphDrawing::Text,
+        _ => ColorGlyphDrawing::Emoji,
     };
 
     let text_system = maui_platform::current_text_system();
@@ -2171,7 +2161,7 @@ fn text_system_with_ibm_plex() -> Result<Arc<dyn PlatformTextSystem>> {
 }
 
 /// The ids of every glyph in `layout`, in order.
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(any(target_vendor = "apple", target_os = "windows"))]
 fn glyph_ids(layout: &LineLayout) -> Vec<GlyphId> {
     layout
         .runs
