@@ -1,8 +1,12 @@
-target/
+# Workspace
+/target/
+/FORME/
+/plugins/
+
+# Local files and Python caches
 .DS_Store
 .env
-/docs/book/
-FORME/
-# Standalone workspaces derive their lockfiles from the root one with script/sync-lockfile.
-/crates/platforms/maui_platform_web/examples/hello_web/Cargo.lock
-/docs/demos/counter/Cargo.lock
+.env.local
+.env.*.local
+__pycache__/
+*.pyc
