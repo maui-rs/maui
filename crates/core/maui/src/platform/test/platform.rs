@@ -173,6 +173,8 @@ impl TestPlatform {
                     target_os = "linux" => { crate::OperatingSystem::Linux }
                     target_os = "freebsd" => { crate::OperatingSystem::FreeBsd }
                     target_os = "ios" => { crate::OperatingSystem::Ios }
+                    target_os = "tvos" => { crate::OperatingSystem::Tvos }
+                    target_os = "watchos" => { crate::OperatingSystem::Watchos }
                     target_os = "android" => { crate::OperatingSystem::Android }
                     target_family = "wasm" => {
                         // Browser tests must supply the host OS with set_platform_info.
@@ -187,7 +189,7 @@ impl TestPlatform {
                         target_os = "windows",
                         target_os = "linux",
                         target_os = "freebsd",
-                        target_os = "ios",
+                        target_os = "ios",target_os = "tvos",target_os = "watchos",
                         target_os = "android"
                     ) => { crate::PlatformTarget::Native }
                     _ => { compile_error!("unsupported test platform target") }
@@ -689,8 +691,12 @@ impl Platform for TestPlatform {
         self.current_clipboard_item.lock().clone()
     }
 
-    fn write_to_clipboard(&self, item: ClipboardItem) {
+    fn write_to_clipboard_async(
+        &self,
+        item: ClipboardItem,
+    ) -> Task<Result<(), crate::ClipboardError>> {
         *self.current_clipboard_item.lock() = Some(item);
+        Task::ready(Ok(()))
     }
 
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]

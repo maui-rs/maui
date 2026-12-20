@@ -400,7 +400,6 @@ impl Platform for Mobile {
     fn window_appearance(&self) -> WindowAppearance {
         WindowAppearance::Light
     }
-    fn open_url(&self, _: &str) {}
     fn on_open_urls(&self, _: Box<dyn FnMut(Vec<String>)>) {}
     fn register_url_scheme(&self, _: &str) -> Task<Result<()>> {
         unsupported()
@@ -447,7 +446,9 @@ impl Platform for Mobile {
     fn read_from_clipboard(&self) -> Option<ClipboardItem> {
         None
     }
-    fn write_to_clipboard(&self, _: ClipboardItem) {}
+    fn write_to_clipboard_async(&self, _: ClipboardItem) -> Task<Result<(), ClipboardError>> {
+        Task::ready(Err(ClipboardError::Unavailable))
+    }
     #[cfg(target_env = "ohos")]
     fn read_from_primary(&self) -> Option<ClipboardItem> {
         None

@@ -1,4 +1,4 @@
-use crate::window::{PaintIndex, PrepaintStateIndex};
+use crate::window::{PaintIndex, PrepaintStateIndex, ReusedSubtree};
 use crate::{
     AnyElement, App, AvailableSpace, Bounds, ContentMask, EntityId, GlobalElementId, Pixels, Size,
     TextStyle, Window,
@@ -18,7 +18,10 @@ struct ViewRecording {
 /// recording indexes both buffers of the same frame.
 enum ViewPaint {
     Pending,
-    Replaying(Range<PaintIndex>),
+    Replaying {
+        range: Range<PaintIndex>,
+        dispatch: ReusedSubtree,
+    },
     Recorded {
         frame: u64,
         range: Range<PaintIndex>,
@@ -91,12 +94,13 @@ impl Window {
                         && !window.dirty_views.contains(&entity_id)
                         && !window.refreshing
                     {
-                        let ((), prepaint_range) = window.capture_prepaint(|window| {
-                            window.reuse_prepaint(recording.prepaint_range.clone());
+                        let (dispatch, prepaint_range) = window.capture_prepaint(|window| {
+                            let dispatch = window.reuse_prepaint(recording.prepaint_range.clone());
                             cx.replay_accessed_entities(&recording.accessed_entities);
+                            dispatch
                         });
                         recording.prepaint_range = prepaint_range;
-                        recording.paint = ViewPaint::Replaying(range);
+                        recording.paint = ViewPaint::Replaying { range, dispatch };
                         return (None, recording);
                     }
 
@@ -163,10 +167,10 @@ impl Window {
                             });
                             recording.cache_key.opacity = opacity;
                         } else {
-                            let ViewPaint::Replaying(range) = recording.paint else {
+                            let ViewPaint::Replaying { range, dispatch } = recording.paint else {
                                 unreachable!("cached view must be prepainted before replay");
                             };
-                            window.reuse_paint(range);
+                            window.reuse_paint(range, dispatch);
                             if recording.cache_key.opacity.to_bits() != opacity.to_bits() {
                                 window.request_animation_frame();
                             }
@@ -203,7 +207,7 @@ impl Window {
     }
 
     #[inline]
-    fn with_view_refresh<R>(&mut self, draw: impl FnOnce(&mut Self) -> R) -> R {
+    pub(crate) fn with_view_refresh<R>(&mut self, draw: impl FnOnce(&mut Self) -> R) -> R {
         let refreshing = mem::replace(&mut self.refreshing, true);
         let result = draw(self);
         self.refreshing = refreshing;

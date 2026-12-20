@@ -1,7 +1,7 @@
 # maui_platform_apple
 
-The macOS, iOS and iPadOS backends share this crate for text layout, task
-dispatch and Keychain access. It also provides display timing so MAUI can
-schedule drawing in sync with the screen's refresh cycle.
+MAUI shares Core Text, task dispatch and Keychain access across Apple platforms.
+This crate also connects tvOS and watchOS system views to the MAUI event loop,
+including remote buttons, touch events and Digital Crown input.
 
 [Explore the MAUI project](https://github.com/maui-rs/maui): Multi-platform App UI for Rust

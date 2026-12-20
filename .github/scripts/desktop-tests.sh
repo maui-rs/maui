@@ -21,9 +21,17 @@ fi
 export MAUI_LEAK_DETECTION=1 RUST_LOG=info
 if [[ "$RUNNER_OS" == Linux ]]; then
     cargo nextest run --locked "${packages[@]}" --no-fail-fast --no-tests=warn
-    cargo test --locked "${packages[@]}" --doc --no-fail-fast
+    # A CLI-only selection has no library for Cargo to run doctests against.
+    has_doctests=$(cargo metadata --locked --format-version 1 --no-deps |
+        jq -r --args '
+            any(.packages[];
+                (.name | IN($ARGS.positional[])) and any(.targets[]; .doctest)
+            )' -- "${packages[@]}")
+    if [[ "$selection" == --workspace* || "$has_doctests" == true ]]; then
+        cargo test --locked "${packages[@]}" --doc --no-fail-fast
+    fi
 else
     export MAUI_TEST_WINDOW_MANAGER=1
-    cargo nextest run --locked "${packages[@]}" --lib --bins --tests --no-fail-fast --no-tests=warn
+    cargo nextest run --locked "${packages[@]}" --tests --no-fail-fast --no-tests=warn
     cargo test --locked -p maui_platform --features test-support --test native clipboard::
 fi

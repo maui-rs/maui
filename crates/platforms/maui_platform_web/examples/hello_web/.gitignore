@@ -1,3 +1,5 @@
-/dist
-/target
+# Generated from the root Cargo.lock by script/sync-lockfile.
+/Cargo.lock
+
+/dist/
 /.smoke-index.*

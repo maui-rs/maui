@@ -601,6 +601,7 @@ mod tests {
             )?;
             let manifest =
                 fs::read_to_string(project.join("Cargo.toml"))?.parse::<toml::Table>()?;
+            assert_eq!(manifest["package"]["version"].as_str(), Some("0.1.0"));
             if name == "my_app" {
                 assert!(manifest["dependencies"].get("maui_plugin").is_none());
                 assert_eq!(
@@ -631,7 +632,7 @@ mod tests {
             fs::create_dir(&dir)?;
             fs::write(dir.join("Cargo.toml"), "")?;
             let minimum = if name == "maui_plugin" {
-                "0.9.2"
+                "2.3.4"
             } else {
                 "1.2.3"
             };
@@ -641,7 +642,7 @@ mod tests {
         }
         fs::write(root.path().join("Cargo.toml"), workspace)?;
         let source = dependency_source(Some(root.path().to_owned()), root.path())?;
-        for (package, requirement) in [("maui", ">=1.2.3"), ("maui_plugin", ">=0.9.2")] {
+        for (package, requirement) in [("maui", ">=1.2.3"), ("maui_plugin", ">=2.3.4")] {
             let dep = source.dependency_from(root.path(), package)?;
             let table = format!("dep = {{ {dep} }}").parse::<toml::Table>()?;
             assert_eq!(table["dep"]["version"].as_str(), Some(requirement));

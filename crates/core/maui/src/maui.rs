@@ -43,6 +43,8 @@ pub(crate) mod arena;
 pub(crate) mod asset_cache;
 pub(crate) mod assets;
 pub(crate) mod atlas;
+#[cfg(feature = "canvas")]
+pub mod canvas;
 pub(crate) mod color;
 pub(crate) mod easing;
 pub(crate) mod element;
@@ -165,7 +167,7 @@ pub use element::{
     AnyElement, Drawable, Element, Empty, GlobalElementId, IntoElement, ParentElement, Render,
     RenderOnce,
 };
-#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
 pub use elements::surface;
 #[doc(hidden)]
 pub use elements::{__hash_text_macro_location_unstable_do_not_use, InteractiveTextState};
@@ -242,11 +244,13 @@ pub use platform::ThreadedDispatcher;
 pub use platform::VisualTestPlatform;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub use platform::WindowingModes;
+#[doc(hidden)]
+pub use platform::host_clipboard::HostClipboard;
 #[cfg(all(any(target_os = "linux", target_os = "freebsd"), feature = "wayland"))]
 pub use platform::layer_shell;
 pub use platform::{
     A11yCallbacks, ActivationPolicy, ActivityGuard, AppLifecyclePhase, AsKeystroke, AtlasEntry,
-    AtlasKey, Autocapitalize, Capslock, ClipboardEntry, ClipboardItem, ClipboardReadError,
+    AtlasKey, Autocapitalize, Capslock, ClipboardEntry, ClipboardError, ClipboardItem,
     ClipboardString, CursorStyle, CursorStyleIter, Decorations, DisplayChanges, DisplayEvent,
     DisplayId, DummyKeyboardMapper, FontData, FrameRequestSource, GenericFontFamily,
     GraphicalEnvironment, HeadlessAtlas, InputHandler, InvalidKeystrokeError,

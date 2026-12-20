@@ -1,7 +1,9 @@
-//! WebGL 1 lacks storage buffers. Evaluate MAUI's already binned path tiles
-//! once into clipped alpha masks. Color and opacity remain live on the GPU.
-use crate::atlas::Texture;
-use maui::{Bounds, PaintedPath, PathCurve, PathPaint, PathTile, Point, ScaledPixels, point, size};
+//! Evaluate the scene’s binned path tiles
+//! once into clipped alpha masks. The backend applies color and opacity when painting.
+use super::atlas::Texture;
+use crate::{
+    Bounds, PaintedPath, PathCurve, PathPaint, PathTile, Point, ScaledPixels, point, size,
+};
 use std::{collections::VecDeque, sync::Arc};
 
 #[derive(Default)]

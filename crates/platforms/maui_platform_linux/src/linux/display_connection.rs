@@ -178,8 +178,11 @@ impl DisplayConnection {
         dispatch!(self, connection => connection.write_to_primary(item), headless => ())
     }
 
-    pub(crate) fn write_to_clipboard(&self, item: ClipboardItem) {
-        dispatch!(self, connection => connection.write_to_clipboard(item), headless => ())
+    pub(crate) fn write_to_clipboard(
+        &self,
+        item: ClipboardItem,
+    ) -> Result<(), maui::ClipboardError> {
+        dispatch!(self, connection => connection.write_to_clipboard(item), headless => Err(maui::ClipboardError::Unavailable))
     }
 
     pub(crate) fn read_from_primary(
@@ -192,8 +195,8 @@ impl DisplayConnection {
     pub(crate) fn read_from_clipboard(
         &self,
         preferences: &ClipboardImagePreferences,
-    ) -> Option<ClipboardItem> {
-        dispatch!(self, connection => connection.read_from_clipboard(preferences), headless => None)
+    ) -> Result<Option<ClipboardItem>, maui::ClipboardError> {
+        dispatch!(self, connection => connection.read_from_clipboard(preferences), headless => Err(maui::ClipboardError::Unavailable))
     }
 
     #[cfg(any(feature = "wayland", feature = "x11"))]

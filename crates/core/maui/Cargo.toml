@@ -22,6 +22,7 @@ links = "maui"
 workspace = true
 
 [features]
+canvas = []
 default = ["wayland", "x11", "image"]
 http = ["dep:maui_http_client"]
 image = [
@@ -154,7 +155,7 @@ dioxus-cli-config = { version = "=0.7.10", optional = true }
 dioxus-devtools-types = { version = "=0.7.10", optional = true }
 subsecond = { version = "=0.7.10", optional = true }
 
-[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+[target.'cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))'.dependencies]
 objc2-core-foundation.workspace = true
 objc2-core-video = { workspace = true, features = ["CVPixelBuffer"] }
 

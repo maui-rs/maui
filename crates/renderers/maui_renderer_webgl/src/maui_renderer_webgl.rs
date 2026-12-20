@@ -13,12 +13,4 @@ pub const RUNTIME: &str = concat!(
 );
 
 #[cfg(feature = "scene")]
-mod scene;
-#[cfg(feature = "scene")]
-pub use scene::Frame;
-#[cfg(feature = "scene")]
-mod atlas;
-#[cfg(feature = "scene")]
-pub use atlas::Atlas;
-#[cfg(feature = "scene")]
-mod path;
+pub use maui::canvas::{Atlas, Frame};
