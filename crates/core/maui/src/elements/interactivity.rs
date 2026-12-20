@@ -2133,8 +2133,21 @@ impl Interactivity {
 
                             let scroll_offset =
                                 self.clamp_scroll_position(bounds, content_size, &style, window);
+                            let dynamic = self.has_dynamic_child_style(
+                                hitbox.as_ref(),
+                                element_state.as_ref(),
+                                window,
+                                cx,
+                            );
                             let result = window.with_element_opacity(style.opacity, |window| {
-                                f(&style, scroll_offset, hitbox, window, cx)
+                                let prepaint = |window: &mut Window| {
+                                    f(&style, scroll_offset, hitbox, window, cx)
+                                };
+                                if dynamic {
+                                    window.with_view_refresh(prepaint)
+                                } else {
+                                    prepaint(window)
+                                }
                             });
                             (result, element_state)
                         },
@@ -2142,6 +2155,42 @@ impl Interactivity {
                 })
             },
         )
+    }
+
+    // Hover and drag styles are finalized after prepaint. Only bypass child paint
+    // caches when those styles can still change the inherited opacity or text.
+    fn has_dynamic_child_style(
+        &self,
+        hitbox: Option<&Hitbox>,
+        state: Option<&InteractiveElementState>,
+        window: &Window,
+        cx: &App,
+    ) -> bool {
+        let inherited = |style: &StyleRefinement| style.opacity.is_some() || style.text.is_some();
+        if cx.has_active_drag() {
+            return !self.drag_over_styles.is_empty() || !self.group_drag_over_styles.is_empty();
+        }
+        // The group hitbox belongs to an ancestor and is resolved during paint.
+        if self
+            .group_hover_style
+            .as_ref()
+            .is_some_and(|group| inherited(&group.style))
+        {
+            return true;
+        }
+        if !self.hover_style.as_deref().is_some_and(inherited) {
+            return false;
+        }
+        // Layout can move a control either onto or off a stationary pointer.
+        state
+            .and_then(|state| state.hover_state.as_ref())
+            .is_some_and(|hover| hover.borrow().element)
+            || hitbox.is_some_and(|hitbox| {
+                hitbox
+                    .bounds
+                    .intersect(&hitbox.content_mask.bounds)
+                    .contains(&window.mouse_position())
+            })
     }
 
     fn should_insert_hitbox(&self, style: &Style, window: &Window, cx: &App) -> bool {
@@ -2616,6 +2665,9 @@ impl Interactivity {
                     .and_then(|state| state.hover_state.as_ref())
                     .cloned()
             });
+            // Layout can move a control under a stationary pointer. Keep the painted
+            // state separate from the last input used for layout.
+            let painted_hover = !window.last_input_was_touch() && self.hovered == Some(true);
             let current_view = window.current_view();
 
             window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, cx| {
@@ -2623,7 +2675,9 @@ impl Interactivity {
                 let was_hovered = hover_state
                     .as_ref()
                     .is_some_and(|state| state.borrow().element);
-                if phase == DispatchPhase::Capture && hovered != was_hovered {
+                if phase == DispatchPhase::Capture
+                    && (hovered != was_hovered || hovered != painted_hover)
+                {
                     if let Some(hover_state) = &hover_state {
                         hover_state.borrow_mut().element = hovered;
                         cx.notify(current_view);
