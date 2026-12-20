@@ -97,7 +97,7 @@ impl RenderTargetKind {
     }
 }
 
-/// Renders GPUI scenes into a window using Direct3D 11.
+/// Renders MAUI scenes into a window using Direct3D 11.
 pub struct D3D11Renderer {
     target: RenderTargetKind,
     atlas: Arc<DirectXAtlas>,

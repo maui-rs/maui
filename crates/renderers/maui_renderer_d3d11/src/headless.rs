@@ -12,7 +12,7 @@ use crate::directx_renderer::D3D11Renderer;
 const CLEAR_COLOR: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 
 /// Renders scenes into an offscreen Direct3D 11 texture, with the same pipelines
-/// that draw GPUI windows on Windows.
+/// that draw MAUI windows on Windows.
 pub struct D3D11HeadlessRenderer {
     renderer: D3D11Renderer,
     #[cfg(feature = "bench-support")]
@@ -20,7 +20,7 @@ pub struct D3D11HeadlessRenderer {
 }
 
 impl D3D11HeadlessRenderer {
-    /// Creates a renderer on the first adapter that supports GPUI's feature level.
+    /// Creates a renderer on the first adapter that supports MAUI's feature level.
     /// Machines without a GPU get the WARP software adapter.
     pub fn new() -> Result<Self> {
         let devices = DirectXDevices::new().context("Creating DirectX devices")?;

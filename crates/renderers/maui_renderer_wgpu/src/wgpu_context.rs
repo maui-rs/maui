@@ -315,14 +315,14 @@ impl WgpuContext {
 
     #[cfg(not(target_family = "wasm"))]
     fn device_id_filter() -> Option<u32> {
-        match std::env::var("GPUI_DEVICE_ID") {
+        match std::env::var("MAUI_DEVICE_ID") {
             Ok(value) => parse_pci_id(&value)
-                .context("Failed to parse device ID from `GPUI_DEVICE_ID` environment variable")
+                .context("Failed to parse device ID from `MAUI_DEVICE_ID` environment variable")
                 .log_err(),
             Err(std::env::VarError::NotPresent) => None,
             error => {
                 error
-                    .context("Failed to read value of `GPUI_DEVICE_ID` environment variable")
+                    .context("Failed to read value of `MAUI_DEVICE_ID` environment variable")
                     .log_err();
                 None
             }
@@ -464,7 +464,7 @@ impl WgpuContext {
 
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
-                label: Some("gpui_device"),
+                label: Some("maui_device"),
                 required_features,
                 required_limits,
                 memory_hints: wgpu::MemoryHints::MemoryUsage,
@@ -517,7 +517,7 @@ impl WgpuContext {
     /// has the Vulkan backend only, and keeps it when adapter selection on it settles on the
     /// adapter that selection on a `VULKAN | GL` instance would have picked:
     ///
-    /// - `GPUI_DEVICE_ID` isn't set, because it can name an adapter only the GL backend lists.
+    /// - `MAUI_DEVICE_ID` isn't set, because it can name an adapter only the GL backend lists.
     /// - The adapter is a discrete, integrated or "other" GPU. [`Self::sort_adapters`] ranks
     ///   those ahead of or level with a GL adapter, but ranks a virtual GPU behind GL's "other".
     /// - The adapter is the compositor's GPU, when the compositor's GPU is known. GL adapters
@@ -643,7 +643,7 @@ impl WgpuContext {
         }
 
         if let Some(device_id) = device_id_filter {
-            log::info!("GPUI_DEVICE_ID filter: {:#06x}", device_id);
+            log::info!("MAUI_DEVICE_ID filter: {:#06x}", device_id);
         }
 
         Self::sort_adapters(&mut adapters, device_id_filter, compositor_gpu);
@@ -708,7 +708,7 @@ impl WgpuContext {
 
     /// Sort adapters into a single priority order. Tiers (from highest to lowest):
     ///
-    /// 1. GPUI_DEVICE_ID match — explicit user override
+    /// 1. MAUI_DEVICE_ID match — explicit user override
     /// 2. Compositor GPU match — the GPU the display server is rendering on
     /// 3. Device type (Discrete > Integrated > Other > Virtual > Cpu).
     ///    "Other" ranks above "Virtual" because OpenGL seems to count as "Other".
