@@ -46,14 +46,6 @@ edition = "2024"
 # Inherited by packages that rely on cfg_select!.
 rust-version = "1.95"
 
-# The fork point stays fixed. Advance synced-rev only after integrating upstream.
-[workspace.metadata.maui.upstream]
-repository = "https://github.com/zed-industries/gpui"
-branch = "main"
-fork-rev = "272c7ad7bb4aa21169708ff14cc08f085d72d1af"
-fork-version = "0.3.0"
-synced-rev = "272c7ad7bb4aa21169708ff14cc08f085d72d1af"
-
 [workspace.dependencies]
 maui = { path = "crates/core/maui", version = ">=0.9.1", default-features = false }
 maui_build = { path = "crates/tooling/maui_build", version = ">=0.9.1" }

@@ -7,8 +7,8 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 
-# These packages retain the GPUI notice. New MAUI crates use the root LICENSE.
-gpui_packages = {
+# These packages retain the Zed Industries copyright alongside the MAUI notice.
+packages_with_zed_notice = {
     "maui",
     "maui_bench_metrics",
     "maui_hello_web",
@@ -32,7 +32,7 @@ gpui_packages = {
 maui_license = (root / "LICENSE").read_text(encoding="utf-8")
 if maui_license.count("\n   Copyright ") != 1 or "MAUI contributors" not in maui_license:
     raise SystemExit("Expected a single MAUI copyright line in the root LICENSE")
-gpui_license = maui_license.replace(
+license_with_zed_notice = maui_license.replace(
     "\n   Copyright ",
     "\n   Copyright 2022 - 2025 Zed Industries, Inc.\n   Copyright ",
 )
@@ -63,7 +63,7 @@ for relative in sorted(set(paths) - {""}):
     license_path = path.with_name("LICENSE")
     if license_path.is_symlink() or not license_path.is_file():
         raise SystemExit(f"{relative} needs a regular LICENSE file beside it")
-    expected = gpui_license if package["name"] in gpui_packages else maui_license
+    expected = license_with_zed_notice if package["name"] in packages_with_zed_notice else maui_license
     if license_path.read_text(encoding="utf-8") != expected:
         raise SystemExit(f"Incorrect license or attribution in {license_path.relative_to(root)}")
     count += 1
