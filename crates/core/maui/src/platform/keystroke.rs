@@ -747,6 +747,8 @@ fn display_modifiers(
             OperatingSystem::Windows => "⊞",
             OperatingSystem::Linux | OperatingSystem::FreeBsd => "❖",
             OperatingSystem::Ios
+            | OperatingSystem::Tvos
+            | OperatingSystem::Watchos
             | OperatingSystem::Android
             | OperatingSystem::Ohos
             | OperatingSystem::Unknown => "cmd-",
@@ -806,7 +808,10 @@ fn unparse(modifiers: &Modifiers, key: &str, os: OperatingSystem) -> String {
             | OperatingSystem::Android
             | OperatingSystem::Ohos
             | OperatingSystem::Unknown => "super-",
-            OperatingSystem::Mac | OperatingSystem::Ios => "cmd-",
+            OperatingSystem::Mac
+            | OperatingSystem::Ios
+            | OperatingSystem::Tvos
+            | OperatingSystem::Watchos => "cmd-",
         });
     }
     if modifiers.shift {
