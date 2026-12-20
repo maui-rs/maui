@@ -3800,8 +3800,12 @@ mod tests {
         inspect: impl AsyncFnOnce(&mut maui::AsyncWindowContext, super::HWND, Bounds<maui::Pixels>) -> T
         + 'static,
     ) -> anyhow::Result<T> {
+        use futures::FutureExt as _;
         use maui::{AppContext, Application, Empty, WindowOptions};
-        use std::rc::Rc;
+        use std::{
+            panic::{AssertUnwindSafe, resume_unwind},
+            rc::Rc,
+        };
         use windows::Win32::UI::WindowsAndMessaging::PostQuitMessage;
 
         let _desktop = crate::WindowsPlatform::lock_desktop_for_test();
@@ -3819,22 +3823,30 @@ mod tests {
                 };
                 let window = cx.open_window(options, |_, cx| cx.new(|_| Empty));
                 cx.spawn(async move |cx| {
-                    let handle = window.await.expect("hidden window did not open");
-                    let (mut cx, hwnd) = cx.update(|cx| {
-                        handle
-                            .update(cx, |_, window, cx| {
+                    // A panic crossing the Win32 callback aborts the test process.
+                    // Report it to the test harness after the message loop exits.
+                    let outcome = AssertUnwindSafe(async {
+                        let handle = window.await.context("opening the hidden test window")?;
+                        let (mut cx, hwnd) = cx.update(|cx| {
+                            handle.update(cx, |_, window, cx| {
                                 (window.to_async(cx), window_hwnd(window))
                             })
-                            .unwrap()
-                    });
-                    result.set(Some(inspect(&mut cx, hwnd, initial.get_bounds()).await));
+                        })?;
+                        Ok(inspect(&mut cx, hwnd, initial.get_bounds()).await)
+                    })
+                    .catch_unwind()
+                    .await;
+                    result.set(Some(outcome));
                     // SAFETY: This is the test's own UI thread.
                     unsafe { PostQuitMessage(0) };
                 })
                 .detach();
             }
         });
-        result.take().context("hidden window did not open")
+        result
+            .take()
+            .context("test window loop exited before inspection completed")?
+            .unwrap_or_else(|payload| resume_unwind(payload))
     }
 
     async fn update_and_wait(
