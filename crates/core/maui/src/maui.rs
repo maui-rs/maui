@@ -319,6 +319,8 @@ pub use svg_renderer::{
     SvgTextFont,
 };
 pub use taffy::{AvailableSpace, LayoutId};
+#[doc(hidden)]
+pub use text_system::FontFaceProperties;
 pub use text_system::{
     Boundary, ColorBitmapSupport, ColorGlyphSupport, ColrSupport, DecorationRun, FallbackFontClass,
     Font, FontFaceInfo, FontFallbacks, FontFamilyId, FontFeatureTag, FontFeatures, FontId,

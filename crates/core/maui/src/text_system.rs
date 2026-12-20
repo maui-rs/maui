@@ -1,6 +1,7 @@
 mod font_face_info;
 mod font_fallbacks;
 mod font_features;
+mod font_matching;
 mod line;
 mod line_layout;
 mod line_wrapper;
@@ -9,6 +10,7 @@ use crate::Refineable;
 pub use font_face_info::*;
 pub use font_fallbacks::*;
 pub use font_features::*;
+pub use font_matching::FontFaceProperties;
 pub use line::*;
 pub use line_layout::*;
 pub use line_wrapper::*;
