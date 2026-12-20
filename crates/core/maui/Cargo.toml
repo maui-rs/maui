@@ -22,6 +22,7 @@ links = "maui"
 workspace = true
 
 [features]
+canvas = []
 default = ["wayland", "x11", "image"]
 http = ["dep:maui_http_client"]
 image = [

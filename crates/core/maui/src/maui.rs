@@ -43,6 +43,8 @@ pub(crate) mod arena;
 pub(crate) mod asset_cache;
 pub(crate) mod assets;
 pub(crate) mod atlas;
+#[cfg(feature = "canvas")]
+pub mod canvas;
 pub(crate) mod color;
 pub(crate) mod easing;
 pub(crate) mod element;

@@ -100,7 +100,7 @@ impl PlatformDispatcher for Dispatcher {
 impl PagePlatform {
     pub(crate) fn new() -> Rc<Self> {
         let queue = Arc::new(Dispatcher::default());
-        let atlas = Arc::new(Atlas::default());
+        let atlas = Arc::new(Atlas::with_host_glyphs());
         Rc::new_cyclic(|weak| Self {
             this: weak.clone(),
             drawing: RefCell::new(Frame::with_atlas(atlas.clone())),

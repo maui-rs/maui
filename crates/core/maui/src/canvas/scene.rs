@@ -1,8 +1,8 @@
 //! The common case is four vec4s (rect, color, material, clip). Only
 //! specialized draws reference three extra vec4s in the effect stream.
-//! Keep the material tags in sync with runtime/webgl.js.
-use crate::{Atlas, atlas::Texture, path::Masks};
-use maui::{
+//! Keep the material tags in sync with the WebGL and Core Graphics backends.
+use super::{Atlas, atlas::Texture, path::Masks};
+use crate::{
     AtlasTile, Background, BackgroundPaint, BorderStyle, Bounds, ColorSpace, Corners, Hsla,
     PrimitiveBatch, ScaledPixels, Scene, TransformationMatrix, point, px,
 };
@@ -54,12 +54,15 @@ impl Frame {
             ..Self::default()
         }
     }
+    /// Number of encodes, wrapping at u32::MAX.
     pub fn epoch(&self) -> u32 {
         self.epoch
     }
+    /// Ordered drawing commands in device pixels.
     pub fn instances(&self) -> &[[f32; 16]] {
         &self.instances
     }
+    /// Additional paint parameters indexed by the drawing commands.
     pub fn effects(&self) -> &[[[f32; 4]; 3]] {
         &self.effects
     }
@@ -100,7 +103,7 @@ impl Frame {
         mask: Rect,
         paint: Background,
         corners: [f32; 4],
-        path: Option<crate::path::Mask>,
+        path: Option<super::path::Mask>,
     ) {
         if paint.is_transparent() {
             return;
@@ -214,6 +217,7 @@ impl Frame {
         self.emit(bounds, mask, color, [SPRITE, effect, mode, slot]);
     }
 
+    /// Replace the retained commands and textures with a new presentation.
     pub fn encode(&mut self, scene: &Scene) {
         self.epoch = self.epoch.wrapping_add(1);
         self.instances.clear();
@@ -346,7 +350,7 @@ impl Frame {
                 // Window::paint_surface takes an Apple CVPixelBuffer and cannot
                 // be called on Wasm. Portable video frames use paint_image.
                 PrimitiveBatch::Surfaces(range) => {
-                    debug_assert!(range.is_empty(), "Apple pixel buffer on WebGL")
+                    debug_assert!(range.is_empty(), "unsupported pixel buffer on a canvas")
                 }
             }
         }
