@@ -16,7 +16,6 @@ workspace = true
 
 [lib]
 path = "src/maui_scheduler.rs"
-doctest = false
 
 [features]
 test-support = []
