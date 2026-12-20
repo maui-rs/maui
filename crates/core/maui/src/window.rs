@@ -52,9 +52,9 @@ use maui_foundation::{
     measure, post_inc,
 };
 use maui_scheduler::Instant;
-#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
 use objc2_core_foundation::CFRetained;
-#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
 use objc2_core_video::CVPixelBuffer;
 use raw_window_handle::{HandleError, HasDisplayHandle, HasWindowHandle};
 use smallvec::SmallVec;
@@ -5816,7 +5816,7 @@ impl Window {
     /// Paint a surface into the scene for the next frame at the current z-index.
     ///
     /// This method should only be called as part of the paint phase of element drawing.
-    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
     pub fn paint_surface(
         &mut self,
         bounds: Bounds<Pixels>,
