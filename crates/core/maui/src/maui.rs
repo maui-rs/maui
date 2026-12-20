@@ -16,8 +16,6 @@ pub extern crate accesskit;
 /// The typed plugin SDK used by this application's service registry.
 #[cfg(feature = "plugins")]
 pub use maui_plugin as plugin;
-#[cfg(feature = "http")]
-pub extern crate maui_http_client as http_client;
 #[cfg(any(test, feature = "test-support"))]
 pub extern crate proptest;
 /// Subsecond entry points for hot-patching callbacks outside MAUI's render boundaries.
@@ -151,7 +149,7 @@ pub use assets::{
     AnyImageCache, AssetSource, BgraImage, DefaultImageDecoder, Image, ImageAssetLoader,
     ImageCache, ImageCacheError, ImageCacheItem, ImageCacheProvider, ImageDecodeLimits,
     ImageDecoder, ImageFrame, ImageId, ImageSource, ImgResourceLoader, RenderImage,
-    RenderImageParams, RetainAllImageCache, RetainAllImageCacheProvider, retain_all,
+    RenderImageParams, RetainAllImageCache, RetainAllImageCacheProvider, http_client, retain_all,
 };
 pub use atlas::{AtlasTextureId, AtlasTextureKind, AtlasTile, TileId};
 pub use color::{

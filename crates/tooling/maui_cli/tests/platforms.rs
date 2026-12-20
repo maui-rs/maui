@@ -565,8 +565,6 @@ fn registrant_manifest(path: &Path) -> String {
     let deps = manifest["dependencies"].as_table_mut().unwrap();
     deps["maui"]["default-features"] = toml_edit::value(false);
     deps.remove("maui_platform");
-    assert!(manifest["features"]["http"].is_array());
-    manifest.remove("features");
     manifest.to_string()
 }
 
@@ -1111,11 +1109,10 @@ fn mini_program_runs_the_same_render_view_in_separate_windows() {
     fs::write(
         &ui,
         original
+            .replace(".size_full()", r#".size_full().child(maui::img("https://images.example/remote.png").absolute().w(px(20.)).h(px(20.)))"#)
             .replace("MAUI  +  {}", "共享界面 🐬 {}")
             .replace("+= 1", "+= 7")
-            .replace(
-                "counter.increment();",
-                r#"
+            .replace("counter.increment();", r#"
                 counter.increment();
                 if counter.count == 7 {
                     cx.write_to_clipboard(maui::ClipboardItem::new_string("MAUI 🐬".into()));
@@ -1128,8 +1125,7 @@ fn mini_program_runs_the_same_render_view_in_separate_windows() {
                         }).unwrap();
                     }).detach();
                 }
-            "#,
-            ),
+            "#),
     )
     .unwrap();
     ok(&app, &["build", "mp-wechat"]);

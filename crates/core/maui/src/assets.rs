@@ -12,6 +12,7 @@ use std::{
     time::Duration,
 };
 
+pub mod http_client;
 mod image;
 #[cfg(feature = "image")]
 mod image_adapter;

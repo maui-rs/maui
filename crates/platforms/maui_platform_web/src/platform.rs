@@ -3,7 +3,6 @@ use crate::clipboard_image::{ClipboardImageType, read_preferred_image};
 use crate::dispatcher::WebDispatcher;
 use crate::display::WebDisplay;
 use crate::events::EventListenerHandle;
-#[cfg(feature = "http")]
 use crate::http_client::FetchHttpClient;
 use crate::keyboard::WebKeyboardLayout;
 use crate::text_system::WebTextSystem;
@@ -210,18 +209,8 @@ impl WebPlatform {
     }
 
     /// Returns an HTTP client that runs browser Fetch operations on this platform's main thread.
-    #[cfg(feature = "http")]
     pub fn fetch_http_client(&self) -> FetchHttpClient {
         FetchHttpClient::new(self.foreground_executor.to_send())
-    }
-
-    /// Returns a browser Fetch HTTP client with the given reported user agent.
-    #[cfg(feature = "http")]
-    pub fn fetch_http_client_with_user_agent(
-        &self,
-        user_agent: &str,
-    ) -> anyhow::Result<FetchHttpClient> {
-        FetchHttpClient::with_user_agent(self.foreground_executor.to_send(), user_agent)
     }
 }
 
@@ -303,6 +292,10 @@ async fn initialize_graphics(
 }
 
 impl Platform for WebPlatform {
+    fn http_client(&self) -> Arc<dyn maui::http_client::HttpClient> {
+        Arc::new(self.fetch_http_client())
+    }
+
     fn platform_info(&self) -> maui::PlatformInfo {
         self.platform_info
     }

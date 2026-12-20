@@ -473,9 +473,6 @@ fn create(
                 r#"maui = {{ {}, features = ["plugins"] }}
 maui_platform = {{ {} }}
 
-[features]
-http = ["maui/http", "maui_platform/http"]
-
 [build-dependencies]
 maui_build = {{ {} }}"#,
                 dependency("maui")?,

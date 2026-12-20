@@ -504,7 +504,7 @@ mod test {
         let foreground_executor = ForegroundExecutor::new(Arc::new(dispatcher.clone()));
         let platform = TestPlatform::new(foreground_executor);
         let asset_source = Arc::new(());
-        let http_client = maui_http_client::FakeHttpClient::with_404_response();
+        let http_client = crate::http_client::offline_client();
 
         let app = App::new_app(platform, asset_source, http_client);
         let background_executor = app.borrow().background_executor().clone();

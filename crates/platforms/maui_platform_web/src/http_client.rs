@@ -1,7 +1,7 @@
 use anyhow::{Context as _, anyhow};
-use futures::{AsyncRead, AsyncReadExt as _, FutureExt as _, TryStreamExt as _, channel::oneshot};
+use futures::{AsyncRead, FutureExt as _, TryStreamExt as _, channel::oneshot};
 use maui::SendForegroundExecutor;
-use maui_http_client::{AsyncBody, HttpClient, RedirectPolicy, RequestTimeout};
+use maui::http_client::{AsyncBody, HttpClient, HttpRequest, Response};
 use std::{
     io,
     pin::Pin,
@@ -18,7 +18,6 @@ extern "C" {
 
 pub struct FetchHttpClient {
     foreground_executor: SendForegroundExecutor,
-    user_agent: Option<maui_http_client::http::header::HeaderValue>,
     credentials: FetchCredentials,
 }
 
@@ -39,23 +38,8 @@ impl FetchHttpClient {
     pub fn new(foreground_executor: SendForegroundExecutor) -> Self {
         Self {
             foreground_executor,
-            user_agent: None,
             credentials: FetchCredentials::default(),
         }
-    }
-
-    /// Creates a browser Fetch client with the given reported user agent.
-    pub fn with_user_agent(
-        foreground_executor: SendForegroundExecutor,
-        user_agent: &str,
-    ) -> anyhow::Result<Self> {
-        Ok(Self {
-            foreground_executor,
-            user_agent: Some(maui_http_client::http::header::HeaderValue::from_str(
-                user_agent,
-            )?),
-            credentials: FetchCredentials::default(),
-        })
     }
 
     pub fn with_credentials(mut self, credentials: FetchCredentials) -> Self {
@@ -65,27 +49,14 @@ impl FetchHttpClient {
 }
 
 impl HttpClient for FetchHttpClient {
-    fn user_agent(&self) -> Option<&maui_http_client::http::header::HeaderValue> {
-        self.user_agent.as_ref()
-    }
-
-    fn proxy(&self) -> Option<&maui_http_client::Url> {
-        None
-    }
-
-    fn send(
+    fn get(
         &self,
-        req: maui_http_client::http::Request<AsyncBody>,
-    ) -> futures::future::BoxFuture<
-        'static,
-        anyhow::Result<maui_http_client::http::Response<AsyncBody>>,
-    > {
-        let (parts, body) = req.into_parts();
+        request: HttpRequest,
+    ) -> futures::future::BoxFuture<'static, anyhow::Result<Response<AsyncBody>>> {
         let credentials = self.credentials;
         let foreground_executor = self.foreground_executor.clone();
 
         Box::pin(async move {
-            let body_bytes = read_body_to_bytes(body).await?;
             let (mut sender, receiver) = oneshot::channel();
 
             foreground_executor
@@ -94,8 +65,7 @@ impl HttpClient for FetchHttpClient {
                         let result = match web_sys::AbortController::new() {
                             Ok(controller) => {
                                 let fetching =
-                                    fetch(parts, body_bytes, credentials, controller.signal())
-                                        .fuse();
+                                    fetch(request, credentials, controller.signal()).fuse();
                                 let canceled = sender.cancellation().fuse();
                                 futures::pin_mut!(fetching, canceled);
                                 futures::select_biased! {
@@ -123,58 +93,23 @@ impl HttpClient for FetchHttpClient {
 }
 
 async fn fetch(
-    parts: maui_http_client::http::request::Parts,
-    body_bytes: Option<Vec<u8>>,
+    resource: HttpRequest,
     credentials: FetchCredentials,
     cancel_signal: web_sys::AbortSignal,
-) -> anyhow::Result<maui_http_client::http::Response<AsyncBody>> {
+) -> anyhow::Result<Response<AsyncBody>> {
     let init = web_sys::RequestInit::new();
-    init.set_method(parts.method.as_str());
     init.set_credentials(match credentials {
         FetchCredentials::Omit => web_sys::RequestCredentials::Omit,
         FetchCredentials::SameOrigin => web_sys::RequestCredentials::SameOrigin,
         FetchCredentials::Include => web_sys::RequestCredentials::Include,
     });
 
-    if let Some(redirect_policy) = parts.extensions.get::<RedirectPolicy>() {
-        match redirect_policy {
-            RedirectPolicy::NoFollow => {
-                init.set_redirect(web_sys::RequestRedirect::Manual);
-            }
-            RedirectPolicy::FollowLimit(_) | RedirectPolicy::FollowAll => {
-                init.set_redirect(web_sys::RequestRedirect::Follow);
-            }
-        }
-    }
-
-    let signal = match parts.extensions.get::<RequestTimeout>() {
-        Some(RequestTimeout(timeout)) => {
-            let milliseconds = (timeout.as_millis() as f64).min(js_sys::Number::MAX_SAFE_INTEGER);
-            let timeout_signal = web_sys::AbortSignal::timeout_with_f64(milliseconds);
-            web_sys::AbortSignal::any(&js_sys::Array::of2(&cancel_signal, &timeout_signal))
-        }
-        None => cancel_signal,
-    };
+    let milliseconds = (resource.timeout.as_millis() as f64).min(js_sys::Number::MAX_SAFE_INTEGER);
+    let timeout_signal = web_sys::AbortSignal::timeout_with_f64(milliseconds);
+    let signal = web_sys::AbortSignal::any(&js_sys::Array::of2(&cancel_signal, &timeout_signal));
     init.set_signal(Some(&signal));
-
-    if let Some(ref bytes) = body_bytes {
-        let uint8array = js_sys::Uint8Array::from(bytes.as_slice());
-        init.set_body(uint8array.as_ref());
-    }
-
-    let url = parts.uri.to_string();
-    let request = web_sys::Request::new_with_str_and_init(&url, &init)
+    let request = web_sys::Request::new_with_str_and_init(resource.url.as_str(), &init)
         .map_err(|error| anyhow!("failed to create fetch Request: {error:?}"))?;
-
-    let request_headers = request.headers();
-    for (name, value) in &parts.headers {
-        let value_str = value
-            .to_str()
-            .map_err(|_| anyhow!("non-ASCII header value for {name}"))?;
-        request_headers
-            .set(name.as_str(), value_str)
-            .map_err(|error| anyhow!("failed to set header {name}: {error:?}"))?;
-    }
 
     let promise =
         global_fetch(&request).map_err(|error| anyhow!("fetch threw an error: {error:?}"))?;
@@ -187,7 +122,7 @@ async fn fetch(
         .map_err(|error| anyhow!("fetch result is not a Response: {error:?}"))?;
 
     let status = web_response.status();
-    let mut builder = maui_http_client::http::Response::builder().status(status);
+    let mut builder = Response::builder().status(status);
 
     // `Headers` is a JS iterable yielding `[name, value]` pairs.
     // `js_sys::Array::from` calls `Array.from()` which accepts any iterable.
@@ -225,18 +160,6 @@ async fn fetch(
     };
 
     builder.body(body).map_err(|error| anyhow!(error))
-}
-
-// Request bodies are buffered into memory because streaming uploads require
-// half-duplex Fetch support that browsers largely don't ship yet.
-async fn read_body_to_bytes(mut body: AsyncBody) -> anyhow::Result<Option<Vec<u8>>> {
-    let mut buffer = Vec::new();
-    body.read_to_end(&mut buffer).await?;
-    if buffer.is_empty() {
-        Ok(None)
-    } else {
-        Ok(Some(buffer))
-    }
 }
 
 const RESPONSE_BODY_CHANNEL_CAPACITY: usize = 8;

@@ -285,6 +285,28 @@ fn apps_keep_platform_sources_and_defaults_in_one_place() {
     let manifest = fs::read_to_string(app.join("Cargo.toml")).unwrap();
     assert!(!manifest.contains("default-features"));
     let config = manifest.parse::<toml::Table>().unwrap();
+    assert!(config.get("features").and_then(|f| f.get("http")).is_none());
+    assert!(
+        config["dependencies"]["maui"]["features"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f.as_str() == Some("plugins"))
+    );
+    let android =
+        fs::read_to_string(app.join("platforms/android/app/src/main/AndroidManifest.xml")).unwrap();
+    assert!(android.contains(r#"<uses-permission android:name="android.permission.INTERNET" />"#));
+    let ohos: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(app.join("platforms/ohos/entry/src/main/module.json5")).unwrap(),
+    )
+    .unwrap();
+    assert!(
+        ohos["module"]["requestPermissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["name"] == "ohos.permission.INTERNET")
+    );
     let settings = &config["package"]["metadata"]["maui"];
     assert_eq!(settings["window"]["width"].as_integer(), Some(500));
     assert!(app.join(settings["icon"].as_str().unwrap()).is_file());

@@ -12,7 +12,6 @@ packages_with_zed_notice = {
     "maui",
     "maui_bench_metrics",
     "maui_hello_web",
-    "maui_http_client",
     "maui_macros",
     "maui_platform",
     "maui_platform_apple",

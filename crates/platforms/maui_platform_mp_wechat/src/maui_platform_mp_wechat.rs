@@ -5,6 +5,8 @@ pub const MIN_VERSION: &str = "3.7.1";
 pub const WASM_TARGET: &str = "wasm32-wasip1";
 
 #[cfg(feature = "runtime")]
+mod http;
+#[cfg(feature = "runtime")]
 mod page;
 #[cfg(feature = "runtime")]
 mod platform;

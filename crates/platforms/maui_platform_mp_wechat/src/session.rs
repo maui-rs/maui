@@ -21,6 +21,8 @@ enum Signal {
     Cancel,
     Edit,
     Blur,
+    Download,
+    DownloadFailed,
     Clipboard,
 }
 
@@ -42,6 +44,8 @@ impl TryFrom<u32> for Signal {
             12 => Self::Cancel,
             13 => Self::Edit,
             14 => Self::Blur,
+            15 => Self::Download,
+            16 => Self::DownloadFailed,
             17 => Self::Clipboard,
             _ => return Err("invalid page event"),
         })
@@ -77,6 +81,7 @@ pub struct Session<P: Page> {
     state: State<P>,
     register: Register,
     input: Vec<u16>,
+    download: Option<(u32, Vec<u8>)>,
     output: Vec<u16>,
     keyboard: Option<String>,
 }
@@ -94,6 +99,7 @@ impl<P: Page> Session<P> {
             platform: PagePlatform::new(),
             state: State::New,
             input: Vec::new(),
+            download: None,
             output: Vec::new(),
             keyboard: None,
         }
@@ -106,6 +112,18 @@ impl<P: Page> Session<P> {
         }
         self.input.resize(units, 0);
         Some(&mut self.input)
+    }
+
+    /// Only the host may fill this buffer, immediately before the corresponding event.
+    #[doc(hidden)]
+    pub fn download_buffer(&mut self, id: u32, len: usize) -> Option<&mut [u8]> {
+        if !self.platform.downloads.accepts(id, len) {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(len).ok()?;
+        bytes.resize(len, 0);
+        Some(&mut self.download.insert((id, bytes)).1)
     }
 
     pub fn output(&self) -> &[u16] {
@@ -185,6 +203,7 @@ impl<P: Page> Session<P> {
             | Signal::Reject
             | Signal::Resize
             | Signal::Edit
+            | Signal::DownloadFailed
             | Signal::Clipboard => self.read()?,
             Signal::Load
             | Signal::Show
@@ -195,6 +214,7 @@ impl<P: Page> Session<P> {
             | Signal::Move
             | Signal::Release
             | Signal::Cancel
+            | Signal::Download
             | Signal::Blur => Value::Null,
         };
         let State::Ready(running) = &self.state else {
@@ -239,8 +259,28 @@ impl<P: Page> Session<P> {
                 b as i32,
                 data.as_str().map(str::to_owned),
             ),
+            Signal::Download => {
+                let result = self
+                    .download
+                    .take()
+                    .filter(|(id, _)| *id == a)
+                    .map(|(_, bytes)| (b, bytes))
+                    .ok_or_else(|| anyhow::anyhow!("missing response buffer"));
+                self.platform.downloads.finish(a, result);
+            }
+            Signal::DownloadFailed => {
+                self.platform.downloads.finish(
+                    a,
+                    Err(anyhow::anyhow!(
+                        "{}",
+                        data.as_str().unwrap_or("request failed")
+                    )),
+                );
+            }
             Signal::Unload => {
                 self.platform.clipboard.cancel_all();
+                self.download = None;
+                self.platform.downloads.close();
                 running.event(Event::Unloaded);
                 running.app.update(|cx| cx.shutdown());
                 self.platform.visible(false);
@@ -262,15 +302,20 @@ impl<P: Page> Session<P> {
         ));
         let calls = running.app.update(|cx| cx.global::<Host>().take_calls());
         let keyboard = self.platform.keyboard_text();
+        let downloads = self.platform.downloads.commands();
         let clipboard = self
             .platform
             .clipboard
             .start(|id, text| (id, json!({"id":id, "text":text})));
-        if calls.is_empty() && clipboard.is_none() && self.keyboard == keyboard {
+        if calls.is_empty()
+            && downloads.is_empty()
+            && clipboard.is_none()
+            && self.keyboard == keyboard
+        {
             return Ok(());
         }
         self.keyboard = keyboard;
-        let mut packet = json!({"keyboard":self.keyboard,"calls":calls});
+        let mut packet = json!({"keyboard":self.keyboard,"calls":calls,"downloads":downloads});
         let request = clipboard.map(|(id, value)| {
             packet["clipboard"] = value;
             id

@@ -644,11 +644,7 @@ impl<'a, 'measurement> BenchAppContext<'a, 'measurement> {
              ThreadedDispatcher; construct one with maui::bench_platform"
         );
         let asset_source = Arc::new(());
-        // Benchmark setup must not make accidental network requests. The
-        // production `BlockedHttpClient` reports them without enabling a
-        // configurable test double through `test-support`.
-        let http_client: Arc<dyn maui_http_client::HttpClient> =
-            Arc::new(maui_http_client::BlockedHttpClient::new());
+        let http_client = crate::http_client::offline_client();
         let app = App::new_app(platform, asset_source, http_client);
 
         Self {

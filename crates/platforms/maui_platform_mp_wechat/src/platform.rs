@@ -51,6 +51,7 @@ impl PlatformDisplay for Display {
 type Callback<F> = RefCell<Option<Box<F>>>;
 pub(crate) struct PagePlatform {
     pub(crate) clipboard: HostClipboard,
+    pub(crate) downloads: Arc<super::http::Downloads>,
     queue: Arc<Dispatcher>,
     pub(crate) drawing: RefCell<Frame>,
     editor: RefCell<Option<PlatformInputHandler>>,
@@ -108,6 +109,7 @@ impl PagePlatform {
         Rc::new_cyclic(|weak| Self {
             this: weak.clone(),
             clipboard: Default::default(),
+            downloads: Default::default(),
             drawing: RefCell::new(Frame::with_atlas(atlas.clone())),
             atlas,
             editor: Default::default(),
@@ -260,6 +262,10 @@ fn prompt<T>() -> oneshot::Receiver<Result<Option<T>>> {
 }
 
 impl Platform for PagePlatform {
+    fn http_client(&self) -> Arc<dyn maui::http_client::HttpClient> {
+        self.downloads.clone()
+    }
+
     fn platform_info(&self) -> PlatformInfo {
         PlatformInfo {
             os: OperatingSystem::Unknown,

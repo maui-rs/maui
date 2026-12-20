@@ -1,4 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />
     <application android:icon="@mipmap/maui_icon" android:label="${mauiAppName}" android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name="dev.maui.MainActivity"

@@ -5,9 +5,9 @@
 
 use futures::{AsyncReadExt as _, FutureExt as _};
 use maui::Platform as _;
-use maui_http_client::{AsyncBody, HttpClient as _, HttpRequestExt as _, http::Request};
-use maui_platform_web::{FetchHttpClient, WebPlatform};
-use std::{sync::Arc, time::Duration};
+use maui::http_client::HttpRequest;
+use maui_platform_web::WebPlatform;
+use std::time::Duration;
 use wasm_bindgen::prelude::*;
 
 fn main() {}
@@ -16,7 +16,7 @@ fn main() {}
 pub async fn test_worker_fetch(url: String) -> Result<(), JsValue> {
     let platform = WebPlatform::new(true);
     let foreground = platform.foreground_executor();
-    let client = Arc::new(FetchHttpClient::new(foreground.to_send()));
+    let client = platform.http_client();
     let background = foreground.background_executor();
     let main_thread = std::thread::current().id();
     let readers = (0..8).map(|_| {
@@ -27,7 +27,7 @@ pub async fn test_worker_fetch(url: String) -> Result<(), JsValue> {
                 std::thread::current().id() != main_thread,
                 "response body must be read on a real worker"
             );
-            let mut response = client.get(&url, Default::default(), true).await?;
+            let mut response = client.get(HttpRequest::new(&url)?).await?;
             let mut bytes = Vec::new();
             response.body_mut().read_to_end(&mut bytes).await?;
             anyhow::ensure!(bytes.len() == 32768 * 3, "response did not reach EOF");
@@ -55,14 +55,13 @@ pub async fn test_fetch_abort(url: String) -> Result<(), JsValue> {
 
     let platform = WebPlatform::new(true);
     let foreground = platform.foreground_executor();
-    let client = FetchHttpClient::new(foreground.to_send());
+    let client = platform.http_client();
     let background = foreground.background_executor();
     let test = async {
         {
-            let request = Request::get(format!("{url}/stalled-headers"))
-                .timeout(REQUEST_TIMEOUT)
-                .body(AsyncBody::empty())?;
-            let sending = client.send(request).fuse();
+            let mut request = HttpRequest::new(&format!("{url}/stalled-headers"))?;
+            request.timeout = REQUEST_TIMEOUT;
+            let sending = client.get(request).fuse();
             let deadline = background.timer(TEST_DEADLINE).fuse();
             futures::pin_mut!(sending, deadline);
             futures::select_biased! {
@@ -75,10 +74,9 @@ pub async fn test_fetch_abort(url: String) -> Result<(), JsValue> {
         }
 
         {
-            let request = Request::get(format!("{url}/stalled-body"))
-                .timeout(REQUEST_TIMEOUT)
-                .body(AsyncBody::empty())?;
-            let mut response = client.send(request).await?;
+            let mut request = HttpRequest::new(&format!("{url}/stalled-body"))?;
+            request.timeout = REQUEST_TIMEOUT;
+            let mut response = client.get(request).await?;
             let mut bytes = Vec::new();
             let error = {
                 let reading = response.body_mut().read_to_end(&mut bytes).fuse();
@@ -100,8 +98,8 @@ pub async fn test_fetch_abort(url: String) -> Result<(), JsValue> {
         }
 
         {
-            let request = Request::get(format!("{url}/dropped")).body(AsyncBody::empty())?;
-            let sending = client.send(request).fuse();
+            let request = HttpRequest::new(&format!("{url}/dropped"))?;
+            let sending = client.get(request).fuse();
             let fetch_started = background.timer(REQUEST_TIMEOUT).fuse();
             futures::pin_mut!(sending, fetch_started);
             futures::select_biased! {
@@ -114,9 +112,8 @@ pub async fn test_fetch_abort(url: String) -> Result<(), JsValue> {
         }
 
         {
-            let request =
-                Request::get(format!("{url}/dropped-before-fetch")).body(AsyncBody::empty())?;
-            let mut sending = client.send(request);
+            let request = HttpRequest::new(&format!("{url}/dropped-before-fetch"))?;
+            let mut sending = client.get(request);
             anyhow::ensure!(
                 futures::poll!(&mut sending).is_pending(),
                 "a request must not finish before Fetch starts"

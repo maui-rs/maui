@@ -83,7 +83,7 @@ impl TestApp {
             Some(ts) => TestPlatform::with_text_system(foreground_executor.clone(), ts),
             None => TestPlatform::new(foreground_executor.clone()),
         };
-        let http_client = maui_http_client::FakeHttpClient::with_404_response();
+        let http_client = crate::http_client::offline_client();
         let text_system = Arc::new(TextSystem::new(
             platform_text_system.unwrap_or_else(|| platform.text_system.clone()),
         ));

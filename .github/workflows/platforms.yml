@@ -93,7 +93,27 @@ jobs:
       - *checkout
       - *setup
       - run: rustup target add "$TARGET"
-      - run: cargo check --locked --target "$TARGET" -p "$BACKEND" -p maui_platform -p maui_plugin
+      - name: Install the OpenHarmony native SDK
+        if: matrix.os == 'ohos'
+        id: ohos
+        uses: openharmony-rs/setup-ohos-sdk@cfd996a9cff9e72a7e59827cb5424fcfae4ada3e
+        with:
+          version: '6.1'
+          components: native
+      - name: Check the mobile backend and its native TLS dependencies
+        env:
+          OHOS_NDK_HOME: ${{ steps.ohos.outputs.ohos_sdk_native }}
+        run: |
+          if [[ "$TARGET" == aarch64-linux-android ]]; then
+            bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+            export CC_aarch64_linux_android="$bin/aarch64-linux-android21-clang"
+            export AR_aarch64_linux_android="$bin/llvm-ar"
+          else
+            bin="$OHOS_NDK_HOME/llvm/bin"
+            export CC_aarch64_unknown_linux_ohos="$bin/aarch64-unknown-linux-ohos-clang"
+            export AR_aarch64_unknown_linux_ohos="$bin/llvm-ar"
+          fi
+          cargo check --locked --target "$TARGET" -p "$BACKEND" -p maui_platform -p maui_plugin
 
   linux:
     if: contains(fromJSON(inputs.plan).checks, 'linux')

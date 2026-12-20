@@ -1,10 +1,10 @@
 use maui::Application;
+#[cfg(not(target_family = "wasm"))]
 use std::sync::Arc;
 
 #[cfg(target_family = "wasm")]
 pub(crate) fn with_client(app: Application) -> Application {
-    let client = maui_platform_web::FetchHttpClient::new(app.foreground_executor().to_send());
-    app.with_http_client(Arc::new(client))
+    app
 }
 
 #[cfg(not(target_family = "wasm"))]
@@ -39,19 +39,19 @@ pub(crate) fn fixture_url(id: usize) -> String {
 }
 
 #[cfg(not(target_family = "wasm"))]
-fn fixture_client() -> Arc<dyn maui_http_client::HttpClient> {
-    use maui_http_client::{AsyncBody, FakeHttpClient, Response, StatusCode};
+fn fixture_client() -> Arc<dyn maui::http_client::HttpClient> {
+    use maui::http_client::{AsyncBody, HttpRequest, Response, StatusCode};
 
-    FakeHttpClient::create(|request| async move {
-        let uri = request.uri();
-        if uri.host() == Some("images.example")
+    Arc::new(|request: HttpRequest| async move {
+        let uri = request.url;
+        if uri.host_str() == Some("images.example")
             && let Some((_, content_type, bytes)) = IMAGES
                 .iter()
                 .find(|(name, _, _)| uri.path().strip_prefix('/') == Some(*name))
         {
             return Ok(Response::builder()
                 .header("content-type", *content_type)
-                .body(AsyncBody::from(*bytes))?);
+                .body(AsyncBody::from_bytes(*bytes))?);
         }
         Ok(Response::builder()
             .status(StatusCode::NOT_FOUND)
@@ -68,13 +68,14 @@ pub(crate) fn with_client(app: Application) -> Application {
 #[test]
 fn fixture_urls_are_distinct_cache_keys_for_bundled_images() -> anyhow::Result<()> {
     use futures::AsyncReadExt as _;
+    use maui::http_client::HttpRequest;
 
     let client = fixture_client();
     futures::executor::block_on(async {
         for (id, (_, content_type, expected)) in IMAGES.iter().enumerate() {
             let url = fixture_url(id);
             assert_ne!(url, fixture_url(id + IMAGES.len()));
-            let mut response = client.get(&url, ().into(), true).await?;
+            let mut response = client.get(HttpRequest::new(&url)?).await?;
             assert!(response.status().is_success());
             assert_eq!(response.headers()["content-type"], *content_type);
             let mut bytes = Vec::new();
@@ -82,9 +83,9 @@ fn fixture_urls_are_distinct_cache_keys_for_bundled_images() -> anyhow::Result<(
             assert_eq!(bytes.as_slice(), *expected);
         }
         let missing = client
-            .get("https://images.example/missing", ().into(), true)
+            .get(HttpRequest::new("https://images.example/missing")?)
             .await?;
-        assert_eq!(missing.status(), maui_http_client::StatusCode::NOT_FOUND);
+        assert_eq!(missing.status(), maui::http_client::StatusCode::NOT_FOUND);
         Ok(())
     })
 }

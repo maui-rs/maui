@@ -73,20 +73,19 @@ def main():
     print(f"Workspace ({len(members)}), separate packages: {', '.join(sorted(extras))}")
     target = "aarch64-apple-darwin"
     minimal = dependencies("maui", target, ["--no-default-features"])
-    if extra := minimal & {"rayon", "maui_http_client"}:
-        raise SystemExit(f"Unexpected minimal dependencies: {sorted(extra)}")
+    if "rayon" in minimal:
+        raise SystemExit("Unexpected rayon dependency in a minimal build")
     common = dependencies("maui", target, []) & members
     print(f"Core ({len(common)}): {', '.join(sorted(common))}")
     services = dependencies("maui", target, ["--features", "plugins"]) & members
     if services != common | {"maui_plugin"}:
         raise SystemExit(f"Unexpected service dependencies: {sorted(services)}")
-    http = dependencies("maui", target, ["--features", "http"]) & members
-    if "maui_http_client" not in http - common:
-        raise SystemExit("The HTTP client must be optional")
-    print(f"HTTP ({len(http)}): + {', '.join(sorted(http - common))}")
-    used = http.copy()
+    used = common.copy()
     for label, target, options in TARGETS:
         tree = dependencies("maui_platform", target, options)
+        native = not target.startswith("wasm32")
+        if ("ureq" in tree) != native:
+            raise SystemExit(f"Incorrect native HTTP backend for {label}")
         packages = tree & members
         used.update(packages)
         print(f"{label} ({len(packages)}): + {', '.join(sorted(packages - common))}")
@@ -115,7 +114,7 @@ def main():
             ui = dependencies("maui", target, ["--no-default-features"]) & members
             if drawing != ui | {"maui_renderer_webgl"}:
                 raise SystemExit(f"Unexpected WebGL dependencies: {sorted(drawing)}")
-            if extra := tree & {"wgpu", "web-sys", "wasm-bindgen"}:
+            if extra := tree & {"wgpu", "web-sys", "wasm-bindgen", "ureq"}:
                 raise SystemExit(f"Unexpected Mini Program dependencies: {sorted(extra)}")
             if packages != drawing | {package, "maui_plugin"}:
                 raise SystemExit(f"Unexpected WeChat dependencies: {sorted(packages)}")
