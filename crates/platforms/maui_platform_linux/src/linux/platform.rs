@@ -52,6 +52,33 @@ pub(crate) const KEYRING_LABEL: &str = "zed-github-account";
 const FILE_PICKER_PORTAL_MISSING: &str =
     "Couldn't open file picker due to missing xdg-desktop-portal implementation.";
 
+#[cfg(any(feature = "wayland", feature = "x11"))]
+fn file_picker_paths(
+    result: ashpd::Result<ashpd::desktop::file_chooser::SelectedFiles>,
+) -> anyhow::Result<Option<Vec<PathBuf>>> {
+    let selection = match result {
+        Ok(selection) => selection,
+        Err(ashpd::Error::Response(ashpd::desktop::ResponseError::Cancelled)) => return Ok(None),
+        Err(ashpd::Error::PortalNotFound(_)) => return Err(anyhow!(FILE_PICKER_PORTAL_MISSING)),
+        Err(error) => return Err(error.into()),
+    };
+    ensure!(
+        !selection.uris().is_empty(),
+        "The file picker returned no files"
+    );
+    // The path API must never silently drop a non-file URI from a selection.
+    let paths = selection
+        .uris()
+        .iter()
+        .map(|uri| {
+            url::Url::parse(uri.as_str())?
+                .to_file_path()
+                .map_err(|_| anyhow!("The file picker returned a non-local URI"))
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    Ok(Some(paths))
+}
+
 #[derive(Default)]
 pub(crate) struct PlatformHandlers {
     pub(crate) open_urls: Option<Box<dyn FnMut(Vec<String>)>>,
@@ -791,7 +818,10 @@ impl Platform for LinuxPlatform {
         let (done_tx, done_rx) = oneshot::channel();
 
         #[cfg(not(any(feature = "wayland", feature = "x11")))]
-        let _ = (done_tx.send(Ok(None)), options);
+        let _ = (
+            done_tx.send(Err(anyhow!("No graphical file picker available"))),
+            options,
+        );
 
         #[cfg(any(feature = "wayland", feature = "x11"))]
         let identifier = self.connection.borrow().window_identifier();
@@ -805,7 +835,7 @@ impl Platform for LinuxPlatform {
                     "Open File"
                 };
 
-                let request = match ashpd::desktop::file_chooser::OpenFileRequest::default()
+                let request = ashpd::desktop::file_chooser::OpenFileRequest::default()
                     .identifier(identifier.await)
                     .modal(true)
                     .title(title)
@@ -813,31 +843,8 @@ impl Platform for LinuxPlatform {
                     .multiple(options.multiple)
                     .directory(options.directories)
                     .send()
-                    .await
-                {
-                    Ok(request) => request,
-                    Err(err) => {
-                        let result = match err {
-                            ashpd::Error::PortalNotFound(_) => anyhow!(FILE_PICKER_PORTAL_MISSING),
-                            err => err.into(),
-                        };
-                        let _ = done_tx.send(Err(result));
-                        return;
-                    }
-                };
-
-                let result = match request.response() {
-                    Ok(response) => Ok(Some(
-                        response
-                            .uris()
-                            .iter()
-                            .filter_map(|uri: &ashpd::Uri| url::Url::parse(uri.as_str()).ok())
-                            .filter_map(|uri: url::Url| uri.to_file_path().ok())
-                            .collect::<Vec<_>>(),
-                    )),
-                    Err(ashpd::Error::Response(_)) => Ok(None),
-                    Err(e) => Err(e.into()),
-                };
+                    .await;
+                let result = file_picker_paths(request.and_then(|request| request.response()));
                 let _ = done_tx.send(result);
             })
             .detach();
@@ -852,7 +859,11 @@ impl Platform for LinuxPlatform {
         let (done_tx, done_rx) = oneshot::channel();
 
         #[cfg(not(any(feature = "wayland", feature = "x11")))]
-        let _ = (done_tx.send(Ok(None)), directory, suggested_name);
+        let _ = (
+            done_tx.send(Err(anyhow!("No graphical file picker available"))),
+            directory,
+            suggested_name,
+        );
 
         #[cfg(any(feature = "wayland", feature = "x11"))]
         let identifier = self.connection.borrow().window_identifier();
@@ -864,41 +875,22 @@ impl Platform for LinuxPlatform {
                 let suggested_name = suggested_name.map(|s| s.to_owned());
 
                 async move {
-                    let mut request_builder =
-                        ashpd::desktop::file_chooser::SaveFileRequest::default()
-                            .identifier(identifier.await)
-                            .modal(true)
-                            .title("Save File")
-                            .current_folder(directory)
-                            .expect("pathbuf should not be nul terminated");
-
-                    if let Some(suggested_name) = suggested_name {
-                        request_builder = request_builder.current_name(suggested_name.as_str());
-                    }
-
-                    let request = match request_builder.send().await {
-                        Ok(request) => request,
-                        Err(err) => {
-                            let result = match err {
-                                ashpd::Error::PortalNotFound(_) => {
-                                    anyhow!(FILE_PICKER_PORTAL_MISSING)
-                                }
-                                err => err.into(),
-                            };
-                            let _ = done_tx.send(Err(result));
-                            return;
+                    let request = ashpd::desktop::file_chooser::SaveFileRequest::default()
+                        .identifier(identifier.await)
+                        .modal(true)
+                        .title("Save File")
+                        .current_folder(directory);
+                    let selection = match request {
+                        Ok(mut request) => {
+                            if let Some(name) = suggested_name {
+                                request = request.current_name(name.as_str());
+                            }
+                            request.send().await.and_then(|request| request.response())
                         }
+                        Err(error) => Err(error),
                     };
-
-                    let result = match request.response() {
-                        Ok(response) => Ok(response
-                            .uris()
-                            .first()
-                            .and_then(|uri: &ashpd::Uri| url::Url::parse(uri.as_str()).ok())
-                            .and_then(|uri: url::Url| uri.to_file_path().ok())),
-                        Err(ashpd::Error::Response(_)) => Ok(None),
-                        Err(e) => Err(e.into()),
-                    };
+                    let result = file_picker_paths(selection)
+                        .map(|paths| paths.and_then(|paths| paths.into_iter().next()));
                     let _ = done_tx.send(result);
                 }
             })
@@ -1717,6 +1709,16 @@ async fn await_idle_sleep_prevention(
 mod tests {
     use super::*;
     use maui::{Point, px};
+
+    #[cfg(any(feature = "wayland", feature = "x11"))]
+    #[test]
+    fn only_explicit_file_picker_cancellation_returns_none() {
+        use ashpd::desktop::ResponseError;
+        let cancel = ashpd::Error::Response(ResponseError::Cancelled);
+        assert_eq!(file_picker_paths(Err(cancel)).unwrap(), None);
+        let failure = ashpd::Error::Response(ResponseError::Other);
+        assert!(file_picker_paths(Err(failure)).is_err());
+    }
 
     #[test]
     fn power_mode_callbacks_can_reenter_and_replace_themselves() -> anyhow::Result<()> {
