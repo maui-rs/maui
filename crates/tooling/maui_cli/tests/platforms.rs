@@ -953,14 +953,19 @@ fn plugin_workspace_versions_and_publication_order_stay_together() {
     assert!(!run(&root, &["version", "invalid"]).status.success());
     assert_eq!(fs::read_to_string(&file).unwrap(), original);
     let first: toml::Table = original.parse().unwrap();
-    let deps = &first["workspace"]["dependencies"];
+    let workspace = &first["workspace"];
+    assert_eq!(workspace["package"]["version"].as_str(), Some("0.1.0"));
+    let deps = &workspace["dependencies"];
     assert_eq!(deps["maui_plugin"]["version"].as_str(), Some(">=0.9.2"));
-    assert_eq!(deps["phone_api"]["version"].as_str(), Some(">=0.9.2"));
+    let members = ["phone_api", "phone_ios", "phone_android", "phone_mp_wechat"];
+    for member in members {
+        assert_eq!(deps[member]["version"].as_str(), Some(">=0.1.0"));
+    }
     ok(&root, &["version", "1.2.3"]);
     let updated: toml::Table = fs::read_to_string(&file).unwrap().parse().unwrap();
     let deps = &updated["workspace"]["dependencies"];
     assert_eq!(deps["maui_plugin"]["version"].as_str(), Some(">=0.9.2"));
-    for member in ["phone_api", "phone_ios", "phone_android", "phone_mp_wechat"] {
+    for member in members {
         assert_eq!(deps[member]["version"].as_str(), Some(">=1.2.3"));
     }
     let plan = ok(&root, &["publish", "--plan"]);

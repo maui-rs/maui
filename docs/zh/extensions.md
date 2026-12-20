@@ -106,10 +106,10 @@ phone_info = "custom_info"
 
 ### 发布插件 {#publish}
 
-在插件根目录设置版本并检查发布顺序。
+新插件的初始版本为 `0.1.0`。在插件根目录更新版本并检查发布顺序。
 
 ```sh
-maui version 0.9.2
+maui version 0.1.1
 maui publish --plan
 ```
 

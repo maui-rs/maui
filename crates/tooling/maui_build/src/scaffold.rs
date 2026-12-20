@@ -4,7 +4,7 @@ use std::{fs, io::Write, path::Path};
 const HOSTS: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/hosts.rs"));
 
 /// Starting version for new apps and plugins, independent of SDK releases.
-pub const DEFAULT_PROJECT_VERSION: &str = "0.9.2";
+pub const DEFAULT_PROJECT_VERSION: &str = "0.1.0";
 
 /// Only called on a newly created project. Builds never rewrite these sources.
 pub fn scaffold(dir: &Path, name: &str, version: &str, selected: &[Platform]) -> Result<()> {
