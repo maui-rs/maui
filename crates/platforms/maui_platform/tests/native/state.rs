@@ -145,6 +145,16 @@ async fn minimize_and_reactivate(handle: WindowHandle<EmptyView>, cx: &mut Async
         .update(cx, |_, window, _| (window.bounds(), window.is_maximized()))
         .unwrap();
     minimize(handle, cx).await;
+    // A Dock tile can change the usable screen area while the window is hidden.
+    let minimized_area = if cfg!(target_os = "macos") && was_maximized {
+        handle
+            .update(cx, |_, window, cx| {
+                window.display(cx).map(|d| d.visible_bounds())
+            })
+            .unwrap()
+    } else {
+        None
+    };
     cfg_select! {
         target_os = "macos" => {
             // SAFETY: This notification is available on every supported macOS.
@@ -170,15 +180,23 @@ async fn minimize_and_reactivate(handle: WindowHandle<EmptyView>, cx: &mut Async
         })
         .unwrap();
     let (restored, maximized, work_area) = frame.await.unwrap();
-    assert_eq!(restored, initial);
-    // macOS derives is_maximized from the current visible screen size. The
-    // Dock can change that size when adding/removing a minimized window.
-    let expected = if cfg!(target_os = "macos") {
-        restored.size == work_area.expect("restored window has a display").size
+    if cfg!(target_os = "macos") {
+        let visible = work_area.expect("restored window has a display");
+        if was_maximized {
+            // AppKit can fit a zoomed window to the work area before the Dock
+            // removes the tile. Accept only exact frames observed in this transition.
+            assert!(
+                restored == initial || Some(restored) == minimized_area || restored == visible,
+                "unexpected restored frame {restored:?}, initial {initial:?}, minimized area {minimized_area:?}, visible area {visible:?}"
+            );
+        } else {
+            assert_eq!(restored, initial);
+        }
+        assert_eq!(maximized, restored.size == visible.size);
     } else {
-        was_maximized
-    };
-    assert_eq!(maximized, expected);
+        assert_eq!(restored, initial);
+        assert_eq!(maximized, was_maximized);
+    }
 }
 
 #[test(window_manager)]
