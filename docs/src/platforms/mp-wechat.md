@@ -37,6 +37,8 @@ Use `img` for images and `svg().data(…)` for tinted icons. Register shared
 assets in `Page::configure` with `Application::with_assets`. WeChat Canvas
 draws text with fonts available on the device. Look up Rust plugin services with `cx.service()` in each page.
 
+[Remote images](../app/platform-projects.md#remote-images) load through `wx.request`. Unloading a page cancels its pending downloads.
+
 ## Pages and subpackages {#pages}
 
 Declare routes in `pages` or `subPackages` in `platforms/mp-wechat/app.json`. MAUI generates an entry for each page without host files. For custom pages provide both JS and WXML. Independent subpackages need their own pages and runtime.

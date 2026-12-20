@@ -20,7 +20,7 @@ maui plugins
 cargo test
 ```
 
-The template generates Rust implementations for all nine targets. Use `--platforms=ios,android,ohos` to select a subset. iOS and iPadOS share `ios`. WeChat Mini Programs also get a TypeScript adapter. See [native plugins](./native-plugins.md) for platform APIs.
+The template generates Rust implementations for all targets. Use `--platforms=ios,android,ohos` to select a subset. iOS and iPadOS share `ios`. Apple TV and Apple Watch use `tvos` and `watchos`. HarmonyOS phones, tablets, PCs and smartwatches share `ohos`. WeChat Mini Programs also get a TypeScript adapter. See [native plugins](./native-plugins.md) for platform APIs.
 
 ## Use the plugin {#services}
 
@@ -120,7 +120,8 @@ Add descriptions and licenses. When ready, set `publish = true` in the root `Car
 
 ```sh
 maui plugins
-maui plugins --platform ohos --min-version 22 --json
+maui plugins --platform ohos --json
+maui plugins --platform ohos --wearable --json
 ```
 
 | Result        | Meaning                                                         |

@@ -7,7 +7,9 @@ description: "使用 MAUI CLI 生成 HarmonyOS HAP 和上架用的 APP 包。"
 
 [English](../../src/platforms/harmonyos.md) · 简体中文
 
-MAUI 支持 **API 22+**，当前 CLI 仅打包 **arm64**（64 位 ARM）应用。安装 HarmonyOS SDK 与 DevEco 工具链。自定义安装时把 `DEVECO_HOME` 指向包含 `tools/` 和 `sdk/` 的目录，可用 `DEVECO_SDK_HOME` 单独指定 SDK 目录。
+手机、平板和 PC 支持 **API 22+**，[智能手表](#wearable)支持 **API 20+**。CLI 目前打包 **arm64** 应用。
+
+安装 HarmonyOS SDK 与 DevEco 工具链。自定义安装时把 `DEVECO_HOME` 指向包含 `tools/` 和 `sdk/` 的目录，可用 `DEVECO_SDK_HOME` 单独指定 SDK 目录。
 
 ## 构建与运行 {#window}
 
@@ -20,6 +22,21 @@ maui run ohos
 ```
 
 在 `platforms/ohos/AppScope/app.json5` 修改应用包名。在 `entry/src/main/module.json5` 中修改权限和启动 Ability。`maui run ohos` 读取 `mainElement`。MAUI 调用 OHPM 和 Hvigor，产物位于 `build/ohos/`。HAP 用于通过 HDC 安装，APP 用于提交至 AppGallery Connect。
+
+默认的 `module.deviceTypes` 为 `["phone", "tablet", "2in1"]`，其中 `2in1` 对应 PC。可在 `platforms/ohos/entry/src/main/module.json5` 中缩小设备范围。PC 支持调整窗口大小、键盘、鼠标和滚轮。
+
+## 智能手表 {#wearable}
+
+使用 `--wearable` 为搭载完整 HarmonyOS 的智能手表（**API 20+**）单独打包。轻量设备 `liteWearable` 不在支持范围内。
+
+```sh
+maui build ohos --wearable
+maui run ohos --wearable -d DEVICE_ID
+```
+
+产物位于 `build/ohos/wearable/`。构建时仅在临时工程中将 `deviceTypes` 设为 `["wearable"]`。应用和插件共用 `ohos`。运行 `maui platform check ohos --wearable` 检查[插件要求](../native-plugins.md#ohos)。
+
+默认模板将内容放在圆屏内接正方形中，表冠转动产生滚动事件。需要铺满屏幕时可调整 `platforms/ohos/entry/src/main/ets/pages/Index.ets`。
 
 ## 签名 {#signing}
 

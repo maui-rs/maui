@@ -47,13 +47,13 @@ python3 crates/interop/maui_ffi/examples/counter.py target/debug/libmaui_ffi.dyl
 - `MAUI_REVISION_CONFLICT` 表示界面已更新。用 `maui_window_revision` 和 `maui_read_text` 读取最新状态，重新生成指令批次。
 - `maui_activate` 返回 `MAUI_QUEUE_FULL` 时，先读取待处理事件再重试。收到 `MAUI_OVERFLOW` 表示原生事件可能丢失，请重新同步状态。
 
-## iOS / iPadOS {#ios}
+## iOS / iPadOS、tvOS 和 watchOS {#ios}
 
-`native` 也支持 iOS 应用主入口。将 `maui_ffi` 静态链接进应用，采用 MAUI 的场景配置，在主线程由 `maui_window_run` 启动 UIKit。仅在应用启动时调用一次。若已有 UIKit 事件循环，不能再启动第二个。
+启用 `native`，静态链接 `maui_ffi`，并使用 MAUI 对应平台模板中的 `Info.plist`。应用启动时在主线程调用一次 `maui_window_run`。它会在 iOS 和 tvOS 上启动 UIKit，在 watchOS 上启动手表应用。已有事件循环的应用可[嵌入视图](#embed)。
 
 ## 嵌入已有 MAUI 应用 {#embed}
 
-在 Rust 应用的 `maui_ffi` 依赖中启用 `view`，即可在桌面、iOS、Android、HarmonyOS 和 Web 中显示外部 UI。用 `maui_window_create` 获取句柄，在应用的 UI 线程上绑定一次。
+在 Rust 应用的 `maui_ffi` 依赖中启用 `view`，即可在桌面、iOS、tvOS、watchOS、Android、HarmonyOS 和 Web 中显示外部 UI。用 `maui_window_create` 获取句柄，在应用的 UI 线程上绑定一次。
 
 ```rust
 fn external_ui(id: u64, cx: &mut maui::App) -> maui::Entity<maui_ffi::ForeignView> {

@@ -35,6 +35,8 @@
 - [FreeBSD](./platforms/freebsd.md)
 - [浏览器](./platforms/web.md)
 - [iOS / iPadOS](./platforms/ios.md)
+- [tvOS](./platforms/tvos.md)
+- [watchOS](./platforms/watchos.md)
 - [Android](./platforms/android.md)
 - [HarmonyOS](./platforms/harmonyos.md)
 - [微信小程序](./platforms/mp-wechat.md)

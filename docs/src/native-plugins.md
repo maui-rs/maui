@@ -10,7 +10,7 @@ English · [简体中文](../zh/native-plugins.md)
 From your MAUI app directory, create and add a device information plugin. Select the targets you need.
 
 ```sh
-maui create -t plugin ../phone_info --native --platforms=ios,macos,android,ohos,mp-wechat
+maui create -t plugin ../phone_info --native --platforms=ios,macos,tvos,watchos,android,ohos,mp-wechat
 maui add --path ../phone_info
 maui plugins
 ```
@@ -22,9 +22,9 @@ For the app's own startup code and permissions, see
 [Basic Configuration](./app/platform-projects.md).
 With [`--federated`](./extensions.md#platform-dependencies), each platform directory has its own `Cargo.toml` and ships its native files in that crate.
 
-## iOS / iPadOS and macOS {#apple}
+## Apple platforms {#apple}
 
-In `platforms/ios/` or `platforms/macos/`, edit the Swift files in `Sources/` and manage dependencies in `Package.swift`. With Xcode installed, `maui build` and [`maui build ios`](./platforms/ios.md#build) compile and link a static Swift library for the selected architecture.
+Edit the Swift files in `Sources/` under `platforms/ios/`, `platforms/macos/`, `platforms/tvos/` or `platforms/watchos/`. Each directory has its own `Package.swift`. MAUI builds and links the Swift package for the selected target. Check availability before calling device-specific APIs.
 
 ## Android {#android}
 
@@ -38,7 +38,18 @@ maui plugins --platform android --export mauiAndroid
 
 ## HarmonyOS {#ohos}
 
-`maui build ohos` links the Rust plugin into the application library and invokes Hvigor. The template reads the API level through the NDK in `platforms/ohos/mod.rs`. MAUI supports HarmonyOS API 22+.
+Phones, tablets, PCs and [smartwatches](./platforms/harmonyos.md#wearable) share `ohos`. The template reads the API level through the NDK in `platforms/ohos/mod.rs`.
+
+Omit `devices` to support phones, tablets and PCs (API 22+) and smartwatches (API 20+). To restrict support, list each device type and its **minimum compatible API level**. This plugin supports phones and smartwatches.
+
+```toml
+[package.metadata.maui.plugin.ohos]
+devices = { phone = "22", wearable = "20" }
+```
+
+The same package registers this plugin on phones and skips it on tablets and PCs. Apps can check availability with `cx.service`. Plugins can call `maui_plugin::ohos::device_type()` to identify the device. Use `tablet` for tablets and `2in1` for PCs.
+
+MAUI checks permissions and the minimum compatible version (`compatibleSdkVersion`) per package. Plugin requirements leave `targetSdkVersion` unchanged. A watch-only plugin adds no permission requirements to the regular package. Use `min-version` instead of `devices` when all four types share one minimum.
 
 ## WeChat Mini Programs {#mp-wechat}
 

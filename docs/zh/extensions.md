@@ -20,7 +20,7 @@ maui plugins
 cargo test
 ```
 
-默认生成全部九个平台的 Rust 实现。用 `--platforms=ios,android,ohos` 限定范围。iOS 和 iPadOS 共用 `ios`。微信小程序还会生成 TypeScript 适配器。接入原生能力请看[原生插件接入](./native-plugins.md)。
+默认生成所有平台的 Rust 实现。用 `--platforms=ios,android,ohos` 限定范围。iOS 和 iPadOS 共用 `ios`。Apple TV 和 Apple Watch 分别使用 `tvos` 和 `watchos`。HarmonyOS 手机、平板、PC 和智能手表共用 `ohos`。微信小程序还会生成 TypeScript 适配器。接入原生能力请看[原生插件接入](./native-plugins.md)。
 
 ## 在应用中调用 {#services}
 
@@ -119,7 +119,8 @@ maui publish --plan
 
 ```sh
 maui plugins
-maui plugins --platform ohos --min-version 22 --json
+maui plugins --platform ohos --json
+maui plugins --platform ohos --wearable --json
 ```
 
 | 结果          | 含义                                      |

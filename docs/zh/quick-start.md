@@ -24,7 +24,7 @@ maui run
 
 ## 2. 修改计数器 {#write-main}
 
-关闭窗口，打开 `src/ui.rs`。在 `Counter::increment` 中将 `self.0 += 1` 改为 `self.0 += 2`，再执行 `maui run`。现在每次点击计数加二。
+关闭窗口，打开 `src/ui.rs`。在 `Counter::increment` 中将 `self.count += 1` 改为 `self.count += 2`，再执行 `maui run`。现在每次点击计数加二。
 
 点击回调修改计数后会调用 `cx.notify()`。MAUI 再次调用 [`Render`](./concepts/views-elements.md#shared-view) 显示新值。所有平台共用这份视图。
 
@@ -48,13 +48,16 @@ resizable = true
 
 执行 `maui build --release` 构建优化后的桌面程序。要尝试其他平台，请先安装对应 SDK，再在 `hello_maui` 目录执行相应命令。
 
-| 平台                                   | 命令                   |
-| -------------------------------------- | ---------------------- |
-| [Android](./platforms/android.md)      | `maui run android`     |
-| [iOS / iPadOS](./platforms/ios.md)     | `maui run ios`         |
-| [HarmonyOS](./platforms/harmonyos.md)  | `maui run ohos`        |
-| [浏览器](./platforms/web.md)           | `maui run web`         |
-| [微信小程序](./platforms/mp-wechat.md) | `maui build mp-wechat` |
+| 平台                                                    | 命令                       |
+| ------------------------------------------------------- | -------------------------- |
+| [Android](./platforms/android.md)                       | `maui run android`         |
+| [iOS / iPadOS](./platforms/ios.md)                      | `maui run ios`             |
+| [tvOS](./platforms/tvos.md)                             | `maui run tvos`            |
+| [watchOS](./platforms/watchos.md)                       | `maui run watchos`         |
+| [HarmonyOS](./platforms/harmonyos.md)                   | `maui run ohos`            |
+| [HarmonyOS 智能手表](./platforms/harmonyos.md#wearable) | `maui run ohos --wearable` |
+| [浏览器](./platforms/web.md)                            | `maui run web`             |
+| [微信小程序](./platforms/mp-wechat.md)                  | `maui build mp-wechat`     |
 
 用 `maui doctor android` 检查环境，将 `android` 换成你的目标平台。`run` 和 `build` 会通过 rustup 安装缺少的 Rust 编译目标。
 

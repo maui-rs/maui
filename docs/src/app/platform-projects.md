@@ -7,7 +7,7 @@ description: Find the files that control each platform's window, icon, permissio
 
 English · [简体中文](../../zh/app/platform-projects.md)
 
-`maui new` and `maui create` generate editable manifests and entry points for your chosen platforms. Edit the shared view in `src/ui.rs` and app initialization in `launch` in `src/lib.rs`. Desktop, iOS and Web call it from `src/main.rs`. Android and HarmonyOS use native hosts. WeChat has its own page entry point.
+`maui new` and `maui create` generate editable manifests and entry points for your chosen platforms. Edit the shared view in `src/ui.rs` and app initialization in `launch` in `src/lib.rs`. Desktop, iOS, tvOS, watchOS and Web call it from `src/main.rs`. Android and HarmonyOS use native hosts. WeChat has its own page entry point.
 
 ## Add a platform or restore missing files {#init}
 
@@ -64,19 +64,25 @@ Paths are relative to the app's `platforms/<platform>/` folder. Declare the
 capability or usage description in the manifest. Request runtime permissions
 in code when the platform requires it.
 
-| Platform             | Configuration and resources                                 | Startup and events                                 |
-| -------------------- | ----------------------------------------------------------- | -------------------------------------------------- |
-| macOS                | `Info.plist`, `Entitlements.plist`                          | Rust `launch`, as in the [example](#macos-example) |
-| Windows              | `AppxManifest.xml` for MSIX                                 | Rust `launch` and window callbacks                 |
-| Linux                | `app.desktop`                                               | Rust `launch` and window callbacks                 |
-| FreeBSD              | `app.desktop`                                               | Rust `launch` and window callbacks                 |
-| iOS / iPadOS         | `Info.plist`, optional `Entitlements.plist` for device IPAs | Subscribe to `cx.on_app_lifecycle` in `launch`     |
-| Android              | `app/src/main/AndroidManifest.xml`                          | `app/src/main/kotlin/dev/maui/MainActivity.kt`     |
-| HarmonyOS            | `AppScope/app.json5` and `entry/src/main/module.json5`      | `entry/src/main/ets/entryability/EntryAbility.ets` |
-| Web                  | `index.html`                                                | Page scripts and Rust `launch`                     |
-| WeChat Mini Programs | `app.json` and `project.config.json`                        | `app.js` and `Page::event` in `wasm/lib.rs`        |
+| Platform                    | Configuration and resources                                 | Startup and events                                 |
+| --------------------------- | ----------------------------------------------------------- | -------------------------------------------------- |
+| macOS                       | `Info.plist`, `Entitlements.plist`                          | Rust `launch`, as in the [example](#macos-example) |
+| Windows                     | `AppxManifest.xml` for MSIX                                 | Rust `launch` and window callbacks                 |
+| Linux                       | `app.desktop`                                               | Rust `launch` and window callbacks                 |
+| FreeBSD                     | `app.desktop`                                               | Rust `launch` and window callbacks                 |
+| iOS / iPadOS, tvOS, watchOS | `Info.plist`, optional `Entitlements.plist` for device IPAs | Subscribe to `cx.on_app_lifecycle` in `launch`     |
+| Android                     | `app/src/main/AndroidManifest.xml`                          | `app/src/main/kotlin/dev/maui/MainActivity.kt`     |
+| HarmonyOS                   | `AppScope/app.json5` and `entry/src/main/module.json5`      | `entry/src/main/ets/entryability/EntryAbility.ets` |
+| Web                         | `index.html`                                                | Page scripts and Rust `launch`                     |
+| WeChat Mini Programs        | `app.json` and `project.config.json`                        | `app.js` and `Page::event` in `wasm/lib.rs`        |
 
 Keep signing keys outside your project. Web and MSIX packages include only supported static resources. Use a [native plugin](../native-plugins.md#apple) to add a Swift service.
+
+## Remote images {#remote-images}
+
+Use `img("https://example.com/photo.png")` to load a remote image. Downloads have a 32 MiB size limit and a 60-second timeout. To reuse your app’s network settings, supply a client with `Application::with_http_client`.
+
+New projects declare `android.permission.INTERNET` on Android and `ohos.permission.INTERNET` on HarmonyOS. Browsers enforce CORS for cross-origin images. In WeChat, add the image host to the list of allowed `request` domains.
 
 ## Declare permissions {#permissions}
 

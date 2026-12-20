@@ -478,6 +478,8 @@ test("guide readers can build with MAUI without running repository scripts", asy
   for (const locale of ["", "zh/"]) {
     for (const path of [
       "platforms/ios/",
+      "platforms/tvos/",
+      "platforms/watchos/",
       "platforms/android/",
       "platforms/harmonyos/",
       "platforms/mp-wechat/",
@@ -490,6 +492,11 @@ test("guide readers can build with MAUI without running repository scripts", asy
         /script\/sync-lockfile|build-simulator\.sh|rustup target add/,
       );
       if (path === "platforms/ios/") assert.match(text, /maui build ios/);
+      if (path === "platforms/tvos/") assert.match(text, /maui build tvos/);
+      if (path === "platforms/watchos/")
+        assert.match(text, /maui build watchos/);
+      if (path === "platforms/harmonyos/")
+        assert.match(text, /maui build ohos --wearable/);
     }
     const quickStart = await renderedGuide(locale, "");
     assert.match(quickStart, /maui build --release/);
