@@ -331,13 +331,17 @@ impl BackgroundExecutor {
         Task(TaskState::Spawned(task))
     }
 
-    /// Spawns a future on a dedicated realtime thread for audio processing.
+    /// Use a realtime thread where available. Event-loop hosts instead poll
+    /// at high priority, without a blocking receiver or timing guarantees.
     #[track_caller]
     pub fn spawn_realtime<F>(&self, future: F) -> Task<F::Output>
     where
         F: Future + Send + 'static,
         F::Output: Send + 'static,
     {
+        if !self.scheduler.supports_realtime_threads() {
+            return self.spawn_with_priority(Priority::High, future);
+        }
         let location = Location::caller();
         let (tx, rx) = flume::bounded::<async_task::Runnable<RunnableMeta>>(1);
 

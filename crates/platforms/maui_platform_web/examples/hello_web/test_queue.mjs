@@ -89,6 +89,16 @@ try {
             if (!crossOriginIsolated) throw new Error("Shared-memory isolation headers are required");
             const fixture = await import("/queue-test.js");
             await fixture.default();
+            const threaded = await fixture.executor_probe();
+            if (threaded !== 7) throw new Error("Worker dispatch failed: " + threaded);
+            const WorkerClass = globalThis.Worker;
+            try {
+                globalThis.Worker = class { constructor() { throw new Error("Worker blocked by host"); } };
+                const fallback = await fixture.executor_probe();
+                if (fallback !== 4) throw new Error("Cooperative dispatch failed: " + fallback);
+            } finally {
+                globalThis.Worker = WorkerClass;
+            }
             let trapped = false;
             try { fixture.forbidden_main_thread_wait(); }
             catch (error) { trapped = error instanceof WebAssembly.RuntimeError; }

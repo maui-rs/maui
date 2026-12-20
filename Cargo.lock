@@ -2922,7 +2922,6 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-core-video",
  "objc2-metal 0.3.2",
- "parking",
  "parking_lot",
  "pin-project",
  "pollster 1.0.3",
@@ -2952,7 +2951,6 @@ dependencies = [
  "url",
  "usvg",
  "uuid",
- "waker-fn",
  "wasm-bindgen",
  "web-sys",
  "web-time",
@@ -3180,6 +3178,7 @@ dependencies = [
  "maui",
  "maui_foundation",
  "maui_renderer_wgpu",
+ "maui_scheduler",
  "memmap2",
  "notify-rust",
  "oo7",
@@ -3246,6 +3245,7 @@ dependencies = [
  "futures",
  "maui",
  "maui_renderer_webgl",
+ "maui_scheduler",
  "raw-window-handle",
  "serde_json",
  "unicode-bidi",
@@ -3287,7 +3287,6 @@ dependencies = [
  "uuid",
  "wasm-bindgen",
  "wasm-bindgen-futures",
- "wasm_thread",
  "web-sys",
  "web-time",
 ]
@@ -3417,9 +3416,10 @@ dependencies = [
  "backtrace",
  "flume",
  "futures",
+ "parking",
  "parking_lot",
  "rand 0.9.5",
- "wasm_thread",
+ "waker-fn",
  "web-time",
 ]
 
@@ -6115,17 +6115,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3f9dca005e69bf015e45577e415b9af8c67e8ee3c0e38b5b0add5aa92581ed5c"
 dependencies = [
  "leb128fmt",
-]
-
-[[package]]
-name = "wasm_thread"
-version = "0.3.3"
-source = "git+https://github.com/zed-industries/wasm_thread?rev=0cf96c7708dfb97ccf3da50347e25edcf75d6937#0cf96c7708dfb97ccf3da50347e25edcf75d6937"
-dependencies = [
- "futures",
- "js-sys",
- "wasm-bindgen",
- "web-sys",
 ]
 
 [[package]]
