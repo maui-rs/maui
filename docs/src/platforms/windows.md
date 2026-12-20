@@ -15,44 +15,31 @@ Use [Windows 10 or later](https://doc.rust-lang.org/rustc/platform-support.html)
 
 ## System dependencies {#system-dependencies}
 
-1. Use the [Visual Studio Installer](https://visualstudio.microsoft.com/downloads/)
-   to install **Desktop development with C++** in Visual Studio or
-   [Build Tools for Visual Studio](https://visualstudio.microsoft.com/visual-cpp-build-tools/).
-   Select the MSVC C++ tools for your target architecture and a Windows 10 or
-   Windows 11 SDK.
+1. In the [Visual Studio Installer](https://visualstudio.microsoft.com/downloads/), select **Desktop development with C++** for Visual Studio or [Build Tools for Visual Studio](https://visualstudio.microsoft.com/visual-cpp-build-tools/). Include MSVC for your target architecture and the Windows 10 or 11 SDK.
 
-   If you downloaded `vs_BuildTools.exe`, select the workload by running this
-   command from your download folder in PowerShell:
+   If you downloaded `vs_BuildTools.exe`, you can install the workload from the download folder in PowerShell.
 
    ```powershell
    .\vs_BuildTools.exe --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended
    ```
 
-2. Open the matching **Developer PowerShell** or **Native Tools Command Prompt**
-   from the Start menu so the MSVC tools are available.
-3. [Install or update stable Rust](../quick-start.md#create-a-project), then check
-   the active toolchain and linker in your developer shell:
+2. From the Start menu, open **Developer PowerShell** or **Native Tools Command Prompt** for your target architecture.
+3. [Install or update Rust](../quick-start.md#create-a-project), then check the toolchain and linker.
 
    ```sh
    rustc -vV
    where.exe link.exe
    ```
 
-   The `host` line should show `x86_64-pc-windows-msvc` or
-   `aarch64-pc-windows-msvc` for a native build. Check that the first `link.exe`
-   result is under your Visual Studio or Build Tools installation, not a Git or
-   MSYS folder. These steps don't cover the GNU toolchain.
+   For a native build, `host` should be `x86_64-pc-windows-msvc` or `aarch64-pc-windows-msvc`. The first `link.exe` should come from Visual Studio or Build Tools.
 
 ## `maui_platform` features {#maui-platform-features}
 
-Use `maui_platform` without extra features for Win32 windows, Direct3D 11
-graphics, and DirectWrite text. `font-kit` has no effect on Windows.
+`maui_platform` uses Win32 for windows, Direct3D 11 for graphics, and DirectWrite for text. No extra features are required.
 
 ## Platform notes {#platform-notes}
 
-Use a GPU and driver that support Direct3D 11. For a native `--release` build,
-MAUI uses the Windows SDK's `fxc.exe` to compile and embed shaders. A default
-debug build does not use `fxc.exe` at build time.
+On Windows, both debug and release builds use the Windows SDK’s `fxc.exe` to compile shaders by default. If MAUI can’t find it, set `MAUI_FXC_PATH` to the full path to `fxc.exe`.
 
 ## Build and package {#package}
 

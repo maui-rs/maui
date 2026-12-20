@@ -22,7 +22,7 @@ maui run macos
 
 ## Default features {#maui-platform-features}
 
-The app template uses the `maui_platform` defaults. The `font-kit` feature renders text and `runtime_shaders` compiles Metal shaders when the renderer starts.
+MAUI renders text with Core Text. The app template enables `runtime_shaders` to compile Metal shaders when the renderer starts.
 
 ## Compile shaders at build time {#platform-notes}
 

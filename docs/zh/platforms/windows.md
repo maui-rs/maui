@@ -7,7 +7,7 @@ description: "配置 MSVC、Windows SDK 和 Direct3D 11。"
 
 [English](../../src/platforms/windows.md) · 简体中文
 
-通过 Visual Studio 或独立生成工具安装 C++ 工具链。
+安装 MSVC C++ 生成工具和 Windows SDK 以构建 MAUI 应用。
 
 ## 支持的版本 {#supported-versions}
 
@@ -15,28 +15,31 @@ description: "配置 MSVC、Windows SDK 和 Direct3D 11。"
 
 ## 系统依赖 {#system-dependencies}
 
-在 [Visual Studio Installer](https://visualstudio.microsoft.com/downloads/) 中安装“使用 C++ 的桌面开发”、目标架构的 MSVC 和 Windows 10 或 11 SDK。也可在下载目录的 PowerShell 执行安装命令。
+1. 在 [Visual Studio Installer](https://visualstudio.microsoft.com/downloads/) 中，为 Visual Studio 或 [Visual Studio 生成工具](https://visualstudio.microsoft.com/visual-cpp-build-tools/) 选择“使用 C++ 的桌面开发”。勾选目标架构的 MSVC 和 Windows 10 或 11 SDK。
 
-```powershell
-.\vs_BuildTools.exe --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended
-```
+   如果已下载 `vs_BuildTools.exe`，也可以在下载目录中打开 PowerShell，运行以下命令安装该工作负载。
 
-打开匹配的开发人员终端，[安装 Rust](../quick-start.md#create-a-project)，再检查工具链和链接器。
+   ```powershell
+   .\vs_BuildTools.exe --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended
+   ```
 
-```sh
-rustc -vV
-where.exe link.exe
-```
+2. 从开始菜单打开与目标架构匹配的 **Developer PowerShell** 或 **Native Tools Command Prompt**。
+3. [安装或更新 Rust](../quick-start.md#create-a-project)，然后检查工具链和链接器。
 
-主机目标应为 `x86_64-pc-windows-msvc` 或 `aarch64-pc-windows-msvc`。首个 `link.exe` 应来自 Visual Studio 或 Build Tools。
+   ```sh
+   rustc -vV
+   where.exe link.exe
+   ```
+
+   在本机编译时，`host` 应为 `x86_64-pc-windows-msvc` 或 `aarch64-pc-windows-msvc`。首个 `link.exe` 应来自 Visual Studio 或生成工具。
 
 ## `maui_platform` 功能 {#maui-platform-features}
 
-使用默认 Win32、DirectWrite 和 Direct3D 11 支持，无需额外特性。
+`maui_platform` 使用 Win32 创建窗口、Direct3D 11 绘制图形、DirectWrite 渲染文字，无需启用额外功能。
 
 ## 平台说明 {#platform-notes}
 
-GPU 和驱动需支持 Direct3D 11。原生发布构建使用 Windows SDK 的 `fxc.exe` 编译着色器。
+在 Windows 上，调试和发布构建默认都使用 Windows SDK 中的 `fxc.exe` 编译着色器。如果 MAUI 找不到该工具，请将 `MAUI_FXC_PATH` 设为 `fxc.exe` 的完整路径。
 
 ## 构建与打包 {#package}
 

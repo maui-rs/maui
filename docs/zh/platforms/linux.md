@@ -1,17 +1,19 @@
 ---
 title: "Linux"
-description: "为 X11 和 Wayland 安装系统依赖并选择后端。"
+description: "在 Linux 上使用 X11 或 Wayland 构建并运行 MAUI 应用。"
 ---
 
 # Linux
 
 [English](../../src/platforms/linux.md) · 简体中文
 
-按发行版安装系统依赖，在 X11 / Wayland 图形会话中运行应用。
+按发行版安装系统依赖，在 X11 或 Wayland 图形会话中运行应用。
 
 ## 支持的版本 {#supported-versions}
 
-使用[稳定版 Rust](../quick-start.md#create-a-project) 和支持 Vulkan / OpenGL 的图形驱动。项目没有统一规定最低发行版，请在目标系统上验证。
+使用 [MAUI 所需的 Rust 工具链](../quick-start.md#create-a-project) 和支持 Vulkan 或 OpenGL 的图形驱动。
+
+MAUI 不限定 Linux 发行版的最低版本。发布二进制文件前，请在计划支持的最早版本上测试。
 
 ## 系统依赖 {#system-dependencies}
 
@@ -42,11 +44,16 @@ sudo pacman -Syu --needed gcc pkgconf fontconfig \
 
 ## `maui_platform` 功能 {#maui-platform-features}
 
-`maui_platform` 默认启用 `wayland` 和 `x11`。前者连接 Wayland 合成器，后者连接 X 服务器或 XWayland。如果关闭默认功能，请至少保留其中一项以创建可见窗口。
+`maui_platform` 默认启用两种后端。如果关闭默认功能，请至少启用其中一项以创建窗口。
+
+- `wayland` 连接 Wayland 合成器。
+- `x11` 连接 X 服务器，包括 XWayland。
 
 ## 平台说明 {#platform-notes}
 
-从图形会话运行。启用两种后端时优先检查 `WAYLAND_DISPLAY`，再检查 `DISPLAY`。若只希望应用连接指定后端，单独启用它并分别测试。
+- 同时启用两种后端时，若 `WAYLAND_DISPLAY` 非空，MAUI 会选择 Wayland。否则，若 `DISPLAY` 非空，则选择 X11。连接失败时不会自动切换后端。
+- Wayland 合成器需支持 `xdg-shell`。分数缩放还需要额外的协议支持。
+- 如需系统文件对话框，请安装 `xdg-desktop-portal` 和适用于当前桌面环境、支持文件选择的后端。创建普通窗口无需安装这些组件。
 
 ## 构建与打包 {#package}
 

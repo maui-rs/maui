@@ -1,21 +1,19 @@
 ---
 title: Linux
-description: Build and run MAUI apps on Linux with X11 / Wayland.
+description: Build and run MAUI apps on Linux with X11 or Wayland.
 ---
 
 # Linux
 
 English · [简体中文](../../zh/platforms/linux.md)
 
-Install the packages for your distribution and run your app in a X11 / Wayland session.
+Install the packages for your distribution and run your app in an X11 or Wayland session.
 
 ## Supported versions {#supported-versions}
 
-Use the [Rust toolchain for MAUI](../quick-start.md#create-a-project) and a graphics
-driver that provides a compatible Vulkan / OpenGL adapter.
+Use the [Rust toolchain for MAUI](../quick-start.md#create-a-project) and a graphics driver that supports Vulkan or OpenGL.
 
-If you distribute a binary, test it on the oldest systems you plan to support.
-MAUI does not require a specific Linux distribution or release.
+MAUI has no minimum Linux distribution version. Test your binaries on the oldest release you support.
 
 ## System dependencies {#system-dependencies}
 
@@ -53,20 +51,11 @@ features, keep at least one backend enabled to open a window.
 - `wayland` connects to a Wayland compositor.
 - `x11` connects to an X server, including XWayland when available.
 
-Each backend brings in the renderer and text
-system, so you don't need `font-kit` on Linux or FreeBSD.
-
 ## Platform notes {#platform-notes}
 
-- Run your app from a graphical session. With both backends enabled, MAUI
-  selects Wayland when `WAYLAND_DISPLAY` is set and nonempty. Otherwise, it
-  selects X11 when `DISPLAY` is set and nonempty. If the selected display is
-  unreachable, MAUI does not retry with the other backend.
-- Use a Wayland compositor that supports `xdg-shell`. Features such as
-  fractional scaling need additional protocols that not all compositors support.
-- For native file dialogs, install `xdg-desktop-portal` and a portal backend with
-  a file chooser for your desktop session. A basic MAUI window doesn't need a
-  portal.
+- With both backends enabled, MAUI selects Wayland if `WAYLAND_DISPLAY` is nonempty. Otherwise, it selects X11 if `DISPLAY` is nonempty. If the connection fails, MAUI does not switch backends.
+- Wayland requires a compositor that supports `xdg-shell`. Fractional scaling requires additional protocol support.
+- For native file dialogs, install `xdg-desktop-portal` and a portal backend that provides a file chooser for your desktop. Basic windows work without a portal.
 
 ## Build and package {#package}
 

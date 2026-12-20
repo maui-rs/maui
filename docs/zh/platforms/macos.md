@@ -22,7 +22,7 @@ maui run macos
 
 ## 默认功能 {#maui-platform-features}
 
-`maui_platform` 默认启用 `font-kit` 渲染文字，启用 `runtime_shaders` 在渲染器启动时编译 Metal 着色器。新建项目可直接使用。
+MAUI 使用 Core Text 渲染文字。应用模板默认启用 `runtime_shaders`，在渲染器启动时编译 Metal 着色器。
 
 ## 离线编译着色器 {#platform-notes}
 
