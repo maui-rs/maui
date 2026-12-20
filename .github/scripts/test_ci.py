@@ -12,6 +12,14 @@ class Routes(unittest.TestCase):
             self.assertEqual(set(selection["checks"]), {"rust", platform})
             self.assertEqual(selection["hosts"], [])
 
+    def test_apple_renderers(self):
+        cg = plan(["crates/renderers/maui_renderer_coregraphics/src/canvas.c"])["checks"]
+        self.assertIn("watchos", cg)
+        self.assertNotIn("tvos", cg)
+        metal = plan(["crates/renderers/maui_renderer_metal/src/metal_renderer.rs"])["checks"]
+        self.assertIn("tvos", metal)
+        self.assertNotIn("watchos", metal)
+
     def test_web_and_mini_program(self):
         for name in ("maui_platform_web", "maui_platform_mp_wechat"):
             self.assertIn("web", plan([f"crates/platforms/{name}/src/lib.rs"])["checks"])

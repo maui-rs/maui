@@ -275,6 +275,41 @@ jobs:
           retention-days: 7
           path: target/ci-web/
 
+  apple-hosts:
+    if: contains(fromJSON(inputs.plan).checks, 'tvos') || contains(fromJSON(inputs.plan).checks, 'watchos')
+    name: Apple TV and Apple Watch packages
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      TVOS_DEPLOYMENT_TARGET: '15.0'
+      WATCHOS_DEPLOYMENT_TARGET: '26.0'
+    steps:
+      - *checkout
+      - *setup
+      - name: Build native plugins and verify both simulator bundles
+        shell: bash
+        run: |
+          set -euo pipefail
+          export MAUI_SDK="$PWD" CARGO_TARGET_DIR="$PWD/target"
+          cargo test --locked -p maui_renderer_coregraphics
+          cargo build --locked -p maui_cli
+          cli="$CARGO_TARGET_DIR/debug/maui"
+          cd "$RUNNER_TEMP"
+          "$cli" new tv_watch --platforms tvos,watchos
+          "$cli" new sensors -t plugin --native --platforms tvos,watchos
+          cd tv_watch
+          "$cli" add --path ../sensors
+          for os in tvos watchos; do
+            "$cli" build "$os"
+            bundle="$CARGO_TARGET_DIR/aarch64-apple-$os-sim/debug/tv_watch.app"
+            codesign --verify --strict "$bundle"
+            cargo check --locked --manifest-path "$MAUI_SDK/Cargo.toml" -p maui_ffi --features native --target "aarch64-apple-$os-sim"
+            test -s "$bundle/Assets.car"
+            rustup target add "aarch64-apple-$os"
+            cargo build --target "aarch64-apple-$os"
+          done
+
   ios-simulator:
     if: contains(fromJSON(inputs.plan).checks, 'ios')
     name: iOS simulator app, unit tests and native text input

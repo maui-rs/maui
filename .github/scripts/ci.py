@@ -5,13 +5,13 @@ from pathlib import Path
 import subprocess
 
 DESKTOP = {"linux", "macos", "windows"}
-MOBILE = {"android", "ohos", "ios"}
+MOBILE = {"android", "ohos", "ios", "tvos", "watchos"}
 PLATFORMS = DESKTOP | MOBILE | {"web", "freebsd", "intel"}
 ALL = PLATFORMS | {"rust", "scripts", "dependencies", "miri", "ffi", "examples"}
 BACKENDS = {
     "maui_platform_android": {"android"},
     "maui_platform_ohos": {"ohos"},
-    "maui_platform_apple": {"macos", "ios", "intel"},
+    "maui_platform_apple": {"macos", "ios", "tvos", "watchos", "intel"},
     "maui_platform_ios": {"ios"},
     "maui_platform_linux": {"linux", "freebsd"},
     "maui_platform_macos": {"macos", "intel"},
@@ -19,7 +19,8 @@ BACKENDS = {
     "maui_platform_web": {"linux", "web"},
     "maui_platform_mp_wechat": {"linux", "web"},
     "maui_renderer_d3d11": {"windows"},
-    "maui_renderer_metal": {"macos", "ios", "intel"},
+    "maui_renderer_coregraphics": {"macos", "watchos"},
+    "maui_renderer_metal": {"macos", "ios", "tvos", "intel"},
     "maui_renderer_webgl": {"web", "linux"},
     "maui_renderer_wgpu": {"linux", "freebsd", "android", "ohos", "web"},
 }
@@ -67,7 +68,9 @@ def plan(paths):
             crate = file.parts[depth] if len(file.parts) > depth else ""
             if crate in BACKENDS:
                 checks.update(BACKENDS[crate])
-            elif crate in {"maui_ffi", "maui_bridge", "maui_protocol", "maui_visual_tests", "maui_bench_metrics"}:
+            elif crate in {"maui_ffi", "maui_bridge", "maui_protocol"}:
+                checks.update(DESKTOP | {"ios", "tvos", "watchos"})
+            elif crate in {"maui_visual_tests", "maui_bench_metrics"}:
                 checks.update(DESKTOP)
             elif crate in {"maui_cli", "maui_build"}:
                 checks.update(DESKTOP | MOBILE | {"web"})
