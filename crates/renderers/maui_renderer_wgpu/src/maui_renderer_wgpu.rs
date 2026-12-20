@@ -1,6 +1,9 @@
 #![doc = include_str!("../README.md")]
 
+mod colr;
 mod cosmic_text_system;
+#[cfg(any(target_os = "android", target_env = "ohos", test))]
+mod mobile_fonts;
 mod wgpu_atlas;
 mod wgpu_context;
 mod wgpu_renderer;

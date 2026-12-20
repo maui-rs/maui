@@ -22,7 +22,6 @@ doctest = false
 [features]
 default = []
 bench-support = ["maui/bench-support", "headless-renderer"]
-font-kit = ["dep:font-kit"]
 test-support = ["maui/test-support", "headless-renderer"]
 # A renderer that draws scenes into an offscreen texture and reads them back.
 headless-renderer = ["maui/headless-renderer"]
@@ -40,18 +39,16 @@ profiling.workspace = true
 raw-window-handle.workspace = true
 smallvec.workspace = true
 swash.workspace = true
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
 unicode-bidi.workspace = true
 unicode-script.workspace = true
 unicode-segmentation.workspace = true
 maui_foundation = { workspace = true, features = ["collections", "diagnostics"] }
 
-# Optional: only needed on platforms with multiple font sources (e.g. Linux)
-# WARNING: If you change this, you must also publish a new version of zed-font-kit to crates.io
-font-kit = { workspace = true, optional = true }
-
 # OpenHarmony also sets target_os = "linux". Both native mobile targets need
 # an independent GLES backend when the device has no usable Vulkan driver.
 [target.'cfg(any(target_os = "android", target_env = "ohos"))'.dependencies]
+sys-locale = "0.3.2"
 wgpu = { workspace = true, features = ["std", "gles", "vulkan", "wgsl"] }
 
 [target.'cfg(target_env = "ohos")'.dependencies]

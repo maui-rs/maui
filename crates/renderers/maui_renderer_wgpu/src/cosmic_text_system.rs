@@ -216,12 +216,8 @@ impl CosmicTextSystem {
             .db()
             .face(font.font.id())
             .context("font face not found")?;
-        let style = match face.style {
-            cosmic_text::Style::Normal => maui::FontStyle::Normal,
-            cosmic_text::Style::Italic => maui::FontStyle::Italic,
-            cosmic_text::Style::Oblique => maui::FontStyle::Oblique,
-        };
-        Ok((maui::FontWeight(font.weight.0 as f32), style))
+        let properties = face_properties(face, font.weight);
+        Ok((properties.weight, properties.style))
     }
 
     /// Builds reports for unresolved source indices after an outer text system
@@ -238,21 +234,7 @@ impl CosmicTextSystem {
     }
 
     pub fn new(system_font_fallback: &str) -> Self {
-        let font_system = FontSystem::new();
-
-        Self(RwLock::new(CosmicTextSystemState {
-            system_rendering_mode: SystemTextRenderingMode::default(),
-            font_system,
-            scratch: ShapeBuffer::default(),
-            swash_scale_context: ScaleContext::new(),
-            pending_glyph_image: None,
-            loaded_fonts: Vec::new(),
-            loaded_font_ids_by_key: FxHashMap::default(),
-            font_ids_by_cosmic_id: FxHashMap::default(),
-            font_ids_by_family_cache: FxHashMap::default(),
-            system_font_fallback: system_font_fallback.to_string(),
-            missing_glyph_sink: None,
-        }))
+        Self::with_font_system(FontSystem::new(), system_font_fallback)
     }
 
     pub fn new_without_system_fonts(system_font_fallback: &str) -> Self {
@@ -260,7 +242,44 @@ impl CosmicTextSystem {
             "en-US".to_string(),
             cosmic_text::fontdb::Database::new(),
         );
+        Self::with_font_system(font_system, system_font_fallback)
+    }
 
+    /// Build the mobile font database from native system paths. Keep the files
+    /// on disk so unused faces do not need to be copied into the application.
+    #[cfg(any(target_os = "android", target_env = "ohos"))]
+    pub fn new_mobile(
+        paths: Vec<std::path::PathBuf>,
+        preferred_families: &[&str],
+        embedded_family: &str,
+        embedded_font: &'static [u8],
+    ) -> Self {
+        let mut db = crate::mobile_fonts::load(paths);
+        db.load_font_source(cosmic_text::fontdb::Source::Binary(Arc::new(embedded_font)));
+        let family = preferred_families
+            .iter()
+            .copied()
+            .find(|&name| {
+                db.faces()
+                    .any(|face| face.families.iter().any(|(family, _)| family == name))
+            })
+            .unwrap_or(embedded_family);
+        db.set_sans_serif_family(family);
+        db.set_serif_family("Noto Serif");
+        db.set_monospace_family("Noto Sans Mono");
+        let locale = sys_locale::get_locale().unwrap_or_else(|| "en-US".into());
+        #[cfg(target_os = "android")]
+        let font_system = FontSystem::new_with_locale_and_db_and_fallback(
+            locale,
+            db,
+            crate::mobile_fonts::AndroidFallback,
+        );
+        #[cfg(target_env = "ohos")]
+        let font_system = FontSystem::new_with_locale_and_db(locale, db);
+        Self::with_font_system(font_system, family)
+    }
+
+    fn with_font_system(font_system: FontSystem, system_font_fallback: &str) -> Self {
         Self(RwLock::new(CosmicTextSystemState {
             system_rendering_mode: SystemTextRenderingMode::default(),
             font_system,
@@ -362,13 +381,18 @@ impl PlatformTextSystem for CosmicTextSystem {
             state.font_ids_by_family_cache[&key].as_ref()
         };
 
-        let candidates: SmallVec<[FontId; 4]> = candidates
+        let font_id = candidates
             .iter()
             .copied()
-            .filter(|&font_id| state.can_be_primary(font_id))
-            .collect();
-        let ix = find_best_match(font, &candidates, &state)?;
-        let font_id = candidates[ix];
+            .filter(|&id| state.can_be_primary(id))
+            .filter_map(|id| {
+                let loaded = state.loaded_font(id);
+                let face = state.font_system.db().face(loaded.font.id())?;
+                Some((id, face_properties(face, loaded.weight)))
+            })
+            .min_by_key(|(_, face)| face.match_key(font.style, font.weight))
+            .map(|(id, _)| id)
+            .context("requested font family contains no matching face")?;
 
         state.instance_for_weight(font_id, key, font.weight)
     }
@@ -406,12 +430,20 @@ impl PlatformTextSystem for CosmicTextSystem {
     fn typographic_bounds(&self, font_id: FontId, glyph_id: GlyphId) -> Result<Bounds<f32>> {
         let state = &mut *self.0.write();
         let loaded = &state.loaded_fonts[font_id.0];
+        let glyph = u16::try_from(glyph_id.0)?;
+        if loaded.face_info.is_color_glyph(glyph_id)
+            && let Some(b) = crate::colr::clip_bounds(&loaded.font, glyph, &loaded.coords)
+        {
+            return Ok(Bounds::from_corners(
+                point(b.x_min, b.y_min),
+                point(b.x_max, b.y_max),
+            ));
+        }
         let mut scaler = state
             .swash_scale_context
             .builder(loaded.font.as_swash())
             .normalized_coords(&loaded.coords)
             .build();
-        let glyph = u16::try_from(glyph_id.0)?;
         let outline = scaler
             .scale_color_outline(glyph)
             .or_else(|| scaler.scale_outline(glyph))
@@ -804,8 +836,8 @@ impl CosmicTextSystemState {
         Ok(instance_id)
     }
 
-    /// The fallback chain of a primary face: each family's faces in turn,
-    /// those matching the face's style first, then those closest to `weight`.
+    /// Preserve the requested family order and match each family's faces
+    /// against the primary face using the same rules as primary selection.
     fn fallback_chain_for_face<'a>(
         &self,
         fallback_families: impl IntoIterator<Item = &'a [(FontId, SharedString)]>,
@@ -813,17 +845,25 @@ impl CosmicTextSystemState {
         weight: cosmic_text::Weight,
     ) -> Arc<[(FontId, SharedString)]> {
         let db = self.font_system.db();
-        let style = db.face(database_id).map(|face| face.style);
+        let primary = db
+            .face(database_id)
+            .map(|face| face_properties(face, weight))
+            .unwrap_or_default();
         fallback_families
             .into_iter()
             .flat_map(|faces| {
-                let mut faces = faces.to_vec();
-                faces.sort_by_key(|(font_id, _)| {
-                    let loaded = &self.loaded_fonts[font_id.0];
-                    let face_style = db.face(loaded.font.id()).map(|face| face.style);
-                    (face_style != style, loaded.weight.0.abs_diff(weight.0))
-                });
-                faces
+                let mut ranked = faces
+                    .iter()
+                    .filter_map(|entry| {
+                        let loaded = self.loaded_font(entry.0);
+                        let face = db.face(loaded.font.id())?;
+                        let key = face_properties(face, loaded.weight)
+                            .match_key(primary.style, primary.weight);
+                        Some((key, entry))
+                    })
+                    .collect::<SmallVec<[_; 4]>>();
+                ranked.sort_by(|(left, _), (right, _)| left.cmp(right));
+                ranked.into_iter().map(|(_, entry)| entry.clone())
             })
             .collect()
     }
@@ -973,6 +1013,19 @@ impl CosmicTextSystemState {
             params.subpixel_variant.y as f32 / SUBPIXEL_VARIANTS_Y as f32 / params.scale_factor,
         );
 
+        let glyph_id: u16 = params.glyph_id.0.try_into()?;
+        if params.is_emoji
+            && let Some(image) = crate::colr::render(
+                &loaded_font.font,
+                glyph_id,
+                &loaded_font.coords,
+                pixel_size * params.scale_factor,
+                subpixel_offset,
+            )
+        {
+            return Ok(Some(image));
+        }
+
         let mut scaler = self
             .swash_scale_context
             .builder(font_ref)
@@ -1001,7 +1054,6 @@ impl CosmicTextSystemState {
             renderer.format(Format::Alpha).offset(subpixel_offset);
         }
 
-        let glyph_id: u16 = params.glyph_id.0.try_into()?;
         Ok(renderer.render(&mut scaler, glyph_id))
     }
 
@@ -1422,82 +1474,6 @@ fn clip_font_runs(font_runs: &[FontRun], range: Range<usize>) -> SmallVec<[FontR
     clipped
 }
 
-#[cfg(feature = "font-kit")]
-fn find_best_match(
-    font: &Font,
-    candidates: &[FontId],
-    state: &CosmicTextSystemState,
-) -> Result<usize> {
-    let candidate_properties = candidates
-        .iter()
-        .map(|font_id| {
-            let loaded = state.loaded_font(*font_id);
-            let face_info = state
-                .font_system
-                .db()
-                .face(loaded.font.id())
-                .context("font face not found in database")?;
-            let mut properties = face_info_into_properties(face_info);
-            properties.weight = font_kit::properties::Weight(loaded.weight.0.into());
-            Ok(properties)
-        })
-        .collect::<Result<SmallVec<[_; 4]>>>()?;
-
-    let ix =
-        font_kit::matching::find_best_match(&candidate_properties, &font_into_properties(font))
-            .context("requested font family contains no font matching the other parameters")?;
-
-    Ok(ix)
-}
-
-#[cfg(not(feature = "font-kit"))]
-fn find_best_match(
-    font: &Font,
-    candidates: &[FontId],
-    state: &CosmicTextSystemState,
-) -> Result<usize> {
-    if candidates.is_empty() {
-        anyhow::bail!("requested font family contains no font matching the other parameters");
-    }
-    if candidates.len() == 1 {
-        return Ok(0);
-    }
-
-    let target_weight = font.weight.0;
-    let target_italic = matches!(
-        font.style,
-        maui::FontStyle::Italic | maui::FontStyle::Oblique
-    );
-
-    let mut best_index = 0;
-    let mut best_score = u32::MAX;
-
-    for (index, font_id) in candidates.iter().enumerate() {
-        let database_id = state.loaded_font(*font_id).font.id();
-        let face_info = state
-            .font_system
-            .db()
-            .face(database_id)
-            .context("font face not found in database")?;
-
-        let is_italic = matches!(
-            face_info.style,
-            cosmic_text::Style::Italic | cosmic_text::Style::Oblique
-        );
-        let style_penalty: u32 = if is_italic == target_italic { 0 } else { 1000 };
-        let weight = state.loaded_font(*font_id).weight;
-        let weight_diff = (weight.0 as i32 - target_weight as i32).unsigned_abs();
-        let score = style_penalty + weight_diff;
-
-        if score < best_score {
-            best_score = score;
-            best_index = index;
-        }
-    }
-
-    Ok(best_index)
-}
-
 /// one contiguous slice of a `FontRun` that maps to a single slot. `slot` is
 /// `None` for the primary font and `Some(ix)` for `fallback_chain[ix]`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1614,49 +1590,25 @@ fn cosmic_font_features(features: &FontFeatures) -> CosmicFontFeatures {
     result
 }
 
-#[cfg(feature = "font-kit")]
-fn font_into_properties(font: &maui::Font) -> font_kit::properties::Properties {
-    font_kit::properties::Properties {
-        style: match font.style {
-            maui::FontStyle::Normal => font_kit::properties::Style::Normal,
-            maui::FontStyle::Italic => font_kit::properties::Style::Italic,
-            maui::FontStyle::Oblique => font_kit::properties::Style::Oblique,
+fn face_properties(
+    face: &cosmic_text::fontdb::FaceInfo,
+    weight: cosmic_text::Weight,
+) -> maui::FontFaceProperties {
+    maui::FontFaceProperties {
+        width: f32::from(face.stretch.to_number())
+            - f32::from(cosmic_text::Stretch::Normal.to_number()),
+        style: match face.style {
+            cosmic_text::Style::Normal => maui::FontStyle::Normal,
+            cosmic_text::Style::Italic => maui::FontStyle::Italic,
+            cosmic_text::Style::Oblique => maui::FontStyle::Oblique,
         },
-        weight: font_kit::properties::Weight(font.weight.0),
-        stretch: Default::default(),
+        weight: maui::FontWeight(f32::from(weight.0)),
     }
 }
 
-#[cfg(feature = "font-kit")]
-fn face_info_into_properties(
-    face_info: &cosmic_text::fontdb::FaceInfo,
-) -> font_kit::properties::Properties {
-    font_kit::properties::Properties {
-        style: match face_info.style {
-            cosmic_text::Style::Normal => font_kit::properties::Style::Normal,
-            cosmic_text::Style::Italic => font_kit::properties::Style::Italic,
-            cosmic_text::Style::Oblique => font_kit::properties::Style::Oblique,
-        },
-        weight: font_kit::properties::Weight(face_info.weight.0.into()),
-        stretch: match face_info.stretch {
-            cosmic_text::Stretch::Condensed => font_kit::properties::Stretch::CONDENSED,
-            cosmic_text::Stretch::Expanded => font_kit::properties::Stretch::EXPANDED,
-            cosmic_text::Stretch::ExtraCondensed => font_kit::properties::Stretch::EXTRA_CONDENSED,
-            cosmic_text::Stretch::ExtraExpanded => font_kit::properties::Stretch::EXTRA_EXPANDED,
-            cosmic_text::Stretch::Normal => font_kit::properties::Stretch::NORMAL,
-            cosmic_text::Stretch::SemiCondensed => font_kit::properties::Stretch::SEMI_CONDENSED,
-            cosmic_text::Stretch::SemiExpanded => font_kit::properties::Stretch::SEMI_EXPANDED,
-            cosmic_text::Stretch::UltraCondensed => font_kit::properties::Stretch::ULTRA_CONDENSED,
-            cosmic_text::Stretch::UltraExpanded => font_kit::properties::Stretch::ULTRA_EXPANDED,
-        },
-    }
-}
-
-/// The glyphs swash draws in color: it draws `COLR` version 0 layers but not version 1 paint
-/// graphs (<https://github.com/dfrg/swash/issues/21>), so a glyph with only a paint graph is drawn
-/// from its outline, in the text color.
+/// Swash handles COLR v0 and bitmap strikes. The COLR v1 painter handles paint graphs.
 const COLOR_GLYPH_SUPPORT: ColorGlyphSupport = ColorGlyphSupport {
-    colr: ColrSupport::Layers,
+    colr: ColrSupport::LayersAndPaintGraphs,
     bitmaps: ColorBitmapSupport::Drawn,
 };
 
@@ -1900,6 +1852,42 @@ mod tests {
         let text_system = CosmicTextSystem::new_without_system_fonts("IBM Plex Sans");
         text_system.add_fonts(vec![Cow::Borrowed(IBM_PLEX)])?;
         Ok(text_system)
+    }
+
+    #[test]
+    fn colr_v1_paints_the_palette_color_instead_of_a_mask() -> Result<()> {
+        let system = text_system()?;
+        system.add_fonts(vec![Cow::Borrowed(include_bytes!(
+            "../../../core/maui/test_fonts/MauiTestColorV1.ttf"
+        ))])?;
+        let id = system.font_id(&maui::font("MauiTestColorV1"))?;
+        let layout = system.layout_line(
+            "A",
+            maui::px(20.),
+            &[FontRun {
+                font_id: id,
+                len: 1,
+            }],
+        );
+        let glyph = &layout.runs[0].glyphs[0];
+        assert!(glyph.is_emoji);
+        let params = RenderGlyphParams {
+            font_id: id,
+            glyph_id: glyph.id,
+            font_size: layout.font_size,
+            subpixel_variant: Default::default(),
+            scale_factor: 1.,
+            is_emoji: true,
+            subpixel_rendering: false,
+            dilation: 0,
+        };
+        let bounds = system.glyph_raster_bounds(&params)?;
+        let (size, pixels) = system.rasterize_glyph(&params, bounds)?;
+        assert_eq!(size.width.0, 12);
+        assert_eq!(size.height.0, 12);
+        assert_eq!(pixels.len(), 12 * 12 * 4);
+        assert!(pixels.chunks_exact(4).any(|bgra| bgra == [0, 0, 255, 255]));
+        Ok(())
     }
 
     #[test]

@@ -63,7 +63,7 @@ bytemuck.workspace = true
 futures.workspace = true
 maui.workspace = true
 maui_foundation = { workspace = true, features = ["collections", "diagnostics"] }
-maui_renderer_wgpu = { workspace = true, optional = true, features = ["font-kit"] }
+maui_renderer_wgpu = { workspace = true, optional = true }
 libc.workspace = true
 log.workspace = true
 parking_lot.workspace = true

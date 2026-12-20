@@ -73,7 +73,6 @@ maui_scheduler = { path = "crates/foundation/maui_scheduler", version = ">=0.9.1
 maui_sum_tree = { path = "crates/foundation/maui_sum_tree", version = ">=0.9.1" }
 maui_foundation = { path = "crates/foundation/maui_foundation", version = ">=0.9.1" }
 
-font-kit = { git = "https://github.com/zed-industries/font-kit", rev = "94b0f28166665e8fd2f53ff6d268a14955c82269", package = "zed-font-kit", version = "0.14.1-zed", default-features = false }
 wasm_thread = { version = "0.3.3", git = "https://github.com/zed-industries/wasm_thread", rev = "0cf96c7708dfb97ccf3da50347e25edcf75d6937", features = ["es_modules"] }
 
 accesskit = { version = "0.25.2", features = ["enumn"] }
@@ -139,7 +138,6 @@ objc2-uniform-type-identifiers = { version = "0.3", default-features = false, fe
 objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "UNNotification", "UNNotificationAction", "UNNotificationCategory", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationTrigger", "UNUserNotificationCenter"] }
 oo7 = { version = "0.7.3", default-features = false }
 parking_lot = "0.12.1"
-pathfinder_geometry = "0.5"
 perf-event = { package = "perf-event2", version = "0.7.4" }
 pollster = "1.0.3"
 postage = { version = "0.5", default-features = false }
