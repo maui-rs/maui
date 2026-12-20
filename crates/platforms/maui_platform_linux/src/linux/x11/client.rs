@@ -38,7 +38,7 @@ use x11rb::{
     wrapper::ConnectionExt as _,
     xcb_ffi::XCBConnection,
 };
-use xim::{AttributeName, Client, InputStyle, x11rb::X11rbClient};
+use xim::x11rb::X11rbClient;
 use xkbc::x11::ffi::{XKB_X11_MIN_MAJOR_XKB_VERSION, XKB_X11_MIN_MINOR_XKB_VERSION};
 use xkbcommon::xkb::{self as xkbc, STATE_LAYOUT_EFFECTIVE};
 
@@ -62,10 +62,9 @@ use crate::linux::{LinuxCommon, LinuxKeyboardLayout, X11Window, modifiers_from_x
 
 use maui::{
     AnyWindowHandle, Bounds, ClipboardItem, CursorStyle, FileDropEvent, FrameRequestSource,
-    Keystroke, Modifiers, ModifiersChangedEvent, MouseButton, Pixels, PlatformDisplay,
-    PlatformFrameSignal, PlatformInput, PlatformKeyboardLayout, PlatformWindow, Point,
-    RequestFrameOptions, ScrollDelta, Size, TouchPhase, WindowButtonLayout, WindowParams,
-    WindowVisibility, point, px,
+    Modifiers, ModifiersChangedEvent, MouseButton, Pixels, PlatformDisplay, PlatformFrameSignal,
+    PlatformInput, PlatformKeyboardLayout, PlatformWindow, Point, RequestFrameOptions, ScrollDelta,
+    Size, TouchPhase, WindowButtonLayout, WindowParams, WindowVisibility, point, px,
 };
 use maui_renderer_wgpu::{CompositorGpuHint, GpuContext};
 
@@ -121,36 +120,6 @@ enum RefreshState {
         refresh_rate: Duration,
         event_loop_token: RegistrationToken,
     },
-}
-
-#[derive(Debug)]
-#[non_exhaustive]
-enum EventHandlerError {
-    XCBConnectionError(ConnectionError),
-    XIMClientError(xim::ClientError),
-}
-
-impl std::error::Error for EventHandlerError {}
-
-impl std::fmt::Display for EventHandlerError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            EventHandlerError::XCBConnectionError(err) => err.fmt(f),
-            EventHandlerError::XIMClientError(err) => err.fmt(f),
-        }
-    }
-}
-
-impl From<ConnectionError> for EventHandlerError {
-    fn from(err: ConnectionError) -> Self {
-        EventHandlerError::XCBConnectionError(err)
-    }
-}
-
-impl From<xim::ClientError> for EventHandlerError {
-    fn from(err: xim::ClientError) -> Self {
-        EventHandlerError::XIMClientError(err)
-    }
 }
 
 #[derive(Debug, Default)]
@@ -217,8 +186,7 @@ pub(crate) struct X11ClientState {
     pub(crate) keyboard_focused_window: Option<xproto::Window>,
     pub(crate) xkb: xkbc::State,
     keyboard_layout: LinuxKeyboardLayout,
-    pub(crate) ximc: Option<X11rbClient<Rc<XCBConnection>>>,
-    pub(crate) xim_handler: Option<XimHandler>,
+    xim: Option<(X11rbClient<Rc<XCBConnection>>, XimHandler)>,
     pub(super) modifiers: Modifiers,
     pub(super) capslock: Capslock,
     // TODO: Can the other updates to `modifiers` be removed so that this is unnecessary?
@@ -229,7 +197,6 @@ pub(crate) struct X11ClientState {
     pub(crate) compose_state: Option<xkbc::compose::State>,
     pub(crate) pre_edit_text: Option<String>,
     pub(crate) composing: bool,
-    pub(crate) pre_key_char_down: Option<Keystroke>,
     pub(crate) cursor_handle: cursor::Handle,
     pub(crate) cursor_styles: FxHashMap<xproto::Window, CursorStyle>,
     pub(crate) cursor_cache: FxHashMap<CursorStyle, Option<xproto::Cursor>>,
@@ -279,48 +246,19 @@ impl X11ClientStatePtr {
         state.cursor_styles.remove(&x_window);
     }
 
-    pub(super) fn update_ime_position(&self, bounds: Bounds<Pixels>) {
+    pub(super) fn update_ime_position(&self, window: xproto::Window, bounds: Bounds<Pixels>) {
         let Some(client) = self.get_client() else {
             return;
         };
         let mut state = client.0.borrow_mut();
-        if state.composing || state.ximc.is_none() {
-            return;
+        let scale = state.scale_factor;
+        if !state.composing
+            && let Some((client, handler)) = &mut state.xim
+        {
+            handler
+                .set_spot(client, window, bounds.scale(scale))
+                .log_err();
         }
-
-        let Some(mut ximc) = state.ximc.take() else {
-            log::error!("bug: xim connection not set");
-            return;
-        };
-        let Some(xim_handler) = state.xim_handler.take() else {
-            log::error!("bug: xim handler not set");
-            state.ximc = Some(ximc);
-            return;
-        };
-        let scaled_bounds = bounds.scale(state.scale_factor);
-        let ic_attributes = ximc
-            .build_ic_attributes()
-            .push(
-                xim::AttributeName::InputStyle,
-                xim::InputStyle::PREEDIT_CALLBACKS,
-            )
-            .push(xim::AttributeName::ClientWindow, xim_handler.window)
-            .push(xim::AttributeName::FocusWindow, xim_handler.window)
-            .nested_list(xim::AttributeName::PreeditAttributes, |b| {
-                b.push(
-                    xim::AttributeName::SpotLocation,
-                    xim::Point {
-                        x: u32::from(scaled_bounds.origin.x + scaled_bounds.size.width) as i16,
-                        y: u32::from(scaled_bounds.origin.y + scaled_bounds.size.height) as i16,
-                    },
-                );
-            })
-            .build();
-        let _ = ximc
-            .set_ic_values(xim_handler.im_id, xim_handler.ic_id, ic_attributes)
-            .log_err();
-        state.ximc = Some(ximc);
-        state.xim_handler = Some(xim_handler);
     }
 }
 
@@ -510,12 +448,9 @@ impl X11Connection {
 
         let xcb_connection = Rc::new(xcb_connection);
 
-        let ximc = X11rbClient::init(Rc::clone(&xcb_connection), x_root_index, None).ok();
-        let xim_handler = if ximc.is_some() {
-            Some(XimHandler::new())
-        } else {
-            None
-        };
+        let xim = X11rbClient::init(Rc::clone(&xcb_connection), x_root_index, None)
+            .ok()
+            .map(|client| (client, XimHandler::default()));
 
         let background_executor = common.borrow().foreground_executor.background_executor();
         let connection = X11Connection(X11Client(Rc::new_cyclic(|this| {
@@ -554,12 +489,10 @@ impl X11Connection {
                 keyboard_focused_window: None,
                 xkb: xkb_state,
                 keyboard_layout,
-                ximc,
-                xim_handler,
+                xim,
 
                 compose_state,
                 pre_edit_text: None,
-                pre_key_char_down: None,
                 composing: false,
 
                 cursor_handle,
@@ -601,7 +534,7 @@ impl X11Client {
         let fd = unsafe { FdWrapper::new(Rc::clone(&xcb_connection)) };
         let token = handle
             .insert_source(
-                Generic::new_with_error::<EventHandlerError>(
+                Generic::new_with_error::<ConnectionError>(
                     fd,
                     calloop::Interest::READ,
                     calloop::Mode::Level,
@@ -683,7 +616,7 @@ impl X11Client {
         self.0.borrow().graphical_environment.clone()
     }
 
-    fn process_x11_events(&self, xcb_connection: &XCBConnection) -> Result<(), EventHandlerError> {
+    fn process_x11_events(&self, xcb_connection: &XCBConnection) -> Result<(), ConnectionError> {
         loop {
             let mut events = Vec::new();
             let mut windows_to_refresh = FxHashSet::default();
@@ -754,7 +687,7 @@ impl X11Client {
                         break;
                     }
                     Err(err @ ConnectionError::IoError(..)) => {
-                        return Err(EventHandlerError::from(err));
+                        return Err(err);
                     }
                     Err(err) => {
                         let err = handle_connection_error(err);
@@ -776,52 +709,8 @@ impl X11Client {
             }
 
             for event in events.into_iter() {
-                let mut state = self.0.borrow_mut();
-                if !state.has_xim() {
-                    drop(state);
+                if !self.filter_xim_event(&event) {
                     self.handle_event(event);
-                    continue;
-                }
-
-                let Some((mut ximc, mut xim_handler)) = state.take_xim() else {
-                    continue;
-                };
-                let xim_connected = xim_handler.connected;
-                drop(state);
-
-                let xim_filtered = ximc.filter_event(&event, &mut xim_handler);
-                let xim_callback_event = xim_handler.last_callback_event.take();
-
-                let mut state = self.0.borrow_mut();
-                state.restore_xim(ximc, xim_handler);
-                drop(state);
-
-                if let Some(event) = xim_callback_event {
-                    self.handle_xim_callback_event(event);
-                }
-
-                match xim_filtered {
-                    Ok(handled) => {
-                        if handled {
-                            continue;
-                        }
-                        if xim_connected {
-                            self.xim_handle_event(event);
-                        } else {
-                            self.handle_event(event);
-                        }
-                    }
-                    Err(err) => {
-                        // this might happen when xim server crashes on one of the events
-                        // we do lose 1-2 keys when crash happens since there is no reliable way to get that info
-                        // luckily, x11 sends us window not found error when xim server crashes upon further key press
-                        // hence we fall back to handle_event
-                        log::error!("XIMClientError: {}", err);
-                        let mut state = self.0.borrow_mut();
-                        state.take_xim();
-                        drop(state);
-                        self.handle_event(event);
-                    }
                 }
             }
 
@@ -845,60 +734,14 @@ impl X11Client {
         Ok(())
     }
 
-    pub(crate) fn enable_ime(&self) {
-        let mut state = self.0.borrow_mut();
-        if !state.has_xim() {
-            return;
-        }
-
-        let Some((mut ximc, xim_handler)) = state.take_xim() else {
-            return;
-        };
-        let mut ic_attributes = ximc
-            .build_ic_attributes()
-            .push(AttributeName::InputStyle, InputStyle::PREEDIT_CALLBACKS)
-            .push(AttributeName::ClientWindow, xim_handler.window)
-            .push(AttributeName::FocusWindow, xim_handler.window);
-
-        let window_id = state.keyboard_focused_window;
-        drop(state);
-        if let Some(window_id) = window_id {
-            let Some(window) = self.get_window(window_id) else {
-                log::error!("Failed to get window for IME positioning");
-                let mut state = self.0.borrow_mut();
-                state.ximc = Some(ximc);
-                state.xim_handler = Some(xim_handler);
-                return;
-            };
-            if let Some(scaled_area) = window.get_ime_area() {
-                ic_attributes =
-                    ic_attributes.nested_list(xim::AttributeName::PreeditAttributes, |b| {
-                        b.push(
-                            xim::AttributeName::SpotLocation,
-                            xim::Point {
-                                x: u32::from(scaled_area.origin.x + scaled_area.size.width) as i16,
-                                y: u32::from(scaled_area.origin.y + scaled_area.size.height) as i16,
-                            },
-                        );
-                    });
-            }
-        }
-        ximc.create_ic(xim_handler.im_id, ic_attributes.build())
-            .ok();
-        let mut state = self.0.borrow_mut();
-        state.restore_xim(ximc, xim_handler);
-    }
-
-    pub(crate) fn reset_ime(&self) {
+    fn reset_ime(&self) {
         let mut state = self.0.borrow_mut();
         state.composing = false;
-        if let Some(mut ximc) = state.ximc.take() {
-            if let Some(xim_handler) = state.xim_handler.as_ref() {
-                ximc.reset_ic(xim_handler.im_id, xim_handler.ic_id).ok();
-            } else {
-                log::error!("bug: xim handler not set in reset_ime");
-            }
-            state.ximc = Some(ximc);
+        if let Some((client, handler)) = &mut state.xim {
+            handler
+                .reset(client)
+                .context("X11: Failed to reset XIM input context")
+                .log_err();
         }
     }
 
@@ -1105,11 +948,11 @@ impl X11Client {
                 window.set_active(true);
                 let mut state = self.0.borrow_mut();
                 state.keyboard_focused_window = Some(event.event);
-                if let Some(handler) = state.xim_handler.as_mut() {
-                    handler.window = event.event;
+                if let Some((client, handler)) = &mut state.xim {
+                    handler.focus(client, event.event).log_err();
+                    drop(state);
+                    self.update_xim_spot(&window);
                 }
-                drop(state);
-                self.enable_ime();
             }
             Event::FocusOut(event) => {
                 let window = self.get_window(event.event)?;
@@ -1125,6 +968,9 @@ impl X11Client {
                 state.restore_cursor_after_hide();
                 drop(state);
                 self.reset_ime();
+                if let Some((client, handler)) = &mut self.0.borrow_mut().xim {
+                    handler.blur(client).log_err();
+                }
                 window.handle_ime_delete();
             }
             Event::XkbNewKeyboardNotify(_) | Event::XkbMapNotify(_) => {
@@ -1191,7 +1037,6 @@ impl X11Client {
 
                 let modifiers = modifiers_from_state(event.state);
                 state.modifiers = modifiers;
-                state.pre_key_char_down.take();
                 let key_event_state = xkb_state_for_key_event(&state.xkb, event.state);
 
                 let keystroke = {
@@ -1283,7 +1128,7 @@ impl X11Client {
                     px(event.event_y as f32 / u16::MAX as f32 / state.scale_factor),
                 );
 
-                if state.composing && state.ximc.is_some() {
+                if state.composing && state.xim.is_some() {
                     drop(state);
                     self.reset_ime();
                     window.handle_ime_unmark();
@@ -1566,35 +1411,44 @@ impl X11Client {
         };
     }
 
-    fn xim_handle_event(&self, event: Event) -> Option<()> {
-        match event {
-            Event::KeyPress(event) | Event::KeyRelease(event) => {
-                let mut state = self.0.borrow_mut();
-                state.pre_key_char_down = Some(keystroke_from_xkb(
-                    &state.xkb,
-                    state.modifiers,
-                    event.detail.into(),
-                ));
-                let (mut ximc, mut xim_handler) = state.take_xim()?;
-                drop(state);
-                xim_handler.window = event.event;
-                ximc.forward_event(
-                    xim_handler.im_id,
-                    xim_handler.ic_id,
-                    xim::ForwardEventFlag::empty(),
-                    &event,
-                )
-                .context("X11: Failed to forward XIM event")
-                .log_err();
-                let mut state = self.0.borrow_mut();
-                state.restore_xim(ximc, xim_handler);
-                drop(state);
+    fn filter_xim_event(&self, event: &Event) -> bool {
+        let mut guard = self.0.borrow_mut();
+        let state = &mut *guard;
+        let Some((client, handler)) = &mut state.xim else {
+            return false;
+        };
+        match handler.filter_event(
+            client,
+            event,
+            &state.xcb_connection,
+            state.atoms._XIM_XCONNECT,
+        ) {
+            Ok(true) => {
+                let callback = handler.last_callback_event.take();
+                drop(guard);
+                if let Some(callback) = callback {
+                    self.handle_xim_callback_event(callback);
+                }
+                true
             }
-            event => {
-                self.handle_event(event);
+            Ok(false) => match event {
+                Event::KeyPress(event) | Event::KeyRelease(event) => {
+                    handler.forward(client, event).log_err().unwrap_or(false)
+                }
+                _ => false,
+            },
+            Err(err) => {
+                log::warn!("XIM disconnected, falling back to XKB: {err}");
+                state.xim = None;
+                let composing = std::mem::take(&mut state.composing);
+                let focused = state.keyboard_focused_window;
+                drop(guard);
+                if composing && let Some(window) = focused.and_then(|id| self.get_window(id)) {
+                    window.handle_ime_unmark();
+                }
+                false
             }
         }
-        Some(())
     }
 
     fn xim_handle_commit(&self, window: xproto::Window, text: String) -> Option<()> {
@@ -1615,38 +1469,18 @@ impl X11Client {
             return None;
         };
 
-        let mut state = self.0.borrow_mut();
-        let (mut ximc, xim_handler) = state.take_xim()?;
-        state.composing = !text.is_empty();
-        drop(state);
+        self.0.borrow_mut().composing = !text.is_empty();
         window.handle_ime_preedit(text);
-
-        if let Some(scaled_area) = window.get_ime_area() {
-            let ic_attributes = ximc
-                .build_ic_attributes()
-                .push(
-                    xim::AttributeName::InputStyle,
-                    xim::InputStyle::PREEDIT_CALLBACKS,
-                )
-                .push(xim::AttributeName::ClientWindow, xim_handler.window)
-                .push(xim::AttributeName::FocusWindow, xim_handler.window)
-                .nested_list(xim::AttributeName::PreeditAttributes, |b| {
-                    b.push(
-                        xim::AttributeName::SpotLocation,
-                        xim::Point {
-                            x: u32::from(scaled_area.origin.x + scaled_area.size.width) as i16,
-                            y: u32::from(scaled_area.origin.y + scaled_area.size.height) as i16,
-                        },
-                    );
-                })
-                .build();
-            ximc.set_ic_values(xim_handler.im_id, xim_handler.ic_id, ic_attributes)
-                .ok();
-        }
-        let mut state = self.0.borrow_mut();
-        state.restore_xim(ximc, xim_handler);
-        drop(state);
+        self.update_xim_spot(&window);
         Some(())
+    }
+
+    fn update_xim_spot(&self, window: &X11WindowStatePtr) {
+        if let Some(area) = window.get_ime_area()
+            && let Some((client, handler)) = &mut self.0.borrow_mut().xim
+        {
+            handler.set_spot(client, window.x_window, area).log_err();
+        }
     }
 
     fn handle_keyboard_layout_change(&self) {
@@ -1979,30 +1813,6 @@ impl X11Client {
 }
 
 impl X11ClientState {
-    fn has_xim(&self) -> bool {
-        self.ximc.is_some() && self.xim_handler.is_some()
-    }
-
-    fn take_xim(&mut self) -> Option<(X11rbClient<Rc<XCBConnection>>, XimHandler)> {
-        let ximc = self
-            .ximc
-            .take()
-            .ok_or(anyhow!("bug: XIM connection not set"))
-            .log_err()?;
-        if let Some(xim_handler) = self.xim_handler.take() {
-            Some((ximc, xim_handler))
-        } else {
-            self.ximc = Some(ximc);
-            log::error!("bug: XIM handler not set");
-            None
-        }
-    }
-
-    fn restore_xim(&mut self, ximc: X11rbClient<Rc<XCBConnection>>, xim_handler: XimHandler) {
-        self.ximc = Some(ximc);
-        self.xim_handler = Some(xim_handler);
-    }
-
     fn update_refresh_loop(&mut self, x_window: xproto::Window) {
         let Some(window_ref) = self.windows.get_mut(&x_window) else {
             return;

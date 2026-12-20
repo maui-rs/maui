@@ -38,6 +38,7 @@ x11rb::atom_manager! {
     #[cfg_attr(test, derive(Default))]
     pub XcbAtoms: AtomsCookie {
         XA_ATOM,
+        _XIM_XCONNECT,
         XdndAware,
         XdndStatus,
         XdndEnter,
@@ -2128,7 +2129,7 @@ impl PlatformWindow for X11Window {
         let state = self.0.state.borrow();
         let client = state.client.clone();
         drop(state);
-        client.update_ime_position(bounds);
+        client.update_ime_position(self.0.x_window, bounds);
     }
 
     fn gpu_specs(&self) -> Option<GpuSpecs> {
