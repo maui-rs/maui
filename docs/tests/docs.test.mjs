@@ -346,7 +346,7 @@ test("both homepages link to local MAUI content and usable templates", async () 
   }
 });
 
-test("each platform has a guide, a separate minimum OS version and other requirements", async () => {
+test("platform tables share guides and minimum versions, with graphics requirements on the website", async () => {
   const dist = new URL("../dist/", import.meta.url);
   for (const locale of ["", "zh/"]) {
     const home = await readFile(new URL(`${locale}index.html`, dist), "utf8");
@@ -356,16 +356,6 @@ test("each platform has a guide, a separate minimum OS version and other require
     assert.ok(platforms);
     assert.doesNotMatch(platforms, /\bCI\b|wgpu|AppKit|Win32/);
     const zh = locale === "zh/";
-    const headers = Array.from(
-      platforms.matchAll(/<th scope="col">(.*?)<\/th>/gs),
-      (m) => m[1].trim(),
-    );
-    assert.deepEqual(
-      headers,
-      zh
-        ? ["平台", "最低系统版本", "其他要求"]
-        : ["Platform", "Minimum OS version", "Other requirements"],
-    );
     assert.doesNotMatch(
       platforms,
       /桌面应用|示例|Desktop app|Experimental app|WebAssembly|arm64|原生窗口接入|Chat file picker/,
@@ -374,48 +364,129 @@ test("each platform has a guide, a separate minimum OS version and other require
       new URL(zh ? "../../README-ZH.md" : "../../README.md", import.meta.url),
       "utf8",
     );
+    assert.doesNotMatch(readme, /\]\(https?:\/\/[^)\s]+\/\)/);
+    const anyVersion = zh ? "不限" : "Any";
     const requirements = {
       macos: ["12.0+", "Metal"],
       windows: ["10+", "Direct3D"],
-      linux: ["—", "X11 / Wayland"],
-      freebsd: ["—", "X11 / Wayland"],
-      web: ["—", "WebGPU / WebGL"],
+      linux: [anyVersion, "X11 / Wayland"],
+      freebsd: [anyVersion, "X11 / Wayland"],
+      web: [anyVersion, "WebGPU / WebGL"],
       ios: ["15.0+", "Metal"],
+      tvos: ["15.0+", "Metal"],
+      watchos: ["26.0+", "Core Graphics"],
       android: ["API 21+", "Vulkan / OpenGL ES"],
       harmonyos: ["API 22+", "Vulkan / OpenGL ES"],
+      "harmonyos#wearable": ["API 20+", "Vulkan / OpenGL ES"],
       "mp-wechat": [
         zh ? "基础库 3.7.1+" : "Base library 3.7.1+",
         "WebGL / Canvas 2D",
       ],
     };
-    const rows = Array.from(
-      platforms.matchAll(/<tr>(.*?)<\/tr>/gs),
-      (m) => m[1],
-    ).filter((row) => row.includes("<td>"));
-    assert.equal(rows.length, Object.keys(requirements).length);
+    // Multiple devices can share a guide. Verify every row in both renderings.
+    const groups = [
+      [
+        null,
+        [
+          ["windows", "Windows"],
+          ["linux", "Linux"],
+          ["freebsd", "FreeBSD"],
+          ["android", "Android"],
+          ["web", zh ? "浏览器" : "Web"],
+        ],
+      ],
+      [
+        "Apple",
+        [
+          ["macos", "macOS"],
+          ["ios", "iOS"],
+          ["ios", "iPadOS"],
+          ["tvos", "tvOS"],
+          ["watchos", "watchOS"],
+        ],
+      ],
+      [
+        "HarmonyOS",
+        [
+          ["harmonyos", zh ? "手机" : "Phone"],
+          ["harmonyos", zh ? "平板" : "Tablet"],
+          ["harmonyos", zh ? "电脑" : "PC"],
+          ["harmonyos#wearable", zh ? "智能手表" : "Smartwatch"],
+        ],
+      ],
+      [
+        zh ? "小程序" : "Mini Programs",
+        [["mp-wechat", zh ? "微信" : "WeChat"]],
+      ],
+    ];
+    const readmeTable = readme.match(/<table>.*?<\/table>/s)?.[0];
+    assert.ok(readmeTable);
+    assert.doesNotMatch(readmeTable, /<(?:th|td)\b(?![^>]*align="center")/);
+    for (const [table, origin] of [
+      [platforms, ""],
+      [readmeTable, "https://maui.rs"],
+    ]) {
+      const headers = Array.from(
+        table.matchAll(/<th scope="col"[^>]*>(.*?)<\/th>/gs),
+        (m) => m[1].trim(),
+      );
+      assert.match(table, /<thead>\s*<tr>\s*<th scope="col" colspan="2"/);
+      const expectedHeaders = zh
+        ? ["设备 / 平台", "最低系统版本"]
+        : ["Device / Platform", "Minimum OS version"];
+      if (!origin)
+        expectedHeaders.push(zh ? "图形要求" : "Graphics requirements");
+      assert.deepEqual(headers, expectedHeaders);
+      const bodies = Array.from(
+        table.matchAll(/<tbody>(.*?)<\/tbody>/gs),
+        (m) => m[1],
+      );
+      assert.equal(bodies.length, groups.length);
+      for (const [index, [category, devices]] of groups.entries()) {
+        const body = bodies[index];
+        const labels = Array.from(
+          body.matchAll(
+            /<th scope="rowgroup" rowspan="(\d+)"[^>]*>(.*?)<\/th>/gs,
+          ),
+          ([, span, label]) => [Number(span), label.trim()],
+        );
+        assert.deepEqual(labels, category ? [[devices.length, category]] : []);
+        const rows = Array.from(
+          body.matchAll(/<tr>(.*?)<\/tr>/gs),
+          (m) => m[1],
+        );
+        assert.equal(rows.length, devices.length);
+        for (const [i, [id, label]] of devices.entries()) {
+          const row = rows[i];
+          assert.equal(
+            /<th scope="row" colspan="2"/.test(row),
+            !category,
+            label,
+          );
+          const path = origin ? id : id.replace(/(?=#|$)/, "/");
+          const link = row.match(/<a href="([^"]+)">(.*?)<\/a>/s);
+          assert.equal(
+            link?.[1],
+            `${origin}/docs/${locale}platforms/${path}`,
+            label,
+          );
+          assert.equal(link[2].replace(/<[^>]+>/g, "").trim(), label);
+          const cells = Array.from(
+            row.matchAll(/<td\b[^>]*>(.*?)<\/td>/gs),
+            (m) => m[1].trim(),
+          );
+          const [version, extra] = requirements[id];
+          assert.deepEqual(cells, origin ? [version] : [version, extra], label);
+        }
+      }
+    }
     for (const [id, [version, requirement]] of Object.entries(requirements)) {
-      const url = `/docs/${locale}platforms/${id}/`;
-      const row = rows.find((row) => row.includes(`href="${url}"`));
-      assert.ok(row, url);
-      const cells = Array.from(row.matchAll(/<td>(.*?)<\/td>/gs), (m) =>
-        m[1].trim(),
-      );
-      assert.equal(cells.length, 2, url);
-      assert.equal(cells[0], version, url);
-      const readmeRow = readme
-        .split("\n")
-        .find((line) => line.includes("(https://maui.rs" + url + ")"));
-      assert.equal(readmeRow?.split("|")[2]?.trim(), version, "README " + url);
-      assert.equal(
-        readmeRow.split("|")[3].trim(),
-        requirement,
-        "README " + url,
-      );
-      assert.equal(cells[1], requirement, url);
-      if (id === "ios") assert.match(row, /iOS \/ iPadOS/);
+      const [slug] = id.split("#");
+      const url = `/docs/${locale}platforms/${slug}/`;
       const guide = await readFile(new URL(`.${url}index.html`, dist), "utf8");
       const article = guide.match(/<article[^>]*>([\s\S]*?)<\/article>/)?.[1];
-      const baseline = version === "—" ? requirement.split(" / ")[0] : version;
+      const baseline =
+        version === anyVersion ? requirement.split(" / ")[0] : version;
       assert.ok(
         article
           ?.toLowerCase()
@@ -423,7 +494,19 @@ test("each platform has a guide, a separate minimum OS version and other require
         url,
       );
       if (id === "ios") assert.match(article, /iPadOS/);
-      if (id === "android" || id === "harmonyos") {
+      if (id === "tvos" || id === "watchos") {
+        assert.ok(article.includes(requirement), url);
+        assert.match(article, id === "tvos" ? /Apple TV/ : /Apple Watch/);
+      }
+      if (id === "harmonyos") {
+        assert.match(article, /2in1/);
+        assert.match(article, /PC/);
+      }
+      if (id === "harmonyos#wearable") {
+        assert.match(article, /id="wearable"/);
+        assert.match(article, /--wearable/);
+      }
+      if (id === "android" || slug === "harmonyos") {
         assert.match(article, /arm64/);
         assert.match(article, /Vulkan/);
         assert.match(article, /OpenGL ES/);

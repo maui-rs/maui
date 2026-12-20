@@ -2,13 +2,13 @@
 
 English · [简体中文](https://github.com/maui-rs/maui/blob/main/docs/zh/README.md)
 
-| I want to…                      | Start here                                               |
-| ------------------------------- | -------------------------------------------------------- |
-| Create my first app             | [Quick start](https://maui.rs/docs/)                     |
-| Learn the view model            | [Core concepts](https://maui.rs/docs/concepts/overview/) |
-| Prepare a device or browser     | [Platform guides](https://maui.rs/#platforms)            |
-| Use native services             | [Platform plugins](https://maui.rs/docs/extensions/)     |
-| Call MAUI from another language | [C API and Python example](https://maui.rs/docs/ffi/)    |
+| I want to…                      | Start here                                              |
+| ------------------------------- | ------------------------------------------------------- |
+| Create my first app             | [Quick start](https://maui.rs/docs)                     |
+| Learn the view model            | [Core concepts](https://maui.rs/docs/concepts/overview) |
+| Prepare a device or browser     | [Platform guides](https://maui.rs#platforms)            |
+| Use native services             | [Platform plugins](https://maui.rs/docs/extensions)     |
+| Call MAUI from another language | [C API and Python example](https://maui.rs/docs/ffi)    |
 
 ## Preview the site
 

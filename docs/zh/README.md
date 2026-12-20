@@ -2,13 +2,13 @@
 
 [English](https://github.com/maui-rs/maui) · 简体中文
 
-| 我想做什么          | 从这里开始                                             |
-| ------------------- | ------------------------------------------------------ |
-| 创建第一个应用      | [快速入门](https://maui.rs/docs/zh/)                   |
-| 学习如何编写视图    | [核心概念](https://maui.rs/docs/zh/concepts/overview/) |
-| 配置设备或浏览器    | [各平台指南](https://maui.rs/zh/#platforms)            |
-| 调用系统服务        | [平台插件](https://maui.rs/docs/zh/extensions/)        |
-| 从其他语言调用 MAUI | [C 接口与 Python 示例](https://maui.rs/docs/zh/ffi/)   |
+| 我想做什么          | 从这里开始                                            |
+| ------------------- | ----------------------------------------------------- |
+| 创建第一个应用      | [快速入门](https://maui.rs/docs/zh)                   |
+| 学习如何编写视图    | [核心概念](https://maui.rs/docs/zh/concepts/overview) |
+| 配置设备或浏览器    | [各平台指南](https://maui.rs/zh#platforms)            |
+| 调用系统服务        | [平台插件](https://maui.rs/docs/zh/extensions)        |
+| 从其他语言调用 MAUI | [C 接口与 Python 示例](https://maui.rs/docs/zh/ffi)   |
 
 ## 预览文档站
 

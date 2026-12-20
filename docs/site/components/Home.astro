@@ -10,7 +10,10 @@ import {
   Layers,
   Puzzle,
   Monitor,
+  Tv,
+  Watch,
   Smartphone,
+  Tablet,
   Globe,
   MessageCircle,
 } from "@lucide/astro";
@@ -20,16 +23,20 @@ import Artwork from "./Artwork.astro";
 
 const zh = isChinese(Astro.url.pathname);
 const docs = zh ? "/docs/zh/" : "/docs/";
-const minOhosApi = readFileSync(
+const ohosManifest = readFileSync(
   "../crates/platforms/maui_platform_ohos/Cargo.toml",
   "utf8",
-).match(/^min-api-version = (\d+)$/m)?.[1];
-if (!minOhosApi) throw new Error("Missing HarmonyOS API level");
+);
+const minOhosApi = ohosManifest.match(/^min-api-version = (\d+)$/m)?.[1];
+const minWatchApi = ohosManifest.match(
+  /^min-wearable-api-version = (\d+)$/m,
+)?.[1];
+if (!minOhosApi || !minWatchApi) throw new Error("Missing HarmonyOS API level");
 const demo = existsSync("public/demos/counter/index.html");
 const text = (en: string, cn: string) => (zh ? cn : en);
 const description = text(
-  "One GPU-accelerated UI, nine targets. Run natively on desktop and mobile, and use WebAssembly in browsers and mini programs.",
-  "一套 GPU 加速的界面，覆盖九个目标平台。在桌面和移动端原生运行，通过 WebAssembly 直达浏览器和小程序。",
+  "Build desktop, mobile, TV and watch apps with Rust. Run the same views in browsers and mini programs.",
+  "一套 Rust 界面，覆盖桌面、移动端、电视、手表、浏览器和小程序。",
 );
 const guides = [
   {
@@ -60,28 +67,74 @@ const guides = [
     ),
   },
 ];
-const platforms = [
-  [Monitor, "macOS", "12.0+", "Metal", "macos/"],
-  [Monitor, "Windows", "10+", "Direct3D", "windows/"],
-  [Monitor, "Linux", "—", "X11 / Wayland", "linux/"],
-  [Monitor, "FreeBSD", "—", "X11 / Wayland", "freebsd/"],
-  [Globe, text("Web", "浏览器"), "—", "WebGPU / WebGL", "web/"],
-  [Smartphone, "iOS / iPadOS", "15.0+", "Metal", "ios/"],
-  [Smartphone, "Android", "API 21+", "Vulkan / OpenGL ES", "android/"],
-  [
-    Smartphone,
-    "HarmonyOS",
-    `API ${minOhosApi}+`,
-    "Vulkan / OpenGL ES",
-    "harmonyos/",
-  ],
-  [
-    MessageCircle,
-    text("WeChat Mini Program", "微信小程序"),
-    text("Base library 3.7.1+", "基础库 3.7.1+"),
-    "WebGL / Canvas 2D",
-    "mp-wechat/",
-  ],
+const ohosMinimum = `API ${minOhosApi}+`;
+const anyVersion = text("Any", "不限");
+const platformGroups = [
+  {
+    category: null,
+    rows: [
+      [Monitor, "Windows", "10+", "Direct3D", "windows/"],
+      [Monitor, "Linux", anyVersion, "X11 / Wayland", "linux/"],
+      [Monitor, "FreeBSD", anyVersion, "X11 / Wayland", "freebsd/"],
+      [Smartphone, "Android", "API 21+", "Vulkan / OpenGL ES", "android/"],
+      [Globe, text("Web", "浏览器"), anyVersion, "WebGPU / WebGL", "web/"],
+    ],
+  },
+  {
+    category: "Apple",
+    rows: [
+      [Monitor, "macOS", "12.0+", "Metal", "macos/"],
+      [Smartphone, "iOS", "15.0+", "Metal", "ios/"],
+      [Tablet, "iPadOS", "15.0+", "Metal", "ios/"],
+      [Tv, "tvOS", "15.0+", "Metal", "tvos/"],
+      [Watch, "watchOS", "26.0+", "Core Graphics", "watchos/"],
+    ],
+  },
+  {
+    category: "HarmonyOS",
+    rows: [
+      [
+        Smartphone,
+        text("Phone", "手机"),
+        ohosMinimum,
+        "Vulkan / OpenGL ES",
+        "harmonyos/",
+      ],
+      [
+        Tablet,
+        text("Tablet", "平板"),
+        ohosMinimum,
+        "Vulkan / OpenGL ES",
+        "harmonyos/",
+      ],
+      [
+        Monitor,
+        text("PC", "电脑"),
+        ohosMinimum,
+        "Vulkan / OpenGL ES",
+        "harmonyos/",
+      ],
+      [
+        Watch,
+        text("Smartwatch", "智能手表"),
+        `API ${minWatchApi}+`,
+        "Vulkan / OpenGL ES",
+        "harmonyos/#wearable",
+      ],
+    ],
+  },
+  {
+    category: text("Mini Programs", "小程序"),
+    rows: [
+      [
+        MessageCircle,
+        text("WeChat", "微信"),
+        text("Base library 3.7.1+", "基础库 3.7.1+"),
+        "WebGL / Canvas 2D",
+        "mp-wechat/",
+      ],
+    ],
+  },
 ] as const;
 const commands = [
   {
@@ -190,28 +243,43 @@ const commands = [
       <h2 id="platforms-title">{text("Platform support", "平台支持")}</h2>
       <div class="targets">
         <table aria-labelledby="platforms-title">
+          <colgroup>
+            <col class="target-category" />
+            <col class="target-platform" />
+          </colgroup>
           <thead>
             <tr>
-              <th scope="col">{text("Platform", "平台")}</th>
+              <th scope="col" colspan="2">
+                {text("Device / Platform", "设备 / 平台")}
+              </th>
               <th scope="col">{text("Minimum OS version", "最低系统版本")}</th>
-              <th scope="col">{text("Other requirements", "其他要求")}</th>
+              <th scope="col">{text("Graphics requirements", "图形要求")}</th>
             </tr>
           </thead>
-          <tbody>
-            {platforms.map(([Icon, label, minimum, requirements, guide]) => (
-              <tr>
-                <th scope="row">
-                  <a href={docs + "platforms/" + guide}>
-                    <Icon size={19} />
-                    {label}
-                    <ChevronRight class="target-arrow" size={16} />
-                  </a>
-                </th>
-                <td>{minimum}</td>
-                <td>{requirements}</td>
-              </tr>
-            ))}
-          </tbody>
+          {platformGroups.map(({ category, rows }) => (
+            <tbody>
+              {rows.map(
+                ([Icon, label, minimum, requirements, guide], index) => (
+                  <tr>
+                    {category && index === 0 && (
+                      <th scope="rowgroup" rowspan={rows.length}>
+                        {category}
+                      </th>
+                    )}
+                    <th scope="row" colspan={category ? undefined : 2}>
+                      <a href={docs + "platforms/" + guide}>
+                        <Icon size={19} />
+                        <span>{label}</span>
+                        <ChevronRight class="target-arrow" size={16} />
+                      </a>
+                    </th>
+                    <td>{minimum}</td>
+                    <td>{requirements}</td>
+                  </tr>
+                ),
+              )}
+            </tbody>
+          ))}
         </table>
       </div>
     </section>

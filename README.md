@@ -7,25 +7,93 @@ English · [简体中文](https://github.com/maui-rs/maui/blob/main/README-ZH.md
 - **High performance** — MAUI draws text, images and vector paths in batches on the GPU.
 - **On-demand rendering** — MAUI redraws only when needed to reduce resource use at idle.
 - **Native extensions** — Call native APIs through type-safe Rust plugins.
-- **Cross-platform support** — One set of Rust views runs on desktop, mobile, the web and Mini Programs.
+- **Cross-platform support** — Supports desktops, mobile devices, TVs, smartwatches, the web and Mini Programs.
 
 ## Platform support
 
-| Platform | Minimum OS version | Other requirements |
-| --- | --- | --- |
-| [macOS](https://maui.rs/docs/platforms/macos/) | 12.0+ | Metal |
-| [Windows](https://maui.rs/docs/platforms/windows/) | 10+ | Direct3D |
-| [Linux](https://maui.rs/docs/platforms/linux/) | — | X11 / Wayland |
-| [FreeBSD](https://maui.rs/docs/platforms/freebsd/) | — | X11 / Wayland |
-| [iOS / iPadOS](https://maui.rs/docs/platforms/ios/) | 15.0+ | Metal |
-| [Android](https://maui.rs/docs/platforms/android/) | API 21+ | Vulkan / OpenGL ES |
-| [HarmonyOS](https://maui.rs/docs/platforms/harmonyos/) | API 22+ | Vulkan / OpenGL ES |
-| [Web](https://maui.rs/docs/platforms/web/) | — | WebGPU / WebGL |
-| [WeChat Mini Program](https://maui.rs/docs/platforms/mp-wechat/) | Base library 3.7.1+ | WebGL / Canvas 2D |
+<table>
+  <thead>
+    <tr>
+      <th scope="col" colspan="2" align="center">Device / Platform</th>
+      <th scope="col" align="center">Minimum OS version</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <th scope="row" colspan="2" align="center"><a href="https://maui.rs/docs/platforms/windows">Windows</a></th>
+      <td align="center">10+</td>
+    </tr>
+    <tr>
+      <th scope="row" colspan="2" align="center"><a href="https://maui.rs/docs/platforms/linux">Linux</a></th>
+      <td align="center">Any</td>
+    </tr>
+    <tr>
+      <th scope="row" colspan="2" align="center"><a href="https://maui.rs/docs/platforms/freebsd">FreeBSD</a></th>
+      <td align="center">Any</td>
+    </tr>
+    <tr>
+      <th scope="row" colspan="2" align="center"><a href="https://maui.rs/docs/platforms/android">Android</a></th>
+      <td align="center">API 21+</td>
+    </tr>
+    <tr>
+      <th scope="row" colspan="2" align="center"><a href="https://maui.rs/docs/platforms/web">Web</a></th>
+      <td align="center">Any</td>
+    </tr>
+  </tbody>
+  <tbody>
+    <tr>
+      <th scope="rowgroup" rowspan="5" align="center">Apple</th>
+      <th scope="row" align="center"><a href="https://maui.rs/docs/platforms/macos">macOS</a></th>
+      <td align="center">12.0+</td>
+    </tr>
+    <tr>
+      <th scope="row" align="center"><a href="https://maui.rs/docs/platforms/ios">iOS</a></th>
+      <td align="center">15.0+</td>
+    </tr>
+    <tr>
+      <th scope="row" align="center"><a href="https://maui.rs/docs/platforms/ios">iPadOS</a></th>
+      <td align="center">15.0+</td>
+    </tr>
+    <tr>
+      <th scope="row" align="center"><a href="https://maui.rs/docs/platforms/tvos">tvOS</a></th>
+      <td align="center">15.0+</td>
+    </tr>
+    <tr>
+      <th scope="row" align="center"><a href="https://maui.rs/docs/platforms/watchos">watchOS</a></th>
+      <td align="center">26.0+</td>
+    </tr>
+  </tbody>
+  <tbody>
+    <tr>
+      <th scope="rowgroup" rowspan="4" align="center">HarmonyOS</th>
+      <th scope="row" align="center"><a href="https://maui.rs/docs/platforms/harmonyos">Phone</a></th>
+      <td align="center">API 22+</td>
+    </tr>
+    <tr>
+      <th scope="row" align="center"><a href="https://maui.rs/docs/platforms/harmonyos">Tablet</a></th>
+      <td align="center">API 22+</td>
+    </tr>
+    <tr>
+      <th scope="row" align="center"><a href="https://maui.rs/docs/platforms/harmonyos">PC</a></th>
+      <td align="center">API 22+</td>
+    </tr>
+    <tr>
+      <th scope="row" align="center"><a href="https://maui.rs/docs/platforms/harmonyos#wearable">Smartwatch</a></th>
+      <td align="center">API 20+</td>
+    </tr>
+  </tbody>
+  <tbody>
+    <tr>
+      <th scope="rowgroup" rowspan="1" align="center">Mini Programs</th>
+      <th scope="row" align="center"><a href="https://maui.rs/docs/platforms/mp-wechat">WeChat</a></th>
+      <td align="center">Base library 3.7.1+</td>
+    </tr>
+  </tbody>
+</table>
 
 ## Quick start
 
-Install [Rust 1.95+](https://rustup.rs/) and the [build tools for your OS](https://maui.rs/docs/).
+Install [Rust 1.95+](https://rustup.rs) and the [build tools for your OS](https://maui.rs/docs).
 
 ```sh
 cargo install maui_cli
@@ -60,5 +128,5 @@ impl Render for Counter {
 
 ## Plugins and language bindings
 
-- [Build a platform plugin](https://maui.rs/docs/extensions/)
-- [Use MAUI from Python through the C API](https://maui.rs/docs/ffi/)
+- [Build a platform plugin](https://maui.rs/docs/extensions)
+- [Use MAUI from Python through the C API](https://maui.rs/docs/ffi)
