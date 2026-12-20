@@ -574,7 +574,7 @@ impl WaylandClientState {
 }
 
 /// This struct is required to conform to Rust's orphan rules, so we can dispatch on the state but hand the
-/// window to GPUI.
+/// window to MAUI.
 #[derive(Clone)]
 pub(crate) struct WaylandClientStatePtr(Weak<RefCell<WaylandClientState>>);
 
@@ -586,7 +586,7 @@ impl WaylandClientStatePtr {
     }
 
     /// Reports that the outputs may have changed. The client state and
-    /// `LinuxCommon` must not be borrowed, since GPUI reads the displays while
+    /// `LinuxCommon` must not be borrowed, since MAUI reads the displays while
     /// handling it.
     fn report_displays_changed(&self) {
         let common = self.get_client().borrow().common.clone();
@@ -622,7 +622,7 @@ impl WaylandClientStatePtr {
         let Some(client) = self.0.upgrade() else {
             return;
         };
-        // Release the client borrow before ticking: the tick re-enters GPUI, which can
+        // Release the client borrow before ticking: the tick re-enters MAUI, which can
         // borrow the client again (e.g. IME updates).
         let windows = client
             .borrow()
@@ -2422,7 +2422,7 @@ fn utf8_byte_range_to_utf16_range(
     Some(start_utf16..end_utf16)
 }
 
-fn linux_button_to_gpui(button: u32) -> Option<MouseButton> {
+fn linux_button_to_maui(button: u32) -> Option<MouseButton> {
     // These values are coming from <linux/input-event-codes.h>.
     const BTN_LEFT: u32 = 0x110;
     const BTN_RIGHT: u32 = 0x111;
@@ -2586,7 +2586,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                         focused_surface,
                     );
                 }
-                let button = linux_button_to_gpui(button);
+                let button = linux_button_to_maui(button);
                 let Some(button) = button else { return };
                 if state.mouse_focused_window.is_none() {
                     return;
@@ -3595,15 +3595,15 @@ mod tests {
     }
 
     const TEST_KEYMAP: &str = "xkb_keymap {
-    xkb_keycodes \"gpui\" { <AC01> = 38; };
-    xkb_types \"gpui\" { };
-    xkb_compat \"gpui\" { };
-    xkb_symbols \"gpui\" { key <AC01> { [ a ] }; };
+    xkb_keycodes \"maui\" { <AC01> = 38; };
+    xkb_types \"maui\" { };
+    xkb_compat \"maui\" { };
+    xkb_symbols \"maui\" { key <AC01> { [ a ] }; };
 };";
 
     fn keymap_file(contents: &[u8]) -> OwnedFd {
         let path = std::env::temp_dir().join(format!(
-            "gpui-wayland-keymap-{}-{}",
+            "maui-wayland-keymap-{}-{}",
             std::process::id(),
             contents.len()
         ));

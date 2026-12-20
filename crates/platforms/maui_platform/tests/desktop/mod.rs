@@ -24,7 +24,7 @@ pub(crate) fn skip_without_display() -> bool {
                 && (var_os("WAYLAND_DISPLAY").is_some() || var_os("WAYLAND_SOCKET").is_some());
             // A missing display in a window test job must fail rather than skip.
             var_os("MAUI_TEST_COMPOSITOR").is_none()
-                && (var_os("GPUI_HEADLESS").is_some() || !(x11 || wayland))
+                && (var_os("MAUI_HEADLESS").is_some() || !(x11 || wayland))
         }
         _ => false,
     }

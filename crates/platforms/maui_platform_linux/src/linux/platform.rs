@@ -276,7 +276,7 @@ async fn listen_for_system_power_events(
     Ok(())
 }
 
-/// GPUI's platform for Linux and FreeBSD.
+/// MAUI's platform for Linux and FreeBSD.
 ///
 /// One event loop serves the whole process. The foreground executor and power listener are
 /// registered on it once, and the current [`DisplayConnection`] adds and removes its own sources
@@ -1053,7 +1053,7 @@ impl Platform for LinuxPlatform {
                     let secret = item.secret().await?;
 
                     // we lose the zeroizing capabilities at this boundary,
-                    // a current limitation GPUI's credentials api
+                    // a current limitation MAUI's credentials api
                     return Ok(Some((username.to_string(), secret.to_vec())));
                 } else {
                     continue;
@@ -1984,8 +1984,8 @@ mod display_mode_tests {
     use super::*;
 
     /// Set in the child process that runs a scenario, naming the scenario to run.
-    const SCENARIO_ENV: &str = "GPUI_LINUX_DISPLAY_MODE_SCENARIO";
-    const MISSING_WAYLAND_DISPLAY: &str = "/gpui-test/wayland-display-does-not-exist";
+    const SCENARIO_ENV: &str = "MAUI_LINUX_DISPLAY_MODE_SCENARIO";
+    const MISSING_WAYLAND_DISPLAY: &str = "/maui-test/wayland-display-does-not-exist";
 
     #[cfg(feature = "wayland")]
     #[test]

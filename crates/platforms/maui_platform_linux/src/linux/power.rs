@@ -169,7 +169,7 @@ mod tests {
     #[test]
     #[expect(
         clippy::disallowed_methods,
-        reason = "real D-Bus I/O requires a wall-clock timeout, not a GPUI scheduler timer"
+        reason = "real D-Bus I/O requires a wall-clock timeout, not a MAUI scheduler timer"
     )]
     fn monitors_profiles_and_service_restarts() -> anyhow::Result<()> {
         async_io::block_on(futures::future::select(

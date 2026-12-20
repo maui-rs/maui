@@ -964,7 +964,7 @@ impl WaylandWindowStatePtr {
         self.frame_loop.set(FrameLoop::Ticking);
         let mut state = self.state.borrow_mut();
         state.resize_throttle = false;
-        // GPUI may throttle this tick without calling draw, so leave the request
+        // MAUI may throttle this tick without calling draw, so leave the request
         // latched until a draw actually reaches the renderer.
         let force_render = state.redraw_requested;
         let require_presentation = state.presentation.requires_presentation();
@@ -2073,7 +2073,7 @@ impl PlatformWindow for WaylandWindow {
             return;
         }
 
-        // Surface state changed during this GPUI tick is included in this presentation.
+        // Surface state changed during this MAUI tick is included in this presentation.
         state.redraw_requested = false;
         if state.pending_frame_callback.is_none() {
             let callback = state.surface.frame(&state.globals.qh, state.surface.id());

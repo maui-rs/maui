@@ -3,7 +3,7 @@
 //! A headless window has no compositor surface and no GPU: layout, text
 //! shaping, and entity plumbing run normally, `draw` discards the scene, and
 //! the sprite atlas hands out tiles without uploading pixels (the same
-//! `HeadlessAtlas` GPUI's `TestWindow` uses). This lets command-line tools
+//! `HeadlessAtlas` MAUI's `TestWindow` uses). This lets command-line tools
 //! drive real `Window`-based code paths without a display server.
 
 use std::cell::RefCell;
@@ -117,7 +117,7 @@ impl PlatformWindow for HeadlessWindow {
         _detail: Option<&str>,
         _answers: &[PromptButton],
     ) -> Option<futures::channel::oneshot::Receiver<usize>> {
-        // Fall back to GPUI's rendered prompts.
+        // Fall back to MAUI's rendered prompts.
         None
     }
 

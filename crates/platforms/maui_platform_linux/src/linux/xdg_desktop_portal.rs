@@ -314,7 +314,7 @@ fn text_rendering_mode(
     order: SubpixelOrder,
 ) -> SystemTextRenderingMode {
     match antialiasing {
-        // GPUI has no unantialiased mode, and grayscale is closest.
+        // MAUI has no unantialiased mode, and grayscale is closest.
         FontAntialiasing::None | FontAntialiasing::Grayscale => SystemTextRenderingMode::Grayscale,
         FontAntialiasing::Rgba => match order {
             SubpixelOrder::Rgb => SystemTextRenderingMode::Subpixel,
