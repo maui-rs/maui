@@ -7,7 +7,7 @@ description: "构建 WebAssembly 示例并配置多线程所需的响应头。"
 
 [English](../../src/platforms/web.md) · 简体中文
 
-浏览器后端使用画布，优先选择 WebGPU，也可以使用 WebGL 2。默认使用稳定版 Rust 和单线程。需要 Web Workers 时，可为 `maui_platform` 显式开启 `multithreaded`，使用 nightly Rust 并配置下方的跨源隔离响应头。
+浏览器后端使用画布，优先选择 WebGPU，也可以使用 WebGL 2。默认使用稳定版 Rust 和单线程。多线程构建需要带有 `rust-src` 的 nightly Rust。
 
 ## 构建应用 {#build}
 
@@ -18,6 +18,10 @@ maui doctor web
 maui build web --release
 maui run web
 ```
+
+切换到 nightly Rust 后，运行 `maui run web --threads`。CLI 会配置共享内存和本地预览的跨源隔离响应头。发布时运行 `maui build web --threads --release`，并部署完整的 `build/web/` 目录。
+
+浏览器无法创建 Worker 时，已加载的应用会在主线程协作执行异步任务。共享内存模块本身仍需跨源隔离。无法设置响应头时，请构建默认的单线程版本。
 
 ## 运行示例集 {#run-the-gallery}
 

@@ -7,7 +7,9 @@ description: "Build a HarmonyOS HAP or App Pack with the MAUI CLI."
 
 English · [简体中文](../../zh/platforms/harmonyos.md)
 
-MAUI requires **API 22+**. The CLI currently builds for **arm64** (64-bit ARM) only. Install the HarmonyOS SDK and DevEco tools. On custom installations set `DEVECO_HOME` to the directory containing `tools/` and `sdk/`. The SDK path can be overridden with `DEVECO_SDK_HOME`.
+Phones, tablets and PCs require **API 22+**. [Smartwatches](#wearable) require **API 20+**. The CLI builds **arm64** packages.
+
+Install the HarmonyOS SDK and DevEco tools. On custom installations set `DEVECO_HOME` to the directory containing `tools/` and `sdk/`. The SDK path can be overridden with `DEVECO_SDK_HOME`.
 
 ## Build and run {#window}
 
@@ -20,6 +22,21 @@ maui run ohos
 ```
 
 Edit `platforms/ohos/AppScope/app.json5` to set your bundle name. Edit permissions and the launch Ability in `entry/src/main/module.json5`. `maui run ohos` reads `mainElement`. MAUI invokes OHPM and Hvigor and writes packages to `build/ohos/`. A HAP is installable via HDC. The App Pack is for AppGallery Connect.
+
+The default `module.deviceTypes` list is `["phone", "tablet", "2in1"]`. Use `2in1` for PCs. Edit `platforms/ohos/entry/src/main/module.json5` to narrow the list. PC windows support resizing, keyboard input, mouse clicks and scrolling.
+
+## Smartwatches {#wearable}
+
+Use `--wearable` to build a separate package for HarmonyOS smartwatches (**API 20+**). The lightweight `liteWearable` profile is unsupported.
+
+```sh
+maui build ohos --wearable
+maui run ohos --wearable -d DEVICE_ID
+```
+
+The package goes to `build/ohos/wearable/`. MAUI sets `deviceTypes` to `["wearable"]` in the staging directory only. Apps and plugins share the `ohos` platform. Run `maui platform check ohos --wearable` to check [plugin requirements](../native-plugins.md#ohos).
+
+The template fits a rectangular view inside a round screen and maps crown rotation to scrolling. For an edge-to-edge view, edit `platforms/ohos/entry/src/main/ets/pages/Index.ets`.
 
 ## Signing {#signing}
 

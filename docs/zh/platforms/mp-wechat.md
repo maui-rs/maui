@@ -34,6 +34,8 @@ maui build mp-wechat --release
 
 图片、SVG、渐变、图案、路径、边框和阴影默认可用。用 `img` 显示图片，用 `svg().data(…)` 绘制单色图标。可在 `Page::configure` 中通过 `Application::with_assets` 注册共享资源。字形由微信画布绘制，字体取决于设备。通过 `cx.service()` 获取每个页面的 Rust 插件服务。
 
+[网络图片](../app/platform-projects.md#remote-images)通过 `wx.request` 加载。页面卸载时会取消未完成的下载。
+
 ## 页面和分包 {#pages}
 
 在 `platforms/mp-wechat/app.json` 的 `pages` 或 `subPackages` 中声明路由。构建时，MAUI 为没有宿主文件的页面生成入口。自定义页面请同时提供 JS 和 WXML。独立分包需要自备页面及运行时。

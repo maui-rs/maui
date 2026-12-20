@@ -7,7 +7,7 @@ description: 查找各平台的配置文件，修改窗口、图标、权限和�
 
 [English](../../src/app/platform-projects.md) · 简体中文
 
-`maui new` 和 `maui create` 为选中的平台生成可编辑的清单和启动文件。共享视图在 `src/ui.rs`，应用初始化在 `src/lib.rs` 的 `launch`。桌面、iOS 和 Web 从 `src/main.rs` 调用它。Android 和 HarmonyOS 从原生宿主启动。微信小程序有自己的页面入口。
+`maui new` 和 `maui create` 为选中的平台生成可编辑的清单和启动文件。共享视图在 `src/ui.rs`，应用初始化在 `src/lib.rs` 的 `launch`。桌面、iOS、tvOS、watchOS 和 Web 从 `src/main.rs` 调用它。Android 和 HarmonyOS 从原生宿主启动。微信小程序有自己的页面入口。
 
 ## 添加平台或补回文件 {#init}
 
@@ -54,19 +54,25 @@ icon = "assets/android.png"
 
 下表路径相对于应用的 `platforms/<平台>/`。系统要求运行时授权的功能还需要在代码中发起请求。配置文件负责声明用途或能力。
 
-| 平台         | 配置和资源                                          | 启动和事件                                               |
-| ------------ | --------------------------------------------------- | -------------------------------------------------------- |
-| macOS        | `Info.plist`, `Entitlements.plist`                  | Rust 的 `launch`，见[示例](#macos-example)               |
-| Windows      | MSIX 用 `AppxManifest.xml`                          | Rust 的 `launch` 和窗口回调                              |
-| Linux        | `app.desktop`                                       | Rust 的 `launch` 和窗口回调                              |
-| FreeBSD      | `app.desktop`                                       | Rust 的 `launch` 和窗口回调                              |
-| iOS / iPadOS | `Info.plist`，真机 IPA 可增加 `Entitlements.plist`  | 在 `launch` 中订阅 `cx.on_app_lifecycle`                 |
-| Android      | `app/src/main/AndroidManifest.xml`                  | `app/src/main/kotlin/dev/maui/MainActivity.kt`           |
-| HarmonyOS    | `AppScope/app.json5`、`entry/src/main/module.json5` | `entry/src/main/ets/entryability/EntryAbility.ets`       |
-| Web          | `index.html`                                        | 页面脚本和 Rust 的 `launch`                              |
-| 微信小程序   | `app.json`、`project.config.json`                   | `app.js`，页面事件由 `wasm/lib.rs` 的 `Page::event` 处理 |
+| 平台                        | 配置和资源                                          | 启动和事件                                               |
+| --------------------------- | --------------------------------------------------- | -------------------------------------------------------- |
+| macOS                       | `Info.plist`, `Entitlements.plist`                  | Rust 的 `launch`，见[示例](#macos-example)               |
+| Windows                     | MSIX 用 `AppxManifest.xml`                          | Rust 的 `launch` 和窗口回调                              |
+| Linux                       | `app.desktop`                                       | Rust 的 `launch` 和窗口回调                              |
+| FreeBSD                     | `app.desktop`                                       | Rust 的 `launch` 和窗口回调                              |
+| iOS / iPadOS、tvOS、watchOS | `Info.plist`，真机 IPA 可增加 `Entitlements.plist`  | 在 `launch` 中订阅 `cx.on_app_lifecycle`                 |
+| Android                     | `app/src/main/AndroidManifest.xml`                  | `app/src/main/kotlin/dev/maui/MainActivity.kt`           |
+| HarmonyOS                   | `AppScope/app.json5`、`entry/src/main/module.json5` | `entry/src/main/ets/entryability/EntryAbility.ets`       |
+| Web                         | `index.html`                                        | 页面脚本和 Rust 的 `launch`                              |
+| 微信小程序                  | `app.json`、`project.config.json`                   | `app.js`，页面事件由 `wasm/lib.rs` 的 `Page::event` 处理 |
 
 签名密钥放在工程外。Web 和 MSIX 构建只复制支持的静态资源。Swift 服务可通过[原生插件](../native-plugins.md#apple)接入。
+
+## 网络图片 {#remote-images}
+
+用 `img("https://example.com/photo.png")` 加载网络图片。单张图片最多 32 MiB，请求超时为 60 秒。需要复用应用的网络配置时，通过 `Application::with_http_client` 设置资源下载客户端。
+
+新项目已声明 Android 的 `android.permission.INTERNET` 和 HarmonyOS 的 `ohos.permission.INTERNET`。Web 跨域请求受浏览器的 CORS 策略限制。微信小程序需将图片域名加入 `request` 合法域名列表。
 
 ## 声明系统权限 {#permissions}
 

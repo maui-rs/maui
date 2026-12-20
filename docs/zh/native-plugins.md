@@ -10,7 +10,7 @@ description: 在 Swift、Kotlin、HarmonyOS NDK 或微信小程序中接入设�
 在 MAUI 应用目录创建并添加读取设备信息的插件。可按需调整目标平台。
 
 ```sh
-maui create -t plugin ../phone_info --native --platforms=ios,macos,android,ohos,mp-wechat
+maui create -t plugin ../phone_info --native --platforms=ios,macos,tvos,watchos,android,ohos,mp-wechat
 maui add --path ../phone_info
 maui plugins
 ```
@@ -20,9 +20,9 @@ maui plugins
 下文的路径默认相对于**插件工程**。应用自身的启动代码和权限见[基础配置](./app/platform-projects.md)。
 使用 [`--federated`](./extensions.md#platform-dependencies) 时，每个平台目录有独立的 `Cargo.toml`，原生文件随对应的实现包发布。
 
-## iOS / iPadOS 与 macOS {#apple}
+## Apple 平台 {#apple}
 
-在 `platforms/ios/` 或 `platforms/macos/` 下的 `Sources/` 编写 Swift 代码，用同目录的 `Package.swift` 管理依赖。安装 Xcode 后，`maui build` 和 [`maui build ios`](./platforms/ios.md#build) 会自动编译、链接目标架构的 Swift 静态库。
+在 `platforms/ios/`、`platforms/macos/`、`platforms/tvos/` 或 `platforms/watchos/` 的 `Sources/` 中编写 Swift 代码，用各自的 `Package.swift` 管理依赖。`maui build` 只编译和链接当前目标的实现。使用仅部分设备提供的系统 API 时，先检查设备能力。
 
 ## Android {#android}
 
@@ -36,7 +36,18 @@ maui plugins --platform android --export mauiAndroid
 
 ## HarmonyOS {#ohos}
 
-`maui build ohos` 将 Rust 插件链接进应用动态库，并使用 Hvigor 打包。模板的 `platforms/ohos/mod.rs` 通过 NDK 读取系统 API 级别。MAUI 支持 HarmonyOS API 22+。
+手机、平板、PC 和[智能手表](./platforms/harmonyos.md#wearable)共用 `ohos`。模板在 `platforms/ohos/mod.rs` 中通过 NDK 读取系统 API 级别。
+
+省略 `devices` 时，插件默认支持手机、平板、PC（API 22+）和智能手表（API 20+）。要限定设备，可列出设备类型及各自的**最低兼容 API**。例如只支持手机和手表时可这样声明。
+
+```toml
+[package.metadata.maui.plugin.ohos]
+devices = { phone = "22", wearable = "20" }
+```
+
+同一安装包在手机上会注册该插件，在平板和 PC 上会跳过它。应用可以通过 `cx.service` 判断服务是否可用。插件代码可用 `maui_plugin::ohos::device_type()` 查询设备类型。平板用 `tablet`，PC 用 `2in1`。
+
+MAUI 按安装包检查权限和最低兼容版本（`compatibleSdkVersion`），不会改变目标版本（`targetSdkVersion`）。手表单独打包，手表专用插件的权限不影响普通包。四类设备要求相同时可用 `min-version` 代替 `devices`。
 
 ## 微信小程序 {#mp-wechat}
 

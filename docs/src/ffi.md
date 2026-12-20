@@ -47,13 +47,13 @@ Once the window closes, the wait returns `MAUI_CLOSED`. Release the handle with 
 - On `MAUI_REVISION_CONFLICT`, read the current state with `maui_window_revision` and `maui_read_text` and rebuild the command batch.
 - If `maui_activate` returns `MAUI_QUEUE_FULL`, drain pending events before retrying. Resync your state after `MAUI_OVERFLOW` because native events may have been lost.
 
-## iOS / iPadOS {#ios}
+## iOS / iPadOS, tvOS and watchOS {#ios}
 
-The `native` feature also supports the iOS application entry point. Link `maui_ffi` statically, use the MAUI scene configuration and start UIKit with `maui_window_run` on the main thread. Call it only at launch. Do not start a second UIKit loop inside a running app.
+Link `maui_ffi` statically with the `native` feature and use the target's `Info.plist` from the MAUI template. Call `maui_window_run` once on the main thread at launch. It starts UIKit on iOS and tvOS, or the watch app on watchOS. If your app already owns the event loop, [embed a view](#embed).
 
 ## Embed a view in a MAUI app {#embed}
 
-Enable the `view` feature of the Rust application's `maui_ffi` dependency to display external UI on desktop, iOS, Android, HarmonyOS and Web. Create a handle with `maui_window_create` and bind it once on the application's UI thread.
+Enable the `view` feature of the Rust application's `maui_ffi` dependency to display external UI on desktop, iOS, tvOS, watchOS, Android, HarmonyOS and the web. Create a handle with `maui_window_create` and bind it once on the application's UI thread.
 
 ```rust
 fn external_ui(id: u64, cx: &mut maui::App) -> maui::Entity<maui_ffi::ForeignView> {

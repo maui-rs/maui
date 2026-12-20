@@ -8,9 +8,7 @@ description: Run MAUI examples in a browser and serve a threaded WebAssembly bui
 English · [简体中文](../../zh/platforms/web.md)
 
 MAUI apps run in the browser as WebAssembly. Use a browser with WebGPU or
-WebGL 2 support. The default runs on stable Rust with one thread. For Web Workers,
-enable `multithreaded` on `maui_platform`, use nightly Rust and configure the
-cross-origin isolation headers below.
+WebGL 2 support. The default runs on stable Rust with one thread. Threaded builds require nightly Rust with `rust-src`.
 
 ## Build the app {#build}
 
@@ -21,6 +19,10 @@ maui doctor web
 maui build web --release
 maui run web
 ```
+
+With nightly Rust active, run `maui run web --threads`. MAUI configures shared memory and the isolation headers for local preview. For deployment, run `maui build web --threads --release` and publish the entire `build/web/` directory.
+
+If a worker fails to start after the module loads, tasks run cooperatively on the main thread. Shared-memory modules still require cross-origin isolation to load. Use the default single-threaded build on hosts that cannot set these headers.
 
 ## Run the gallery {#run-the-gallery}
 
