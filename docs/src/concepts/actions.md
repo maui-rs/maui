@@ -61,7 +61,7 @@ requirements; you can still bind it with `KeyBinding::new`.
 ## Handle actions {#handle-actions}
 
 ```rust
-{{#include ../../../crates/core/maui/examples/input.rs:639:675}}
+{{#include ../../../crates/core/maui/examples/input.rs:687:723}}
 ```
 
 Register a handler on an element with `.on_action(...)`. The type of the
@@ -81,7 +81,7 @@ as Quit.
 ## Bind keys {#bind-keys}
 
 ```rust
-{{#include ../../../crates/core/maui/examples/input.rs:757:771}}
+{{#include ../../../crates/core/maui/examples/input.rs:805:819}}
 ```
 
 Call `cx.bind_keys(...)` on `App` to add bindings. Each `KeyBinding::new(...)`

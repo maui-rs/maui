@@ -34,5 +34,5 @@ description: "在同步更新、窗口回调和异步任务中选择上下文。
 `entity.update` 和 `window_handle.update` 已经借用外部上下文。闭包中使用新的 `cx`，避免同时借用同一个应用。
 
 ```rust
-{{#include ../../../crates/core/maui/examples/input.rs:817:820}}
+{{#include ../../../crates/core/maui/examples/input.rs:865:868}}
 ```

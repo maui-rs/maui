@@ -65,7 +65,7 @@ the callback, `window` is the borrowed `Window` and `cx` is the root view's
 `Context<InputExample>`:
 
 ```rust
-{{#include ../../../crates/core/maui/examples/input.rs:817:820}}
+{{#include ../../../crates/core/maui/examples/input.rs:865:868}}
 ```
 
 [input]: ../../../crates/core/maui/examples/input.rs

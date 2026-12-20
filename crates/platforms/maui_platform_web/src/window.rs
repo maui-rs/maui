@@ -67,6 +67,8 @@ pub(crate) struct WebWindowInner {
     pub(crate) last_physical_size: Cell<(u32, u32)>,
     pub(crate) notify_scale: Cell<bool>,
     pub(crate) is_composing: Cell<bool>,
+    // An asynchronous image paste is valid only for the original selection.
+    pub(crate) paste_revision: Cell<u64>,
     /// Set while the hidden input is refocused to show or hide the keyboard.
     /// That is a keyboard-visibility hint, not a real activity change;
     /// letting the focus/blur listeners report it would re-enter MAUI
@@ -221,6 +223,7 @@ impl WebWindow {
             last_physical_size: Cell::new((0, 0)),
             notify_scale: Cell::new(false),
             is_composing: Cell::new(false),
+            paste_revision: Cell::new(0),
             suppress_focus_status_events: Cell::new(false),
             gesture_start_visual_viewport_height: Cell::new(0.0),
             touch_tap_candidate: Cell::new(None),
@@ -839,6 +842,7 @@ impl PlatformWindow for WebWindow {
     }
 
     fn text_input_state_changed(&self, change: TextInputStateChange) {
+        self.inner.invalidate_paste();
         // React to editability transitions, not each frame: manually dismissing
         // the keyboard must remain effective until another editing gesture.
         // On desktop, the DOM input remains the keyboard event receiver even

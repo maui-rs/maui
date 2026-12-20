@@ -151,12 +151,26 @@ impl TextInput {
     }
 
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            self.replace_text_in_range(None, &text.replace("\n", " "), window, cx);
+        if cx.uses_native_clipboard_events() {
+            cx.propagate();
+            return;
         }
+        let read = cx.read_from_clipboard_async();
+        self.clipboard_edit(
+            async move {
+                let text = read.await.ok()??.text()?;
+                (!text.is_empty()).then(|| text.replace(['\n', '\r'], " "))
+            },
+            window,
+            cx,
+        );
     }
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
+        if cx.uses_native_clipboard_events() {
+            cx.propagate();
+            return;
+        }
         if !self.selected_range.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.content[self.selected_range.clone()].to_string(),
@@ -164,12 +178,46 @@ impl TextInput {
         }
     }
     fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.selected_range.is_empty() {
-            cx.write_to_clipboard(ClipboardItem::new_string(
+        if cx.uses_native_clipboard_events() {
+            cx.propagate();
+            return;
+        }
+        if !self.selected_range.is_empty() && self.marked_range.is_none() {
+            let write = cx.write_to_clipboard_async(ClipboardItem::new_string(
                 self.content[self.selected_range.clone()].to_string(),
             ));
-            self.replace_text_in_range(None, "", window, cx)
+            self.clipboard_edit(
+                async move { write.await.ok().map(|()| String::new()) },
+                window,
+                cx,
+            );
         }
+    }
+
+    fn clipboard_edit(
+        &mut self,
+        edit: impl Future<Output = Option<String>> + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let content = self.content.clone();
+        let range = self.selected_range.clone();
+        cx.spawn_in(window, async move |input, cx| {
+            if let Some(text) = edit.await {
+                let _ = cx.update(|window, cx| {
+                    let _ = input.update(cx, |input, cx| {
+                        if input.focus_handle.is_focused(window)
+                            && input.marked_range.is_none()
+                            && input.content == content
+                            && input.selected_range == range
+                        {
+                            input.replace_text_in_range(None, &text, window, cx);
+                        }
+                    });
+                });
+            }
+        })
+        .detach();
     }
 
     fn move_to(&mut self, offset: usize, window: &Window, cx: &mut Context<Self>) {
