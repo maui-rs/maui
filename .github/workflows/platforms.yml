@@ -150,7 +150,7 @@ jobs:
           cache-after-prepare-key-suffix: ${{ hashFiles('rust-toolchain.toml', '.github/workflows/platforms.yml') }}
           prepare: |
             set -eu
-            pkg install -y bash dbus fontconfig git-lite libX11 libxkbcommon mesa-dri openbox pkgconf rustup-init sway vulkan-loader wayland wl-clipboard wtype xclip xdotool xorg-vfbserver
+            pkg install -y bash dbus fontconfig git-lite libX11 libxcb libxkbcommon mesa-dri openbox pkgconf rustup-init sway vulkan-loader wayland wl-clipboard wtype xclip xdotool xorg-vfbserver
             rustup-init -y --profile minimal --default-toolchain none --no-modify-path
             "$HOME/.cargo/bin/cargo" --version
           run: |
