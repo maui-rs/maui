@@ -107,10 +107,10 @@ Selection controls registration and host export. To skip compilation of the defa
 
 ### Publish a plugin {#publish}
 
-Synchronize package versions and inspect dependency order from the plugin root.
+New plugins start at `0.1.0`. From the plugin root, update the package versions and check the publication order.
 
 ```sh
-maui version 0.9.2
+maui version 0.1.1
 maui publish --plan
 ```
 
