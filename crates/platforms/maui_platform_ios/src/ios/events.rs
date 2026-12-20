@@ -1,4 +1,4 @@
-//! Conversion from UIKit events to GPUI input events.
+//! Conversion from UIKit events to MAUI input events.
 
 use std::time::Duration;
 
@@ -85,7 +85,7 @@ pub(super) fn touch_id(touch: &UITouch) -> TouchId {
 ///
 /// The recognizer's translation is reset after each step, so every event carries
 /// only the movement since the previous one. UIKit reports the translation in
-/// the direction the content should move, which matches GPUI's pixel deltas.
+/// the direction the content should move, which matches MAUI's pixel deltas.
 /// Returns `None` for states that carry no scroll.
 pub(super) fn scroll_event(
     recognizer: &UIPanGestureRecognizer,

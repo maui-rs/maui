@@ -1,7 +1,7 @@
 #![cfg(target_os = "ios")]
-//! Native iOS platform support for GPUI.
+//! Native iOS platform support for MAUI.
 //!
-//! This crate connects GPUI to UIKit, CoreText, and Metal through the shared
+//! This crate connects MAUI to UIKit, CoreText, and Metal through the shared
 //! Apple renderer. It owns iOS application lifecycle, windowing, native
 //! text input, safe-area and keyboard insets, and raw touch delivery.
 

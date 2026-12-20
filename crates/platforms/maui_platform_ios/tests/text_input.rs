@@ -2,7 +2,7 @@
 #[path = "../src/ios/text_input.rs"]
 mod text_input;
 
-// Native protocol construction does not need a GPUI window, renderer, or a
+// Native protocol construction does not need a MAUI window, renderer, or a
 // second text model. This fixture deliberately has no registered input handler.
 #[cfg(target_os = "ios")]
 mod window {

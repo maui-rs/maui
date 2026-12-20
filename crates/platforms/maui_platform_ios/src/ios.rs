@@ -1,4 +1,4 @@
-//! UIKit-backed implementation details for the iOS GPUI platform.
+//! UIKit-backed implementation details for the iOS MAUI platform.
 
 mod application;
 mod display;

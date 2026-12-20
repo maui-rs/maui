@@ -204,7 +204,7 @@ impl SceneConnectionOptions {
 define_class!(
     #[unsafe(super = NSObject)]
     #[thread_kind = MainThreadOnly]
-    #[name = "GPUIIosAppDelegate"]
+    #[name = "MAUIAppDelegate"]
     #[ivars = Weak<IosPlatformState>]
     struct AppDelegate;
 
@@ -228,7 +228,7 @@ define_class!(
             _application: &UIApplication,
             _options: Option<&NSDictionary<UIApplicationLaunchOptionsKey, AnyObject>>,
         ) -> bool {
-            // GPUI's launch callback runs when a scene is ready to host its window.
+            // MAUI's launch callback runs when a scene is ready to host its window.
             true
         }
 
@@ -271,7 +271,7 @@ define_class!(
 define_class!(
     #[unsafe(super = NSObject)]
     #[thread_kind = MainThreadOnly]
-    #[name = "GPUIIosSceneDelegate"]
+    #[name = "MAUISceneDelegate"]
     #[ivars = Weak<IosPlatformState>]
     struct SceneDelegate;
 
@@ -312,7 +312,7 @@ define_class!(
             };
             let application = &platform.application;
             if application.window_scene().is_some() {
-                log::error!("GPUI iOS currently supports one connected window scene");
+                log::error!("MAUI iOS currently supports one connected window scene");
                 return;
             }
             *application.scene.borrow_mut() = Some(scene.retain());

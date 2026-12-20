@@ -81,7 +81,7 @@ impl WindowReference {
 define_class!(
     #[unsafe(super = UIViewController)]
     #[thread_kind = MainThreadOnly]
-    #[name = "GPUIViewController"]
+    #[name = "MAUIViewController"]
     #[ivars = WindowReference]
     struct ViewController;
 
@@ -138,7 +138,7 @@ pub fn set_status_bar_style(style: crate::StatusBarContentStyle) {
 define_class!(
     #[unsafe(super = UIView)]
     #[thread_kind = MainThreadOnly]
-    #[name = "GPUIMetalView"]
+    #[name = "MAUIMetalView"]
     #[ivars = WindowReference]
     struct MetalView;
 
@@ -358,7 +358,7 @@ impl IosWindow {
         // Trackpad and mouse-wheel scrolling reaches UIKit apps only through a
         // pan recognizer that accepts scroll types. With no allowed touch types
         // it never claims finger touches, so those keep reaching `touchesBegan`
-        // and GPUI's own recognizer.
+        // and MAUI's own recognizer.
         let scroll_target: &AnyObject = &view;
         // SAFETY: `MetalView` implements `handleScroll:` and owns the recognizer.
         let scroll_recognizer = unsafe {
@@ -375,7 +375,7 @@ impl IosWindow {
 
         // The leading-edge swipe is iOS's back gesture. The delegate lets it
         // begin only when an element claims it; it then cancels the touches it
-        // took over, so GPUI's own recognizer abandons any pan it had started.
+        // took over, so MAUI's own recognizer abandons any pan it had started.
         let back_target: &AnyObject = &view;
         // SAFETY: `MetalView` implements `handleBackGesture:` and owns the recognizer.
         let back_recognizer = unsafe {
@@ -405,7 +405,7 @@ impl IosWindow {
         window.makeKeyAndVisible();
 
         // Create a hidden text input view for keyboard handling.
-        // Uses our custom GPUITextInputView which implements UIKeyInput
+        // Uses our custom MAUITextInputView which implements UIKeyInput
         // so iOS actually routes keyboard text to us.
         let text_input_frame = CGRect::new(CGPoint::ZERO, CGSize::new(1.0, 1.0));
         let text_input_view = TextInputView::new(text_input_frame, main_thread);
@@ -521,7 +521,7 @@ impl IosWindowState {
         }
     }
 
-    /// Delivers a UIKit touch through GPUI's platform-neutral touch API.
+    /// Delivers a UIKit touch through MAUI's platform-neutral touch API.
     fn handle_touch(&self, touch: &UITouch, _event: Option<&UIEvent>) {
         // Only the newest sample is delivered; UIKit's coalesced samples are
         // not replayed.
@@ -557,7 +557,7 @@ impl IosWindowState {
             .with(|callback| callback(PlatformInput::Scroll(event)));
     }
 
-    /// Offers a starting back gesture to GPUI, returning whether an element
+    /// Offers a starting back gesture to MAUI, returning whether an element
     /// claimed it.
     fn begin_back_gesture(&self, recognizer: &UIGestureRecognizer) -> bool {
         let location = recognizer.locationInView(Some(&self.view));
@@ -728,7 +728,7 @@ impl IosWindowState {
 
     /// Notify the window when its UIKit scene becomes active or inactive.
     pub(super) fn notify_active_status_change(&self, is_active: bool) {
-        log::info!("GPUI iOS: Window active status changed to: {}", is_active);
+        log::info!("MAUI iOS: Window active status changed to: {}", is_active);
 
         self.active_status_callback
             .with(|callback| callback(is_active));
@@ -764,14 +764,14 @@ impl IosWindowState {
         }
 
         log::info!(
-            "GPUI iOS: Layout changed — {:?} @{:.1}x → {:?} @{:.1}x",
+            "MAUI iOS: Layout changed — {:?} @{:.1}x → {:?} @{:.1}x",
             old_bounds.size,
             old_scale,
             new_size,
             new_scale,
         );
 
-        // Update stored bounds (in logical pixels, matching GPUI convention).
+        // Update stored bounds (in logical pixels, matching MAUI convention).
         let new_bounds = Bounds {
             origin: Default::default(),
             size: new_size,

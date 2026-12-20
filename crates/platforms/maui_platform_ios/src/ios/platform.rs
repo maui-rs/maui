@@ -85,7 +85,7 @@ impl IosPlatform {
                 log::debug!("display observer stopped before notification delivery");
             }
         });
-        // UIKit may deliver these synchronously. Defer entering GPUI until the
+        // UIKit may deliver these synchronously. Defer entering MAUI until the
         // current native callback has unwound, as with thermal notifications.
         #[allow(deprecated)] // Screen enumeration is independent of our single connected scene.
         unsafe {
@@ -119,7 +119,7 @@ impl IosPlatform {
                 .find(|window| window.isKeyWindow())
                 .or_else(|| windows.firstObject())
         } else {
-            // Legacy hosts can create a GPUI window without supplying a scene.
+            // Legacy hosts can create a MAUI window without supplying a scene.
             #[allow(deprecated)]
             UIApplication::sharedApplication(
                 main_thread_marker().expect("UIKit requires the main thread"),
@@ -270,7 +270,7 @@ impl Platform for IosPlatform {
     fn open_url(&self, url: &str) {
         unsafe {
             let Some(native_url) = NSURL::URLWithString(&NSString::from_str(url)) else {
-                log::error!("GPUI iOS: Could not parse URL: {url}");
+                log::error!("MAUI iOS: Could not parse URL: {url}");
                 return;
             };
 
@@ -307,7 +307,7 @@ impl Platform for IosPlatform {
             .send(Err(anyhow!("File picker not yet implemented for iOS")))
             .is_err()
         {
-            log::debug!("GPUI iOS: File picker receiver was dropped");
+            log::debug!("MAUI iOS: File picker receiver was dropped");
         }
         rx
     }
@@ -322,7 +322,7 @@ impl Platform for IosPlatform {
             .send(Err(anyhow!("Save dialog not yet implemented for iOS")))
             .is_err()
         {
-            log::debug!("GPUI iOS: Save dialog receiver was dropped");
+            log::debug!("MAUI iOS: Save dialog receiver was dropped");
         }
         rx
     }

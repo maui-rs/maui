@@ -36,7 +36,7 @@ impl IosDisplay {
     }
 
     /// Get all connected screens.
-    #[allow(deprecated)] // Preserve external screens even before they have a GPUI scene.
+    #[allow(deprecated)] // Preserve external screens even before they have a MAUI scene.
     pub(super) fn all() -> impl Iterator<Item = Self> {
         let screens =
             UIScreen::screens(main_thread_marker().expect("UIKit requires the main thread"));

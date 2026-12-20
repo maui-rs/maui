@@ -26,7 +26,7 @@ struct TextPositionIvars {
 define_class!(
     #[unsafe(super = UITextPosition)]
     #[thread_kind = MainThreadOnly]
-    #[name = "GPUITextPosition"]
+    #[name = "MAUITextPosition"]
     #[ivars = TextPositionIvars]
     struct TextPosition;
     unsafe impl NSObjectProtocol for TextPosition {}
@@ -52,7 +52,7 @@ struct TextRangeIvars {
 define_class!(
     #[unsafe(super = UITextRange)]
     #[thread_kind = MainThreadOnly]
-    #[name = "GPUITextRange"]
+    #[name = "MAUITextRange"]
     #[ivars = TextRangeIvars]
     struct TextRange;
     unsafe impl NSObjectProtocol for TextRange {}
@@ -91,7 +91,7 @@ struct SelectionRectIvars {
 define_class!(
     #[unsafe(super = UITextSelectionRect)]
     #[thread_kind = MainThreadOnly]
-    #[name = "GPUITextSelectionRect"]
+    #[name = "MAUITextSelectionRect"]
     #[ivars = SelectionRectIvars]
     struct SelectionRect;
     unsafe impl NSObjectProtocol for SelectionRect {}
@@ -129,7 +129,7 @@ pub(super) struct TextInputIvars {
 define_class!(
     #[unsafe(super = UIView)]
     #[thread_kind = MainThreadOnly]
-    #[name = "GPUITextInputView"]
+    #[name = "MAUITextInputView"]
     #[ivars = TextInputIvars]
     pub(super) struct TextInputView;
 
@@ -148,7 +148,7 @@ define_class!(
             let resigned: bool = unsafe { msg_send![super(self), resignFirstResponder] };
             if resigned && was_first_responder && !self.ivars().reconciling_responder.get() {
                 // UIKit can end native editing or transfer it to another view
-                // without changing GPUI focus. A repaint must not reclaim it.
+                // without changing MAUI focus. A repaint must not reclaim it.
                 self.ivars().keyboard_desired.set(false);
                 self.ivars().keyboard_eligible.set(false);
             }
@@ -181,7 +181,7 @@ define_class!(
             if content_changed || selection_changed {
                 if let Some(delegate) = self.inputDelegate() {
                     let input = Some(ProtocolObject::from_ref(self));
-                    // GPUI only reports post-edit invalidation. Defer until its
+                    // MAUI only reports post-edit invalidation. Defer until its
                     // Window borrow is released before UIKit queries the handler.
                     if content_changed { delegate.textWillChange(input); }
                     delegate.selectionWillChange(input);
@@ -409,7 +409,7 @@ define_class!(
         fn set_base_writing_direction(&self, direction: NSWritingDirection, range: &UITextRange) {
             if self.validated_range(range).is_none() { return; }
             if direction != NSWritingDirection::Natural {
-                log::warn!("GPUI input handlers do not support overriding paragraph writing direction");
+                log::warn!("MAUI input handlers do not support overriding paragraph writing direction");
             }
         }
         #[unsafe(method(firstRectForRange:))]
@@ -469,7 +469,7 @@ define_class!(
         }
         #[unsafe(method_id(textInputView))]
         fn text_input_view(&self) -> Retained<UIView> {
-            // GPUI's bounds and hit testing use the rendering view's coordinate space,
+            // MAUI's bounds and hit testing use the rendering view's coordinate space,
             // not the hidden responder's one-point frame.
             self.superview().unwrap_or_else(|| self.retain().into_super())
         }
@@ -604,7 +604,7 @@ impl TextInputView {
         if self.ivars().update_pending.replace(true) {
             return;
         }
-        // Draw temporarily takes the handler and owns the GPUI Window borrow.
+        // Draw temporarily takes the handler and owns the MAUI Window borrow.
         // A single deferred reconciliation observes its final state, never a
         // stale queued request to become first responder after focus was lost.
         unsafe {
@@ -655,7 +655,7 @@ fn native_rect(bounds: maui::Bounds<maui::Pixels>) -> CGRect {
 }
 
 fn nonempty_caret_rect(mut rect: CGRect) -> CGRect {
-    // GPUI can report a zero-width insertion location; UIKit needs a visible caret.
+    // MAUI can report a zero-width insertion location; UIKit needs a visible caret.
     rect.size.width = rect.size.width.max(1.);
     rect
 }
@@ -728,7 +728,7 @@ pub(super) mod tests {
     define_class!(
         #[unsafe(super = UIView)]
         #[thread_kind = MainThreadOnly]
-        #[name = "GPUICompetingResponderTestView"]
+        #[name = "MAUICompetingResponderTestView"]
         struct CompetingResponder;
 
         unsafe impl NSObjectProtocol for CompetingResponder {}
@@ -742,7 +742,7 @@ pub(super) mod tests {
     define_class!(
         #[unsafe(super = objc2_foundation::NSObject)]
         #[thread_kind = MainThreadOnly]
-        #[name = "GPUITextInputTestDelegate"]
+        #[name = "MAUITextInputTestDelegate"]
         #[ivars = RefCell<Vec<&'static str>>]
         struct InputDelegate;
 
@@ -904,7 +904,7 @@ pub(super) mod tests {
         window.setRootViewController(Some(&controller));
         window.makeKeyAndVisible();
         view.set_keyboard_visible(true);
-        // This fixture has no GPUI handler; permit native responder activation
+        // This fixture has no MAUI handler; permit native responder activation
         // directly to isolate UIKit-driven resignation from document queries.
         view.ivars().keyboard_eligible.set(true);
         assert!(view.becomeFirstResponder());
@@ -1079,7 +1079,7 @@ pub(super) mod tests {
             "stale mutations and reads must be rejected before resolving B's handler"
         );
 
-        // The fixture has no GPUI document, but counts attempts to resolve one.
+        // The fixture has no MAUI document, but counts attempts to resolve one.
         // Fresh mutations must reach that boundary, so an absent-handler no-op
         // cannot make the stale-object assertion pass vacuously.
         let fresh_range = view.new_range(1..3);
