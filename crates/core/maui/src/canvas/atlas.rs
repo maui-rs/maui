@@ -1,10 +1,10 @@
-//! Immutable backing stores. JS uploads each texture on first use. Holding an
+//! Immutable backing stores. Holding an
 //! Arc in the frame keeps the last presentation valid across cache eviction.
-use anyhow::{Result, ensure};
-use maui::{
+use crate::{
     AtlasBackend, AtlasEntry, AtlasKey, AtlasState, AtlasTextureId, AtlasTextureKind, AtlasTile,
     Bounds, DevicePixels, PlatformAtlas, RenderSvgParams, Size, SvgAlphaMask, TileId,
 };
+use anyhow::{Result, ensure};
 use std::{
     borrow::Cow,
     collections::HashMap,
@@ -111,8 +111,17 @@ impl AtlasBackend for Storage {
 pub struct Atlas {
     state: Mutex<AtlasState<Storage>>,
     invalidated: AtomicBool,
+    host_glyphs: bool,
 }
 impl Atlas {
+    /// A canvas that draws text with the host's font APIs can use empty
+    /// glyph bitmaps as references. Native backends always cache raster tiles.
+    pub fn with_host_glyphs() -> Self {
+        Self {
+            host_glyphs: true,
+            ..Self::default()
+        }
+    }
     pub(crate) fn texture(&self, id: AtlasTextureId) -> Option<Arc<Texture>> {
         self.state.lock().unwrap().backend.0.get(&id.index).cloned()
     }
@@ -136,7 +145,9 @@ impl PlatformAtlas for Atlas {
         key: AtlasKey,
         build: &mut dyn FnMut() -> Result<Option<(Size<DevicePixels>, Cow<'a, [u8]>)>>,
     ) -> Result<Option<AtlasTile>> {
-        if let AtlasKey::Glyph(ref glyph) = key {
+        if self.host_glyphs
+            && let AtlasKey::Glyph(ref glyph) = key
+        {
             let Some((size, bytes)) = build()? else {
                 return Ok(None);
             };
