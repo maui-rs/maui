@@ -381,7 +381,7 @@ fn android_component(badging: &str) -> Result<String> {
     Ok(format!("{package}/{activity}"))
 }
 
-pub(super) fn launch(p: &Project, artifact: &Path, id: Option<&str>) -> Result<()> {
+pub(super) fn launch(p: &Project, artifact: &Path, id: Option<&str>, threads: bool) -> Result<()> {
     match p.platform {
         Platform::Android => {
             let apk = android().join("build-tools");
@@ -482,13 +482,14 @@ pub(super) fn launch(p: &Project, artifact: &Path, id: Option<&str>) -> Result<(
             )),
         Platform::Web => {
             println!("http://127.0.0.1:8080");
-            run(Command::new("python3").current_dir(artifact).args([
-                "-m",
-                "http.server",
-                "8080",
-                "--bind",
-                "127.0.0.1",
-            ]))
+            let mut server = Command::new("python3");
+            server.current_dir(artifact);
+            if threads {
+                server.args(["-c", include_str!("serve_threads.py")]);
+            } else {
+                server.args(["-m", "http.server", "8080", "--bind", "127.0.0.1"]);
+            }
+            run(&mut server)
         }
         Platform::Macos => run(Command::new("open").arg(artifact)),
         Platform::Windows | Platform::Linux | Platform::Freebsd => run(&mut Command::new(artifact)),

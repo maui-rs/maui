@@ -44,6 +44,9 @@ pub struct Build {
     /// desktop, macos, ios, android, ohos, windows, linux, freebsd, web or mp-wechat
     #[arg(default_value = "desktop")]
     pub target: Target,
+    /// Build a shared-memory WebAssembly app using the active nightly toolchain.
+    #[arg(long)]
+    pub threads: bool,
     /// Native output format. Defaults to an installable development build.
     #[arg(long, value_enum)]
     pub format: Option<Format>,
@@ -476,6 +479,10 @@ impl Build {
     }
 
     pub fn execute(&self, run_app: bool, device: Option<&str>) -> Result<()> {
+        ensure!(
+            !self.threads || self.target.0 == Some(Platform::Web),
+            "--threads requires web"
+        );
         let Some(platform) = self.target.0 else {
             ensure!(self.format.is_none(), "specify a platform with --format");
             return run(&mut self.cargo(if run_app { "run" } else { "build" }));
@@ -526,7 +533,7 @@ impl Build {
         };
         println!("Built {}", artifact.display());
         if run_app {
-            super::tools::launch(&p, &artifact, device)?
+            super::tools::launch(&p, &artifact, device, self.threads)?
         }
         Ok(())
     }

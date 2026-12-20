@@ -462,6 +462,7 @@ pub fn mp_wechat_ci(
     let path = build(
         &Build {
             target: Target(Some(platform)),
+            threads: false,
             release: true,
             format: None,
             features,
