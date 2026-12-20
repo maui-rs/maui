@@ -46,7 +46,7 @@ The template sets this up for you. To turn an existing Rust library into a plugi
 
 ```toml
 [dependencies]
-maui_plugin = ">=0.9.2"
+maui_plugin = ">=0.9.3"
 
 [package.metadata.maui.plugin]
 platforms = ["android", "ios", "ohos"]
