@@ -4,7 +4,7 @@
 /// `maui::BenchMeasurement` configured by `BENCH_MEASUREMENT` (see
 /// `BenchMeasurement::from_env`). By default Criterion analyzes wall time
 /// while retired instructions, cycles, IPC, context switches, and the other
-/// counters this machine supports are printed per iteration in the GPUI bench
+/// counters this machine supports are printed per iteration in the MAUI bench
 /// report. `BENCH_MEASUREMENT=instructions` makes Criterion analyze
 /// process-wide instructions instead, `foreground-instructions` the benchmark
 /// thread's alone, and `wall-time` disables all counters. A
@@ -32,9 +32,9 @@ macro_rules! bench_group {
     };
 }
 
-/// Defines the entry point for GPUI Criterion benchmark groups.
+/// Defines the entry point for MAUI Criterion benchmark groups.
 ///
-/// This mirrors `criterion::criterion_main!` so GPUI benchmark files can keep the
+/// This mirrors `criterion::criterion_main!` so MAUI benchmark files can keep the
 /// same shape as ordinary Criterion benchmarks. It also installs
 /// [`CountingAllocator`] as the binary's global allocator, so reports include
 /// heap allocations per iteration. It wraps the system allocator by default;
@@ -54,7 +54,7 @@ macro_rules! bench_main {
     };
     (allocator = $allocator:path; $($groups:tt)*) => {
         #[global_allocator]
-        static GPUI_BENCH_ALLOCATOR: $crate::CountingAllocator<$allocator> =
+        static MAUI_BENCH_ALLOCATOR: $crate::CountingAllocator<$allocator> =
             $crate::CountingAllocator::new($allocator);
 
         $crate::private::criterion::criterion_main!($($groups)*);

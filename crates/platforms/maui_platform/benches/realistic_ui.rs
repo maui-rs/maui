@@ -1,4 +1,4 @@
-//! A desktop-app-shaped GPUI workload, to predict what a framework change does to
+//! A desktop-app-shaped MAUI workload, to predict what a framework change does to
 //! real frames rather than to a synthetic tree.
 //!
 //! The window is laid out like a code editor's workspace: a title bar, a file tree
@@ -15,7 +15,7 @@
 //! refresh, a cursor blink, typing with a completion menu open, scrolling an editor,
 //! moving the selection in the file tree, streaming a chat reply, hovering,
 //! drag-resizing the window, and zooming the font size.
-//! Set `GPUI_BENCH_SCENE_STATS=1` to print the scene's primitive counts.
+//! Set `MAUI_BENCH_SCENE_STATS=1` to print the scene's primitive counts.
 //!
 //! Text needs the platform's real text system: `--features bench-support` enables
 //! CoreText (`font-kit`) on macOS and `CosmicTextSystem` on Linux automatically.
@@ -1592,7 +1592,7 @@ impl Render for Workspace {
                             .child(text_button(
                                 "branch",
                                 Some("icons/git_branch.svg"),
-                                "gpui-realistic-ui-bench",
+                                "maui-realistic-ui-bench",
                             )),
                     )
                     .child(

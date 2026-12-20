@@ -8,7 +8,7 @@
 //! are process- or thread-scoped counters: hardware performance counters
 //! ([`HardwareCounter`]), `getrusage` statistics
 //! ([`ResourceCounter`]), and heap allocations counted by
-//! [`CountingAllocator`] ([`AllocationCounter`]). Nothing in this crate depends on GPUI, so any
+//! [`CountingAllocator`] ([`AllocationCounter`]). Nothing in this crate depends on MAUI, so any
 //! Criterion benchmark can use it:
 //!
 //! ```ignore
@@ -45,7 +45,7 @@ pub enum MetricScope {
     /// after the counter was opened.
     Process,
     /// Only the thread that constructed the counter. In a Criterion benchmark
-    /// that is the thread running the benchmark routine; in GPUI benchmarks it
+    /// that is the thread running the benchmark routine; in MAUI benchmarks it
     /// is also the foreground thread where task polls, layout, and paint run.
     CallingThread,
 }
@@ -1314,7 +1314,7 @@ impl AllocationMetric {
 /// installed as the binary's global allocator.
 ///
 /// [`MetricScope::Process`] counts every thread. [`MetricScope::CallingThread`]
-/// counts only the thread that runs the measurement, which in GPUI benchmarks
+/// counts only the thread that runs the measurement, which in MAUI benchmarks
 /// is the foreground thread. Background workers allocate on their own
 /// schedule, so the calling thread's count is the steadier regression gate.
 pub struct AllocationCounter {
@@ -1330,7 +1330,7 @@ impl AllocationCounter {
         if !allocation_counts::installed() {
             return Err(anyhow!(
                 "this binary's global allocator is not maui_bench_metrics::CountingAllocator \
-                 (GPUI benchmarks install it through maui::bench_main! unless they pass \
+                 (MAUI benchmarks install it through maui::bench_main! unless they pass \
                  `allocator = none`)"
             ));
         }

@@ -1,4 +1,4 @@
-//! A non-virtualized table shaped like zortax/gui-bench's GPUI dashboard.
+//! A non-virtualized MAUI table modeled on the dashboard in zortax/gui-bench.
 //! Run with `--features bench-support`.
 
 use std::{borrow::Cow, fmt, time::Duration};

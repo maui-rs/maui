@@ -1016,13 +1016,10 @@ pub(crate) fn frame_sample_is_valid(id: WindowId, start: Instant) -> bool {
     valid
 }
 
-// TODO(gpui-profiler): the turn brackets in the dispatchers and
-// WindowProfiler are bare begin/end call pairs rather than uses of this
-// guard. A caught unwind between a pair leaves `turn_depth` (and potentially
-// the runnable counter) permanently unbalanced, which silently disables
-// idle boundaries for the rest of the process. Zed aborts on panics so
-// this is latent today, but gpui-as-a-library callers may catch unwinds;
-// route all bracketing through this guard.
+// TODO(maui-profiler): Use this guard in the dispatchers and WindowProfiler.
+// If a MAUI application catches a panic between a manual begin/end pair,
+// `turn_depth` and the runnable counter can stay unbalanced, disabling idle
+// boundaries for the rest of the process.
 pub(crate) struct ForegroundTurnGuard;
 
 impl Drop for ForegroundTurnGuard {

@@ -61,7 +61,7 @@ enum Request {
 /// Polls a [`HangDetector`] on a dedicated OS thread.
 ///
 /// Detection runs off the foreground thread so incidents are still collected
-/// and reported while GPUI's executors are stalled. The thread owns the
+/// and reported while MAUI's executors are stalled. The thread owns the
 /// detector and the callback; other threads only send it requests. Dropping
 /// the monitor stops the thread.
 pub(crate) struct HangMonitor {

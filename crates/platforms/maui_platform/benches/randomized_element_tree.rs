@@ -8,7 +8,7 @@
 //!
 //! `WorkspaceTree/update cycle` measures 8 changes to a grid with labels, icons,
 //! popup changes and pointer input. The original tree groups deliberately stress
-//! paths. `GPUI_BENCH_SCENE_STATS=1` prints the final scene mix outside timing.
+//! paths. `MAUI_BENCH_SCENE_STATS=1` prints the final scene mix outside timing.
 //!
 //! The `mixed` groups are the general benchmark: each iteration applies a fixed, seeded
 //! sequence of many kinds of change to a freshly built [`RandomizedElementTree`], one per
@@ -16,7 +16,7 @@
 //! happens, such as nothing (a notified root that re-renders an unchanged tree), one
 //! element's style, a leaf's bounds, the root's layout, one structural change, a sibling
 //! reorder or a pointer move, to explain where a difference in `mixed` comes from. The
-//! same fixture runs on any GPUI revision, so it doubles as the before/after harness for
+//! same fixture runs on any MAUI revision, so it doubles as the before/after harness for
 //! changes to rendering.
 //!
 //! Trees come from *families*: bounds on topology, element count and entity density that
@@ -123,7 +123,7 @@ impl fmt::Display for TreeInput {
 /// stop well short of that. Real UI is not hundreds of levels deep either.
 const TALL_MAX_ELEMENTS: usize = 256;
 
-/// Entities are how GPUI structures a UI, so every family has at least this share of its
+/// Entities are how MAUI structures a UI, so every family has at least this share of its
 /// elements backed by one; a tree with none is a single view, which no renderer can
 /// partially reuse and which real UI never is.
 const MIN_ENTITY_DENSITY: f64 = 0.05;
@@ -391,11 +391,11 @@ fn family_summary(_: &mut criterion::Criterion<maui::BenchMeasurement>) {
     }
 }
 
-/// A frame that rebuilds everything: `Window::refresh`, the fallback GPUI uses whenever
+/// A frame that rebuilds everything: `Window::refresh`, the fallback MAUI uses whenever
 /// it cannot tell what changed (window activation, theme or settings changes via
 /// `refresh_windows`, an inspector toggle). Nothing in the tree changes, so this is the
 /// pure cost of the known-good path, and the renderer's worst case: every view and element
-/// rendered again, none reused. Its difference between two GPUI revisions is the price of
+/// rendered again, none reused. Its difference between two MAUI revisions is the price of
 /// a full refresh on the newer one.
 #[maui::bench(inputs = families(), input_name = "tree", iterations = 2, group = "RandomizedTree/full refresh", fps = 120)]
 fn full_refresh(family: &TreeFamily, mut rng: StdRng, cx: &mut BenchAppContext) {

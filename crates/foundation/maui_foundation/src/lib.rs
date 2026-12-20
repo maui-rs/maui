@@ -49,14 +49,14 @@ pub fn canonical_float_bits(value: f32) -> u32 {
 }
 
 pub fn measure<R>(label: &str, f: impl FnOnce() -> R) -> R {
-    static GPUI_MEASUREMENTS: OnceLock<bool> = OnceLock::new();
-    let gpui_measurements = GPUI_MEASUREMENTS.get_or_init(|| {
-        env::var("GPUI_MEASUREMENTS")
+    static MAUI_MEASUREMENTS: OnceLock<bool> = OnceLock::new();
+    let maui_measurements = MAUI_MEASUREMENTS.get_or_init(|| {
+        env::var("MAUI_MEASUREMENTS")
             .map(|measurements| measurements == "1" || measurements == "true")
             .unwrap_or(false)
     });
 
-    if *gpui_measurements {
+    if *maui_measurements {
         let start = Instant::now();
         let result = f();
         let elapsed = start.elapsed();
