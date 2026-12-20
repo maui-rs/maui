@@ -10,6 +10,32 @@ use std::{
     process::Command,
 };
 
+// ArkTS checks API availability against the packaged device types, even in a runtime branch.
+fn harmony_surface(wearable: bool, can_read: bool) -> String {
+    let crown = if wearable {
+        ".onDigitalCrown((event: CrownEvent) => surface.crown(-event.degree))"
+    } else {
+        ""
+    };
+    // ArkTS checks read permission even in unreachable code. Keep writes
+    // available without adding a sensitive permission to the default app.
+    let read = if can_read {
+        r#"const data = await board.getData()
+      if (data.getRecordCount() === 0) {
+        mauiHost.clipboardResult(id, 0)
+      } else if (data.hasType(pasteboard.MIMETYPE_TEXT_PLAIN)) {
+        mauiHost.clipboardResult(id, 0, data.getPrimaryText())
+      } else {
+        mauiHost.clipboardResult(id, 3)
+      }"#
+    } else {
+        "mauiHost.clipboardResult(id, 2)"
+    };
+    include_str!("../templates/native/MauiSurface.ets")
+        .replace("/*__CROWN_INPUT__*/", crown)
+        .replace("/*__READ_PASTEBOARD__*/", read)
+}
+
 pub(super) fn build(b: &Build, p: &Project) -> Result<PathBuf> {
     let android = p.platform == Platform::Android;
     let (bin, compiler, flags) = if android {
@@ -85,9 +111,14 @@ pub(super) fn build(b: &Build, p: &Project) -> Result<PathBuf> {
                 "maui/MauiSurface.ets is reserved for the MAUI host"
             );
             fs::remove_file(surface.join("MauiSurface.d.ets"))?;
+            let module = fs::read_to_string(dir.join("entry/src/main/module.json5"))?;
+            let permissions = super::permissions::names(Platform::Ohos, false, &module)?;
             fs::write(
                 surface.join("MauiSurface.ets"),
-                include_str!("../templates/native/MauiSurface.ets"),
+                harmony_surface(
+                    false,
+                    permissions.contains("ohos.permission.READ_PASTEBOARD"),
+                ),
             )?;
         }
         if let Some(icon) = p.app_icon()? {

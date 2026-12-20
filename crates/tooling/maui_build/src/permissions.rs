@@ -36,7 +36,11 @@ fn present(v: &Value) -> bool {
     v.as_str().is_some_and(|s| !s.trim().is_empty())
 }
 
-fn names(platform: Platform, entitlements: bool, input: &str) -> Result<BTreeSet<String>> {
+pub(super) fn names(
+    platform: Platform,
+    entitlements: bool,
+    input: &str,
+) -> Result<BTreeSet<String>> {
     let mut names = BTreeSet::new();
     match platform {
         Platform::Ohos => {
