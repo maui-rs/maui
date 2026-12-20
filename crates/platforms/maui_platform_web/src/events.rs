@@ -261,7 +261,7 @@ impl WebWindowInner {
                 return;
             }
 
-            let button = dom_mouse_button_to_gpui(event.button());
+            let button = dom_mouse_button_to_maui(event.button());
             let modifiers = modifiers_from_mouse_event(&event, this.is_mac);
             let time = js_sys::Date::now();
 
@@ -348,7 +348,7 @@ impl WebWindowInner {
                 return;
             }
 
-            let button = dom_mouse_button_to_gpui(event.button());
+            let button = dom_mouse_button_to_maui(event.button());
             let modifiers = modifiers_from_mouse_event(&event, this.is_mac);
 
             this.pressed_button.set(None);
@@ -471,7 +471,7 @@ impl WebWindowInner {
     ///
     /// Mobile browsers show the keyboard only when an editable element is
     /// focused from within a user gesture, so this runs while the tap's
-    /// `pointerup` is still on the stack (by which point GPUI has usually
+    /// `pointerup` is still on the stack (by which point MAUI has usually
     /// painted a frame since the `MouseDown`, so the input handler reflects
     /// the tap's focus change). This also handles an editable tap after manual
     /// dismissal, when editability stayed true and no focus transition fires.
@@ -495,7 +495,7 @@ impl WebWindowInner {
         }
     }
 
-    /// Restarts DOM input without synchronously re-entering GPUI activation.
+    /// Restarts DOM input without synchronously re-entering MAUI activation.
     pub(crate) fn focus_ime_mirror(self: &Rc<Self>) {
         self.suppress_focus_status_events.set(true);
         // Elsewhere `focus()` on the focused element is a no-op, so only a
@@ -671,7 +671,7 @@ impl WebWindowInner {
     }
 
     /// Browsers only expose dropped files as `File` objects, never as
-    /// filesystem paths, so no `FileDrop` input can be synthesized: GPUI's
+    /// filesystem paths, so no `FileDrop` input can be synthesized: MAUI's
     /// `ExternalPaths` consumers would try to read paths that don't exist.
     /// The events are still intercepted so the browser doesn't navigate to
     /// the dropped file. Delivering actual file drops would require plumbing
@@ -705,7 +705,7 @@ impl WebWindowInner {
                 }));
             }
 
-            let key = dom_key_to_gpui_key(&event);
+            let key = dom_key_to_maui_key(&event);
 
             if is_modifier_only_key(&key) {
                 return;
@@ -784,7 +784,7 @@ impl WebWindowInner {
                 }));
             }
 
-            let key = dom_key_to_gpui_key(&event);
+            let key = dom_key_to_maui_key(&event);
 
             if is_modifier_only_key(&key) {
                 return;
@@ -1199,7 +1199,7 @@ impl WebWindowInner {
     }
 }
 
-fn dom_key_to_gpui_key(event: &web_sys::KeyboardEvent) -> String {
+fn dom_key_to_maui_key(event: &web_sys::KeyboardEvent) -> String {
     let key = event.key();
     match key.as_str() {
         "Enter" => "enter".to_string(),
@@ -1235,7 +1235,7 @@ fn dom_key_to_gpui_key(event: &web_sys::KeyboardEvent) -> String {
     }
 }
 
-fn dom_mouse_button_to_gpui(button: i16) -> MouseButton {
+fn dom_mouse_button_to_maui(button: i16) -> MouseButton {
     match button {
         0 => MouseButton::Left,
         1 => MouseButton::Middle,
@@ -1349,7 +1349,7 @@ fn keystroke_inserts_text(modifiers: &Modifiers, is_mac: bool) -> bool {
 
 fn compute_key_char(
     event: &web_sys::KeyboardEvent,
-    gpui_key: &str,
+    maui_key: &str,
     modifiers: &Modifiers,
 ) -> Option<String> {
     // AltGr arrives as control+alt with the composed character in
@@ -1358,11 +1358,11 @@ fn compute_key_char(
         return None;
     }
 
-    if is_modifier_only_key(gpui_key) {
+    if is_modifier_only_key(maui_key) {
         return None;
     }
 
-    if gpui_key == "space" {
+    if maui_key == "space" {
         return Some(" ".to_string());
     }
 

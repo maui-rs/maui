@@ -9,7 +9,7 @@ pub struct WebDisplay {
 }
 
 // Safety: `web_sys::Window` is only accessed from the main thread. Displays
-// are handed out as `Rc<dyn PlatformDisplay>` and read by GPUI on the
+// are handed out as `Rc<dyn PlatformDisplay>` and read by MAUI on the
 // foreground thread; background worker threads (when the `multithreaded`
 // feature is enabled) never touch them.
 unsafe impl Send for WebDisplay {}

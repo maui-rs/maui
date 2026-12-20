@@ -17,7 +17,7 @@ use unicode_segmentation::UnicodeSegmentation;
 /// Controls browser-font fallback when loaded fonts lack a glyph or its emoji presentation.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum CanvasFontFallback {
-    /// Use only fonts loaded into GPUI.
+    /// Use only fonts loaded into MAUI.
     Disabled,
     /// Use Canvas for eligible emoji, including missing text-presentation symbols.
     #[default]

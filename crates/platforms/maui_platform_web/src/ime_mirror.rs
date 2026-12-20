@@ -1,4 +1,4 @@
-//! The hidden `<textarea>` that connects browser IMEs to GPUI.
+//! The hidden `<textarea>` that connects browser IMEs to MAUI.
 //!
 //! IMEs (software keyboards, composition engines) decide what backspace,
 //! autocorrect, and suggestions mean by inspecting the focused editable
@@ -139,7 +139,7 @@ impl ImeMirror {
 
     /// Maps a [`TextInputConfiguration`] onto the element's text-assistance
     /// attributes. Callers must only invoke this on actual configuration
-    /// changes (GPUI diffs before forwarding): mutating the focused element
+    /// changes (MAUI diffs before forwarding): mutating the focused element
     /// can restart the IME's input connection.
     pub(crate) fn apply_configuration(&self, configuration: &TextInputConfiguration) {
         let element: &web_sys::Element = self.element.as_ref();
@@ -313,7 +313,7 @@ impl ImeMirror {
         /// a window of real text makes those operations arrive as
         /// interpretable `beforeinput` events.
         ///
-        /// All offsets are UTF-16 code units on both sides: GPUI's
+        /// All offsets are UTF-16 code units on both sides: MAUI's
         /// input-handler protocol and JavaScript string indexing agree by
         /// construction.
         ///

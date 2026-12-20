@@ -25,7 +25,7 @@ impl TouchIds {
     }
 }
 
-/// Drops Shift from symbol keystrokes, as GPUI's Linux platform does.
+/// Drops Shift from symbol keystrokes, as MAUI's Linux platform does.
 pub(crate) fn keystroke_modifiers(key: &str, mut modifiers: Modifiers) -> Modifiers {
     // Browsers report the shifted character as the key (Shift+1 arrives as `!`),
     // so keeping Shift would produce `shift-!`, which never matches a `!`

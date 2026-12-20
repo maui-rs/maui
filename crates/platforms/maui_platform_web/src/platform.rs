@@ -26,7 +26,7 @@ use std::{
 };
 use wasm_bindgen::prelude::*;
 
-/// Provides the GPUI platform implementation for web browsers.
+/// Provides the MAUI platform implementation for web browsers.
 ///
 /// The platform starts with an empty font database. Applications must add fonts
 /// through [`maui::App::text_system`] before opening a window.
@@ -111,14 +111,14 @@ impl std::fmt::Display for WebWindowError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::AlreadyOpen => formatter.write_str(
-                "GPUI web supports only one top-level window; a window is already open",
+                "MAUI web supports only one top-level window; a window is already open",
             ),
             Self::ReopeningUnsupported => formatter.write_str(
-                "reopening the GPUI web top-level window after it closes is not supported",
+                "reopening the MAUI web top-level window after it closes is not supported",
             ),
             Self::UnsupportedWindowKind(kind) => write!(
                 formatter,
-                "GPUI web does not support {kind} as a separate top-level window; render it inside the normal window instead"
+                "MAUI web does not support {kind} as a separate top-level window; render it inside the normal window instead"
             ),
             Self::GraphicsInitializationPending => formatter.write_str(
                 "browser graphics initialization has not completed yet; open windows from the callback passed to Platform::run",

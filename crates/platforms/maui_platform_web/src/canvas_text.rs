@@ -30,7 +30,7 @@ impl TextCanvas {
         let canvas = OffscreenCanvas::new(1, 1)
             .map_err(|error| anyhow!("creating text OffscreenCanvas: {error:?}"))?;
         let options = js_sys::Object::new();
-        // Every rasterized glyph is read back for upload into GPUI's atlas.
+        // Every rasterized glyph is read back for upload into MAUI's atlas.
         let assigned = js_sys::Reflect::set(
             &options,
             &JsValue::from_str("willReadFrequently"),

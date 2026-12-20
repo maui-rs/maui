@@ -69,7 +69,7 @@ pub(crate) struct WebWindowInner {
     pub(crate) is_composing: Cell<bool>,
     /// Set while the hidden input is refocused to show or hide the keyboard.
     /// That is a keyboard-visibility hint, not a real activity change;
-    /// letting the focus/blur listeners report it would re-enter GPUI
+    /// letting the focus/blur listeners report it would re-enter MAUI
     /// synchronously from inside an input dispatch, and a `RefCell`
     /// double-borrow panic on wasm never unwinds, wedging the app.
     pub(crate) suppress_focus_status_events: Cell<bool>,
@@ -329,7 +329,7 @@ impl WebWindow {
                     s.bounds.size = Size::default();
                     s.scale_factor = dpr_f32;
                 }
-                // Still fire the callback so GPUI knows the window is gone.
+                // Still fire the callback so MAUI knows the window is gone.
                 inner.with_callback(
                     |callbacks| &mut callbacks.resize,
                     |callback| callback(Size::default(), dpr_f32),
@@ -342,7 +342,7 @@ impl WebWindow {
             let clamped_height = physical_height.min(max_texture_dimension);
 
             // Recompute the logical size from the clamped physical size so
-            // that scale_factor still maps GPUI's logical bounds exactly onto
+            // that scale_factor still maps MAUI's logical bounds exactly onto
             // the surface; otherwise clamping would silently distort the
             // effective scale.
             let (logical_width, logical_height) =
@@ -794,7 +794,7 @@ impl PlatformWindow for WebWindow {
         self.inner.set_virtual_keyboard_enabled(false);
         // Restart the browser input session without a software keyboard, but
         // keep receiving hardware keys that can move the caret back into an
-        // editable region. GPUI focus, not this DOM element, owns their target.
+        // editable region. MAUI focus, not this DOM element, owns their target.
         self.inner.suppress_focus_status_events.set(true);
         self.inner.ime_mirror.blur();
         self.inner.suppress_focus_status_events.set(false);
@@ -842,7 +842,7 @@ impl PlatformWindow for WebWindow {
         // React to editability transitions, not each frame: manually dismissing
         // the keyboard must remain effective until another editing gesture.
         // On desktop, the DOM input remains the keyboard event receiver even
-        // when GPUI focuses a read-only surface. Blurring it would also disable
+        // when MAUI focuses a read-only surface. Blurring it would also disable
         // hardware shortcuts, unlike a native window.
         if self.inner.touch_input {
             match change {
