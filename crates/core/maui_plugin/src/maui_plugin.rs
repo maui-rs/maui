@@ -8,6 +8,8 @@ use std::{
 
 #[cfg(feature = "host")]
 pub mod host;
+#[cfg(target_env = "ohos")]
+pub mod ohos;
 
 /// Construct one registry per application on its owning thread.
 #[derive(Default)]
