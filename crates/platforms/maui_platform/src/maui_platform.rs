@@ -22,10 +22,7 @@ pub fn background_executor() -> maui::BackgroundExecutor {
 
 #[cfg(not(target_os = "wasi"))]
 pub fn application() -> maui::Application {
-    let platform = current_platform(false);
-    #[cfg(all(target_family = "wasm", target_os = "unknown"))]
-    add_default_web_font(&*platform);
-    maui::Application::with_platform(platform)
+    maui::Application::with_platform(current_platform(false))
 }
 
 #[cfg(not(target_os = "wasi"))]
@@ -48,29 +45,28 @@ pub fn linux(allowed_modes: maui::WindowingModes) -> maui::Application {
 
 #[cfg(all(target_family = "wasm", target_os = "unknown"))]
 pub fn application_with_web_backend(backend_preference: WebBackendPreference) -> maui::Application {
-    let platform = Rc::new(maui_platform_web::WebPlatform::new_with_backend(
-        true,
-        backend_preference,
-    ));
-    maui::Application::with_platform(platform)
+    maui::Application::with_platform(web_platform(true, backend_preference))
 }
 
 /// Force single-threaded operation even when the multithreaded feature is enabled.
 #[cfg(all(target_family = "wasm", target_os = "unknown"))]
 pub fn single_threaded_web() -> maui::Application {
-    let platform = Rc::new(maui_platform_web::WebPlatform::new(false));
-    add_default_web_font(&*platform);
-    maui::Application::with_platform(platform)
+    maui::Application::with_platform(web_platform(false, WebBackendPreference::Auto))
 }
 
 #[cfg(all(target_family = "wasm", target_os = "unknown"))]
-fn add_default_web_font(platform: &dyn Platform) {
+fn web_platform(multithreaded: bool, backend: WebBackendPreference) -> Rc<dyn Platform> {
+    let platform = Rc::new(maui_platform_web::WebPlatform::new_with_backend(
+        multithreaded,
+        backend,
+    ));
     platform
         .text_system()
         .add_fonts(vec![std::borrow::Cow::Borrowed(include_bytes!(
             "../fonts/IBMPlexSans-Regular.ttf"
         ))])
         .expect("embedded font");
+    platform
 }
 
 /// Initializes panic hooks and logging for the web platform.
@@ -98,10 +94,7 @@ pub fn current_platform(headless: bool) -> Rc<dyn Platform> {
         ) => maui_platform_linux::current_platform(headless),
         all(target_family = "wasm", target_os = "unknown") => {
             let _ = headless;
-            Rc::new(maui_platform_web::WebPlatform::new_with_backend(
-                true,
-                maui_platform_web::WebBackendPreference::Auto,
-            ))
+            web_platform(true, WebBackendPreference::Auto)
         },
     }
 }

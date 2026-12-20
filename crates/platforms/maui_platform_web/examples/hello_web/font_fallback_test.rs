@@ -1,6 +1,8 @@
 use maui::{
     FallbackFontClass, FontRun, MissingGlyph, MissingGlyphSink, RenderGlyphParams, font, px,
 };
+use maui_platform::Platform;
+use maui_platform_web::{CanvasFontFallback, WebBackendPreference, WebPlatform};
 use std::{
     borrow::Cow,
     sync::{Arc, Mutex},
@@ -22,6 +24,20 @@ impl MissingGlyphSink for Reports {
 pub fn test_missing_glyph_notifications() -> Result<(), JsValue> {
     let platform = maui_platform::current_platform(false);
     let text_system = platform.text_system();
+    text_system
+        .font_id(&font(".SystemUIFont"))
+        .expect("embedded system font");
+    check_fallback(text_system.as_ref(), true)?;
+
+    let emoji_only = WebPlatform::new_with_backend_and_font_fallback(
+        false,
+        WebBackendPreference::Auto,
+        CanvasFontFallback::Emoji,
+    );
+    check_fallback(emoji_only.text_system().as_ref(), false)
+}
+
+fn check_fallback(text_system: &dyn maui::PlatformTextSystem, cjk: bool) -> Result<(), JsValue> {
     text_system
         .add_fonts(vec![Cow::Borrowed(include_bytes!(
             "../../../../core/maui/assets/fonts/lilex/Lilex-Regular.ttf"
@@ -74,7 +90,11 @@ pub fn test_missing_glyph_notifications() -> Result<(), JsValue> {
             .iter()
             .map(|report| report.grapheme())
             .collect::<Vec<_>>(),
-        ["界", "か\u{3099}"],
+        if cjk {
+            &[][..]
+        } else {
+            &["界", "か\u{3099}"][..]
+        },
     );
     assert!(
         missing

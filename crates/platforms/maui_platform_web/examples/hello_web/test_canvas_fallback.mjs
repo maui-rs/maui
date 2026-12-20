@@ -188,7 +188,7 @@ try {
         assert.ok(await rasterCount(grapheme) > 0, `Missing whole-grapheme raster: ${grapheme}`);
     }
     for (const grapheme of ["中", "文", "が", "か\u3099", "각", "각"]) {
-        assert.equal(await rasterCount(grapheme), 0, `Default policy should not rasterize CJK: ${grapheme}`);
+        assert.ok(await rasterCount(grapheme) > 0, `Missing CJK raster: ${grapheme}`);
     }
     assert.ok(
         await evaluate("canvasCalls.every(call => call.willReadFrequently === true)"),

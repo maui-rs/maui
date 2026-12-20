@@ -20,9 +20,9 @@ pub enum CanvasFontFallback {
     /// Use only fonts loaded into MAUI.
     Disabled,
     /// Use Canvas for eligible emoji, including missing text-presentation symbols.
-    #[default]
     Emoji,
     /// Also allow approximate independent rendering of eligible horizontal CJK text.
+    #[default]
     EmojiAndCjk,
 }
 
@@ -232,7 +232,10 @@ mod tests {
 
     #[test]
     fn canvas_font_fallback_policy() {
-        assert_eq!(CanvasFontFallback::default(), CanvasFontFallback::Emoji);
+        assert_eq!(
+            CanvasFontFallback::default(),
+            CanvasFontFallback::EmojiAndCjk
+        );
         for (grapheme, allowed) in [
             ("😀", true),
             ("❤️", true),

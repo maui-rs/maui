@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::cell::RefCell;
 
 use maui::prelude::*;
@@ -437,17 +436,6 @@ fn main() {
     maui_platform::web_init();
     let handle = maui_platform::application_with_web_backend(requested_backend()).run_embedded(
         |cx: &mut App| {
-            if let Err(error) = cx
-                .text_system()
-                .add_fonts(vec![Cow::Borrowed(include_bytes!(
-                    "../../../../core/maui/assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf"
-                ))])
-            {
-                web_sys::console::error_1(
-                    &format!("failed to load application fonts: {error:#}").into(),
-                );
-                return;
-            }
             let bounds = Bounds::centered(None, size(px(640.), px(560.)), cx);
             cx.open_window(
                 WindowOptions {
