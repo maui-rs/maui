@@ -15,7 +15,7 @@ use crate::scenes::images::color_bars;
 pub(crate) fn draw_order() -> SceneSpec {
     SceneSpec::new(
         "draw_order",
-        "Both rows show dark GPUI lettering over an orange pennant and a soft shadow over the \
+        "Both rows show dark MAUI lettering over an orange pennant and a soft shadow over the \
          right half of a color-bar sprite. In the top row, the blue band is behind everything: \
          the lettering and bars are unbroken, and the shadow darkens the blue where they meet. \
          In the bottom row, the blue band is in front: it cuts through the pennant, lettering, \
@@ -57,7 +57,7 @@ pub(crate) fn draw_order() -> SceneSpec {
 }
 
 fn lettering(window: &Window) -> ShapedLine {
-    let text = "GPUI";
+    let text = "MAUI";
     let mut font = font(UI_FONT);
     font.weight = FontWeight::BOLD;
     window.text_system().shape_line(

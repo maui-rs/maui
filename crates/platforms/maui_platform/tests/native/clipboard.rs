@@ -5,7 +5,7 @@ use crate::test;
 use libtest_mimic::Completion;
 use maui::{AsyncApp, ClipboardItem, Image, ImageFormat};
 
-// An owner reading its own selection can get GPUI's cached item. Have an
+// An owner reading its own selection can get MAUI's cached item. Have an
 // independent client request the actual bytes from the display server.
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 #[test]
@@ -15,7 +15,7 @@ async fn another_client_can_paste_text_copied_on_key_down(cx: &mut AsyncApp) -> 
     if !crate::runner::isolated_display(cx) {
         return Completion::ignored_with("requires the isolated Xvfb or Sway session");
     }
-    const TEXT: &str = "GPUI\n世界 🦀";
+    const TEXT: &str = "MAUI\n世界 🦀";
     // Wayland selection ownership requires a serial from an actual input event.
     crate::input::on_native_press(cx, |cx| {
         cx.write_to_clipboard(ClipboardItem::new_string(TEXT.into()));

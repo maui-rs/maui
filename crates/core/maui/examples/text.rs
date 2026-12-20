@@ -366,7 +366,7 @@ fn run_example() {
             return;
         }
         cx.set_menus(vec![Menu {
-            name: "GPUI Typography".into(),
+            name: "MAUI Typography".into(),
             disabled: false,
             items: vec![],
         }]);
@@ -384,7 +384,7 @@ fn run_example() {
         let opening = cx.open_window(
             WindowOptions {
                 titlebar: Some(TitlebarOptions {
-                    title: Some("GPUI Typography".into()),
+                    title: Some("MAUI Typography".into()),
                     ..Default::default()
                 }),
                 window_bounds: Some(WindowBounds::Windowed(bounds(

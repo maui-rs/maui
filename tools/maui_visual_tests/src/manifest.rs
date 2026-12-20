@@ -13,7 +13,7 @@ pub struct Manifest {
     /// The commit the images were rendered from, when CI provides it.
     pub commit: Option<String>,
     /// The CI runner image, when the images were rendered on a GitHub-hosted runner. A change
-    /// of runner image can change pixels without any change to GPUI.
+    /// of runner image can change pixels without any change to MAUI.
     pub runner: Option<Runner>,
     pub scenes: Vec<SceneEntry>,
     pub images: Vec<ImageEntry>,

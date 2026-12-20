@@ -92,7 +92,7 @@ pub(crate) fn fit_target() -> Arc<RenderImage> {
     render_image(image)
 }
 
-/// The GPUI example app icon, a photo-like image with transparency.
+/// The MAUI example app icon, a photo-like image with transparency.
 pub(crate) fn app_icon() -> Result<Arc<RenderImage>> {
     let image = image::load_from_memory_with_format(APP_ICON_PNG, image::ImageFormat::Png)
         .context("decoding the app icon")?

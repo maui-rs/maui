@@ -12,7 +12,7 @@ pub(crate) fn native_view(window: &Window) -> objc2::rc::Retained<NSView> {
     else {
         panic!("expected an AppKit view");
     };
-    // SAFETY: GPUI owns a live NSView for this update on the main thread.
+    // SAFETY: MAUI owns a live NSView for this update on the main thread.
     unsafe { objc2::rc::Retained::retain(raw.ns_view.cast::<NSView>().as_ptr()) }.unwrap()
 }
 
@@ -63,9 +63,9 @@ async fn window_title_round_trip(cx: &mut AsyncApp) {
     let handle = open_window(cx).await;
     let title = handle
         .update(cx, |_, window, _| {
-            window.set_window_title("GPUI – native");
+            window.set_window_title("MAUI – native");
             window.window_title()
         })
         .unwrap();
-    assert_eq!(title, "GPUI – native");
+    assert_eq!(title, "MAUI – native");
 }

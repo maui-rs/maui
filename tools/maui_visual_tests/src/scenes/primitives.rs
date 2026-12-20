@@ -191,7 +191,7 @@ pub(crate) fn subpixel_position() -> SceneSpec {
     SceneSpec::new(
         "subpixel_position",
         "The same shape placed at fractional offsets from the cell's top left corner (columns: \
-         0, 0.25, 0.5 and 0.75 px, horizontally, or both ways where the row says (x,y)). GPUI \
+         0, 0.25, 0.5 and 0.75 px, horizontally, or both ways where the row says (x,y)). MAUI \
          rounds each quad edge to the nearest device pixel on its own (halves toward zero), so \
          a column may look identical to its neighbour. Edges must stay sharp: no partially \
          covered, blurred or doubled edge pixels. A shape whose size is a whole number of device \

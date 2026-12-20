@@ -5,7 +5,7 @@ use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
 use objc2_foundation::{NSPoint, NSString};
 
 pub(super) async fn press_f8(handle: WindowHandle<Probe>, cx: &mut AsyncApp) {
-    // AppKit calls back into GPUI synchronously. Release the app borrow first.
+    // AppKit calls back into MAUI synchronously. Release the app borrow first.
     let view = handle
         .update(cx, |_, window, _| native_view(window))
         .unwrap();

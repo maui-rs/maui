@@ -1,4 +1,4 @@
-//! Deliver events through the native backend, not GPUI's simulated input path.
+//! Deliver events through the native backend, not MAUI's simulated input path.
 use crate::{desktop::window_options, test, window::wait_for_wayland_presentation};
 use futures::{StreamExt, channel::mpsc};
 use libtest_mimic::Completion;

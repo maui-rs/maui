@@ -1,13 +1,13 @@
-//! Shows a live `WKWebView` composited into a GPUI window on macOS.
+//! Shows a live `WKWebView` composited into a MAUI window on macOS.
 //!
 //! Things to try:
 //! - Press `cmd-shift-p` while typing in the page. The palette opens across the page's
 //!   edge, takes keyboard input, and `escape` returns the caret to the same page field.
 //! - Click the palette's button where it overlaps the page, then scroll the exposed page.
 //! - Click the page while the palette is open, which dismisses the palette.
-//! - Click the GPUI text box, type, then click back into the page.
+//! - Click the MAUI text box, type, then click back into the page.
 //! - Click an empty part of the page and press some keys. The page sees every key first,
-//!   and the sidebar lists the ones it left for GPUI. It keeps `cmd-k` for itself, while
+//!   and the sidebar lists the ones it left for MAUI. It keeps `cmd-k` for itself, while
 //!   `cmd-shift-p` is reserved, so it opens the palette whatever the page does.
 //! - Drag the divider, then load the other page or toggle the page's colors, and drag it
 //!   again. The strip that shows for a frame where the page is catching up takes the
@@ -42,7 +42,7 @@ mod example {
 
     actions!(native_view_example, [TogglePalette, DismissPalette]);
 
-    /// Runs in every page and reports its background color, so that GPUI can show
+    /// Runs in every page and reports its background color, so that MAUI can show
     /// that color wherever the web view is still catching up with its element.
     ///
     /// It reports again when the color changes, which a page does by restyling
@@ -185,7 +185,7 @@ mod example {
                 load_page(&web_view, PAGE);
                 let native_view = NativeView::new(NonNull::from(&*web_view).cast(), window, cx)
                     .expect("macOS windows composite native views");
-                // The page sees keys before GPUI does, so without this a page that
+                // The page sees keys before MAUI does, so without this a page that
                 // handled this key itself would keep the palette from opening.
                 native_view.reserve_action::<TogglePalette>();
                 (native_view, web_view)
@@ -277,7 +277,7 @@ mod example {
                         .shadow_xl()
                         .bg(rgb(0x1f2933))
                         .text_color(maui::white())
-                        .child("A GPUI palette over the page")
+                        .child("A MAUI palette over the page")
                         .child(
                             div()
                                 .p_2()
@@ -331,7 +331,7 @@ mod example {
                         .flex()
                         .flex_col()
                         .gap_3()
-                        .child("GPUI content")
+                        .child("MAUI content")
                         .child(
                             div()
                                 .id("text-box")
@@ -396,7 +396,7 @@ mod example {
                         )
                         .child("cmd-shift-p toggles the palette, escape dismisses it.")
                         .child(format!(
-                            "Keys the page left for GPUI: {}",
+                            "Keys the page left for MAUI: {}",
                             self.keys_left_by_page.join(" ")
                         )),
                 )

@@ -81,10 +81,10 @@ mod example {
                         origin: point(px(0.), px(0.)),
                         size: Size::new(px(500.), px(200.)),
                     })),
-                    app_id: Some("gpui-layer-shell-example".to_string()),
+                    app_id: Some("maui-layer-shell-example".to_string()),
                     window_background: WindowBackgroundAppearance::Transparent,
                     kind: WindowKind::LayerShell(LayerShellOptions {
-                        namespace: "gpui".to_string(),
+                        namespace: "maui".to_string(),
                         anchor: Anchor::LEFT | Anchor::RIGHT | Anchor::BOTTOM,
                         margin: Some((px(0.), px(0.), px(40.), px(0.))),
                         keyboard_interactivity: KeyboardInteractivity::None,

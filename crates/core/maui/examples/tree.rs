@@ -13,7 +13,7 @@ use maui_platform::application;
 struct Tree {}
 
 static DEPTH: LazyLock<u64> = LazyLock::new(|| {
-    std::env::var("GPUI_TREE_DEPTH")
+    std::env::var("MAUI_TREE_DEPTH")
         .ok()
         .and_then(|depth| depth.parse().ok())
         .unwrap_or_else(|| 50)

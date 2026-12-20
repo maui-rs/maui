@@ -10,8 +10,8 @@ use maui::{
 
 use crate::desktop;
 
-const CHILD: &str = "GPUI_LIFECYCLE_SCENARIO";
-const COMPLETED: &str = "GPUI shutdown completed";
+const CHILD: &str = "MAUI_LIFECYCLE_SCENARIO";
+const COMPLETED: &str = "MAUI shutdown completed";
 
 #[derive(Clone, Copy)]
 enum Scenario {
@@ -69,7 +69,7 @@ pub(crate) fn run() {
 
 #[expect(
     clippy::disallowed_methods,
-    reason = "the parent has no GPUI executor; the watchdog must outlive a wedged child event loop"
+    reason = "the parent has no MAUI executor; the watchdog must outlive a wedged child event loop"
 )]
 async fn run_child(scenario: Scenario) -> Result<(), Failed> {
     let mut command = Command::new(env::current_exe()?);

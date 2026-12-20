@@ -12,7 +12,7 @@ use maui::{
 };
 use maui_platform::application;
 
-const NOTIFICATION_TAG: &str = "gpui-system-notification-example";
+const NOTIFICATION_TAG: &str = "maui-system-notification-example";
 
 struct SystemNotificationExample {
     revision: usize,
@@ -29,10 +29,10 @@ impl Render for SystemNotificationExample {
             .p_8()
             .bg(rgb(0x18181b))
             .text_color(rgb(0xf4f4f5))
-            .child(div().text_2xl().child("GPUI system notifications"))
+            .child(div().text_2xl().child("MAUI system notifications"))
             .child(div().text_sm().text_color(rgb(0xa1a1aa)).child(
                 "Post repeatedly to replace the notification with the same tag. Click the \
-                         notification body or an action button to send a response back to GPUI.",
+                         notification body or an action button to send a response back to MAUI.",
             ))
             .child(
                 div()
@@ -45,7 +45,7 @@ impl Render for SystemNotificationExample {
                             cx.show_system_notification(SystemNotification {
                                 tag: NOTIFICATION_TAG.into(),
                                 title: format!("Example notification {revision}").into(),
-                                body: "This notification was posted by the GPUI example.".into(),
+                                body: "This notification was posted by the MAUI example.".into(),
                                 actions: vec![
                                     SystemNotificationAction {
                                         id: "open".into(),
@@ -103,7 +103,7 @@ fn run_example() {
         if !example_support::load_fonts(cx) {
             return;
         }
-        cx.set_app_identity("dev.zed.gpui.system-notifications", "GPUI Notifications");
+        cx.set_app_identity("dev.maui.system-notifications", "MAUI Notifications");
 
         let view = cx.new(|_| SystemNotificationExample {
             revision: 0,

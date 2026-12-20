@@ -59,7 +59,7 @@ impl HelloWorld {
             }))
             .when(self.secondary_open, |this| {
                 this.child(
-                    // Now GPUI supports nested deferred!
+                    // Now MAUI supports nested deferred!
                     deferred(
                         anchored()
                             .anchor(Anchor::TopLeft)

@@ -1,7 +1,7 @@
-//! Shows that an AppKit control outside GPUI keeps keyboard input beside a native view.
+//! Shows that an AppKit control outside MAUI keeps keyboard input beside a native view.
 //!
 //! The window holds a `WKWebView` and, in its top right corner, an `NSTextView`
-//! that GPUI knows nothing about. Click that field and type: the text goes into
+//! that MAUI knows nothing about. Click that field and type: the text goes into
 //! it, and the line at the top says which of the three has keyboard input.
 //!
 //! A second after it opens, the example also gives the field keyboard input
@@ -43,7 +43,7 @@ mod example {
     enum KeyboardInput {
         AppKitField,
         Page,
-        Gpui,
+        Maui,
     }
 
     struct Example {
@@ -83,7 +83,7 @@ mod example {
                 )
             }
             .expect("this example only runs where native views are composited");
-            // SAFETY: Attaching the web view put it in the GPUI window, whose
+            // SAFETY: Attaching the web view put it in the MAUI window, whose
             // content view is live, on the main thread.
             unsafe {
                 let ns_window: *mut AnyObject = msg_send![&*web_view_object, window];
@@ -138,7 +138,7 @@ mod example {
                 web_view,
                 web_view_object,
                 appkit_field,
-                keyboard_input: KeyboardInput::Gpui,
+                keyboard_input: KeyboardInput::Maui,
                 _watch: watch,
             }
         }
@@ -168,7 +168,7 @@ mod example {
                 } else if inside(&self.web_view_object) {
                     KeyboardInput::Page
                 } else {
-                    KeyboardInput::Gpui
+                    KeyboardInput::Maui
                 }
             }
         }
@@ -179,7 +179,7 @@ mod example {
             let keyboard_input = match self.keyboard_input {
                 KeyboardInput::AppKitField => "the AppKit field",
                 KeyboardInput::Page => "the page",
-                KeyboardInput::Gpui => "GPUI",
+                KeyboardInput::Maui => "MAUI",
             };
             div()
                 .size_full()

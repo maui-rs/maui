@@ -6,13 +6,13 @@
 //!
 //! Or on Linux: `cargo run -p maui --features maui_platform/wayland,maui_platform/x11 --example a11y`
 //!
-//! This app uses GPUI's accessibility APIs to attach structured information to
+//! This app uses MAUI's accessibility APIs to attach structured information to
 //! the element tree, which allows assistive technology to see and interact with
 //! the UI programmatically.
 //!
 //! The app behaves as follows:
 //! - It opens a single window.
-//! - The window's title is "GPUI Accessibility Demo".
+//! - The window's title is "MAUI Accessibility Demo".
 //! - The window has a sequence of UI elements, stacked vertically:
 //!   - A heading with the text "Accessibility Demo".
 //!   - A row containing two elements:
@@ -242,7 +242,7 @@ fn run_example() {
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(maui::TitlebarOptions {
-                    title: Some("GPUI Accessibility Demo".into()),
+                    title: Some("MAUI Accessibility Demo".into()),
                     ..Default::default()
                 }),
                 ..Default::default()

@@ -1,9 +1,9 @@
 #![cfg_attr(target_family = "wasm", no_main)]
 
-//! Example demonstrating GPUI's testing infrastructure.
+//! Example demonstrating MAUI's testing infrastructure.
 //!
 //! When run normally, this displays an interactive counter window.
-//! The tests below demonstrate various GPUI testing patterns.
+//! The tests below demonstrate various MAUI testing patterns.
 //!
 //! Run the app: cargo run -p maui --example testing
 //! Run tests:   cargo test -p maui --example testing --features test-support
@@ -227,7 +227,7 @@ mod tests {
     use maui::{TestAppContext, VisualTestContext};
     use rand::prelude::*;
 
-    /// Here's a basic GPUI test. Just add the macro and take a TestAppContext as an argument!
+    /// Here's a basic MAUI test. Just add the macro and take a TestAppContext as an argument!
     ///
     /// Note that synchronous side effects run immediately after your "update*" calls complete.
     #[maui::test]
@@ -281,7 +281,7 @@ mod tests {
         );
     }
 
-    /// GPUI tests can also be async, simply add the async keyword before the test.
+    /// MAUI tests can also be async, simply add the async keyword before the test.
     /// Note that the test executor is single thread, so async side effects (including
     /// background tasks) won't run until you explicitly yield control.
     #[maui::test]
@@ -308,7 +308,7 @@ mod tests {
     }
 
     /// Note that the test executor panics if you await a future that waits on
-    /// something outside GPUI's control, like a reading a file or network IO.
+    /// something outside MAUI's control, like a reading a file or network IO.
     /// You should mock external systems where possible, as this feature can be used
     /// to detect potential deadlocks in your async code.
     ///
@@ -325,13 +325,13 @@ mod tests {
             tx.send(42).ok();
         });
 
-        // Without allow_parking(), this await would panic because GPUI's
+        // Without allow_parking(), this await would panic because MAUI's
         // scheduler runs out of tasks while waiting for the external thread.
         let result = rx.await.unwrap();
         assert_eq!(result, 42);
     }
 
-    /// GPUI also provides support for property testing, via the iterations flag
+    /// MAUI also provides support for property testing, via the iterations flag
     #[maui::test(iterations = 10)]
     async fn test_counter_random_operations(cx: &mut TestAppContext, mut rng: StdRng) {
         let window = cx
@@ -365,7 +365,7 @@ mod tests {
         );
     }
 
-    /// Now, all of those tests are good, but GPUI also provides strong support for testing distributed systems.
+    /// Now, all of those tests are good, but MAUI also provides strong support for testing distributed systems.
     /// Let's setup a mock network and enhance the counter to send messages over it.
     mod distributed_systems {
         use std::sync::{Arc, Mutex};
