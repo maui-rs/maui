@@ -376,6 +376,26 @@ fn declares_selected_platforms_and_checks_versions() {
     assert_eq!(first["name"], "device_info");
     assert_eq!(first["status"], "supported");
     assert_eq!(first["platforms"]["ohos"]["min-version"], "22");
+    assert_eq!(first["platforms"]["ohos"]["devices"]["2in1"], "22");
+    let watch: serde_json::Value = serde_json::from_str(&ok(
+        &plugin,
+        &["plugins", "--platform", "ohos", "--wearable", "--json"],
+    ))
+    .unwrap();
+    assert_eq!(watch[0]["status"], "supported");
+    assert_eq!(watch[0]["platforms"]["ohos"]["min-version"], "20");
+    assert!(
+        ok(
+            &plugin,
+            &["plugins", "--platform", "ohos", "--min-version", "20"]
+        )
+        .contains("requires 22")
+    );
+    assert!(
+        !run(&plugin, &["plugins", "--platform", "ios", "--wearable"])
+            .status
+            .success()
+    );
     assert!(first["platforms"].get("linux").is_none());
     assert!(ok(&plugin, &["plugins", "--platform", "linux"]).contains("unsupported"));
     assert!(
@@ -1540,4 +1560,80 @@ fn registration_checks_the_resolved_sdk_for_active_providers_only() {
         String::from_utf8_lossy(&result.stderr).contains("maui_plugin"),
         "{result:?}"
     );
+}
+
+#[test]
+fn harmonyos_plugin_devices_follow_the_package_and_the_provider() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    ok(
+        root,
+        &[
+            "new",
+            "-t",
+            "plugin",
+            "--native",
+            "--federated",
+            "--platforms=ohos",
+            "sensor",
+        ],
+    );
+    ok(root, &["new", "app", "--platforms=ohos"]);
+    let app = root.join("app");
+    let module = app.join("platforms/ohos/entry/src/main/module.json5");
+    let original = fs::read_to_string(&module).unwrap();
+    assert!(original.contains("\"2in1\""));
+    let manifest = app.join("Cargo.toml");
+    fs::write(
+        &manifest,
+        fs::read_to_string(&manifest).unwrap().replace(
+            "[dependencies]",
+            "[dependencies]\nsensor = { path = \"../sensor\" }",
+        ),
+    )
+    .unwrap();
+    let provider = root.join("sensor/platforms/ohos/Cargo.toml");
+    let source = fs::read_to_string(&provider).unwrap();
+    let configure = |entry: &str| {
+        fs::write(
+            &provider,
+            source.replace("backend = \"ndk\"", &format!("backend = \"ndk\"\n{entry}")),
+        )
+        .unwrap();
+    };
+    let regular = ["platform", "check", "ohos"];
+    let watch = ["platform", "check", "ohos", "--wearable"];
+    let watch_list = ["plugins", "--platform", "ohos", "--wearable"];
+    configure(r#"devices = { phone = "22", tablet = "22", "2in1" = "23", wearable = "20" }"#);
+    assert!(ok(&app, &["plugins", "--platform", "ohos"]).contains("requires 23"));
+    assert!(ok(&app, &watch_list).contains("supported via sensor_ohos"));
+    ok(&app, &watch);
+    assert!(!run(&app, &regular).status.success());
+    configure(r#"min-version = "22""#);
+    ok(&app, &regular);
+    assert!(ok(&app, &watch_list).contains("requires 22"));
+    assert!(!run(&app, &watch).status.success());
+    configure("devices = { wearable = \"20\" }\npermissions = [\"ohos.permission.CAMERA\"]");
+    assert_eq!(report(&app, "ohos")[0]["status"], "unsupported");
+    ok(&app, &regular);
+    let missing = run(&app, &watch);
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("ohos.permission.CAMERA"));
+    assert_eq!(fs::read_to_string(&module).unwrap(), original);
+    configure(r#"devices = { phone = "22", wearable = "20" }"#);
+    let mixed = report(&app, "ohos");
+    assert_eq!(mixed[0]["status"], "supported");
+    assert_eq!(
+        mixed[0]["platforms"]["ohos"]["active-devices"],
+        serde_json::json!(["phone"])
+    );
+    assert!(ok(&app, &watch_list).contains("supported"));
+    configure(r#"devices = { "2in1" = "22" }"#);
+    assert_eq!(
+        report(&app, "ohos")[0]["platforms"]["ohos"]["active-devices"],
+        serde_json::json!(["2in1"])
+    );
+    fs::write(&module, r#"{module: {deviceTypes: ["2in1"]}}"#).unwrap();
+    assert_eq!(report(&app, "ohos")[0]["status"], "supported");
+    assert!(ok(&app, &watch_list).contains("unsupported"));
+    ok(&app, &watch);
 }

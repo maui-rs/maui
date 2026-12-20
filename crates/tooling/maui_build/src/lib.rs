@@ -6,6 +6,7 @@ mod host;
 mod icons;
 mod mobile;
 mod mp_wechat;
+mod ohos;
 mod permissions;
 mod providers;
 mod scaffold;
@@ -105,7 +106,7 @@ impl Platform {
             Self::Ios | Self::Tvos => Some("15.0"),
             Self::Watchos => Some("26.0"),
             Self::Android => Some("21"),
-            Self::Ohos => Some("22"),
+            Self::Ohos => Some(ohos::REGULAR),
             Self::MpWechat => Some(maui_platform_mp_wechat::MIN_VERSION),
             Self::Linux | Self::Freebsd | Self::Web => None,
         }
@@ -135,9 +136,28 @@ impl Platform {
     }
 
     /// A target may increase its minimum to satisfy installed plugins.
+    fn minimum_for(self, wearable: bool) -> Option<&'static str> {
+        if wearable && self == Self::Ohos {
+            Some(ohos::WEARABLE)
+        } else {
+            self.minimum()
+        }
+    }
+
     pub fn validate_minimum(self, value: &str) -> Result<()> {
+        self.validate_for(value, false)
+    }
+
+    fn validate_for(self, value: &str, wearable: bool) -> Result<()> {
+        ensure!(!wearable || self == Self::Ohos, "--wearable requires ohos");
+        if self == Self::Ohos {
+            ensure!(
+                value.parse::<u32>().is_ok(),
+                "expected an integer HarmonyOS API level"
+            );
+        }
         let parsed = version(value)?;
-        if let Some(min) = self.minimum() {
+        if let Some(min) = self.minimum_for(wearable) {
             ensure!(
                 parsed >= version(min)?,
                 "{} requires at least {min}",
@@ -334,11 +354,16 @@ impl Plugin {
                     continue;
                 }
                 ensure!(
-                    key == "min-version" || key == "backend" || (entry.is_some() && key == "entry"),
+                    (target == Platform::Ohos && key == "devices")
+                        || key == "min-version"
+                        || key == "backend"
+                        || (entry.is_some() && key == "entry"),
                     "unknown {platform} field {key}"
                 );
             }
-            if let Some(min) = target.minimum() {
+            if target == Platform::Ohos {
+                ohos::normalize(fields)?;
+            } else if let Some(min) = target.minimum() {
                 fields.entry("min-version").or_insert_with(|| json!(min));
             }
             if let Some(min) = fields.get_mut("min-version") {
@@ -501,7 +526,7 @@ struct Discovery {
     multiple_sdks: bool,
 }
 
-fn discover(target: Option<(&str, Platform)>, mode: Mode<'_>) -> Result<Discovery> {
+fn discover(target: Option<(&str, Platform)>, mode: Mode<'_>, wearable: bool) -> Result<Discovery> {
     let mut cmd = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
     cmd.args(["metadata", "--format-version=1"]);
     if let Some((target, _)) = target {
@@ -601,7 +626,19 @@ fn discover(target: Option<(&str, Platform)>, mode: Mode<'_>) -> Result<Discover
         resolved.resolve(plugin, target.map(|(_, p)| p))?;
     }
     if let Some((_, platform)) = target {
-        resolved.select(&mut result, platform, overrides)?;
+        let devices = if platform == Platform::Ohos {
+            let root = Path::new(
+                root_package["manifest_path"]
+                    .as_str()
+                    .context("missing manifest")?,
+            )
+            .parent()
+            .context("missing project directory")?;
+            Some(ohos::devices(root, wearable, matches!(mode, Mode::Build))?)
+        } else {
+            None
+        };
+        resolved.select(&mut result, platform, overrides, devices.as_deref())?;
         resolved.check_sdks(root, &result, platform, &mode)?;
     }
     // Cargo omits disabled optional dependencies even in an unfiltered graph.
@@ -614,7 +651,7 @@ fn discover(target: Option<(&str, Platform)>, mode: Mode<'_>) -> Result<Discover
                 .any(|d| d["kind"].is_null() && d["optional"] == true)
         })
     {
-        for mut extra in discover(None, Mode::AllFeatures)?.plugins {
+        for mut extra in discover(None, Mode::AllFeatures, false)?.plugins {
             if !result
                 .iter()
                 .any(|p| p.alias == extra.alias && p.manifest == extra.manifest)
@@ -638,21 +675,21 @@ fn discover(target: Option<(&str, Platform)>, mode: Mode<'_>) -> Result<Discover
 
 // Only Cargo knows which target-specific dependencies survive resolution.
 // Never feed the unfiltered catalog to the registrant or a host exporter.
-fn inspect_target(platform: Platform, features: &[String]) -> Result<Vec<Plugin>> {
+fn inspect_target(platform: Platform, features: &[String], wearable: bool) -> Result<Vec<Plugin>> {
     let host = Platform::current(env::consts::OS, "", env::consts::ARCH)?;
     let target = if platform == host {
         env!("MAUI_CLI_HOST")
     } else {
         platform.target()
     };
-    Ok(discover(Some((target, platform)), Mode::Inspect(features))?.plugins)
+    Ok(discover(Some((target, platform)), Mode::Inspect(features), wearable)?.plugins)
 }
 
 /// Check requirements without invoking a platform SDK.
-pub fn check_platform(platform: Platform, features: &[String]) -> Result<()> {
-    let project = build::Project::open(platform, None)?;
+pub fn check_platform(platform: Platform, features: &[String], wearable: bool) -> Result<()> {
+    let project = build::Project::open(platform, None, wearable)?;
     project.check_host()?;
-    let plugins = inspect_target(platform, features)?;
+    let plugins = inspect_target(platform, features, wearable)?;
     permissions::check(
         &plugins,
         platform,
@@ -666,14 +703,24 @@ pub fn check_platform(platform: Platform, features: &[String]) -> Result<()> {
 pub fn list_plugins(
     platform: Option<Platform>,
     minimum: Option<&str>,
+    wearable: bool,
     json_output: bool,
     export: Option<&Path>,
     features: &[String],
 ) -> Result<()> {
     use clap::ValueEnum;
+    ensure!(
+        !wearable || platform == Some(Platform::Ohos),
+        "--wearable requires --platform ohos"
+    );
     let matrix = platform.is_none();
     let platform = platform.unwrap_or(Platform::current(env::consts::OS, "", env::consts::ARCH)?);
-    let minimum = minimum.or(platform.minimum());
+    let configured = (platform == Platform::Ohos)
+        .then(|| env::var(platform.minimum_env()).ok())
+        .flatten();
+    let minimum = minimum
+        .or(configured.as_deref())
+        .or(platform.minimum_for(wearable));
     if let Some(min) = minimum {
         version(min)?;
     }
@@ -681,7 +728,7 @@ pub fn list_plugins(
         plugins,
         override_targets,
         multiple_sdks,
-    } = discover(None, Mode::Inspect(features))?;
+    } = discover(None, Mode::Inspect(features), false)?;
     let targets = if matrix {
         Platform::value_variants()
     } else {
@@ -706,12 +753,16 @@ pub fn list_plugins(
                     || !interfaces.insert(&plugin.interface))
         });
         if !matrix
+            || (p == Platform::Ohos
+                && plugins
+                    .iter()
+                    .any(|plugin| plugin.platforms.contains_key("ohos")))
             || conditional
             || multiple_sdks
             || override_targets.contains(&p)
             || (export.is_some() && platform == p)
         {
-            active.insert(p, inspect_target(p, features)?);
+            active.insert(p, inspect_target(p, features, wearable)?);
         }
     }
     if let Some(dir) = export {
@@ -749,10 +800,18 @@ pub fn list_plugins(
             statuses.insert(p.name(), status.to_string());
         }
         let status = &statuses[platform.name()];
+        let resolved = active.get(&platform).and_then(|list| {
+            list.iter()
+                .find(|other| other.alias == plugin.alias && other.id == plugin.id)
+        });
         if json_output {
+            let mut platforms = plugin.platforms.clone();
+            if let Some(config) = resolved.and_then(|p| p.platforms.get("ohos")) {
+                platforms.insert("ohos".into(), config.clone());
+            }
             rows.push(json!({
                 "name":plugin.name, "dependency":plugin.alias, "implements":plugin.interface,
-                "platforms":plugin.platforms, "implementations":implementations, "target":platform.name(), "status":status, "matrix":statuses
+                "platforms":platforms, "implementations":implementations, "target":platform.name(), "status":status, "matrix":statuses
             }));
         } else if matrix {
             table.push(cells);
@@ -762,8 +821,21 @@ pub fn list_plugins(
                 .filter(|&&name| name != plugin.name)
                 .map(|name| format!(" via {name}"))
                 .unwrap_or_default();
+            let devices = resolved
+                .and_then(|p| p.platforms.get(platform.name()))
+                .and_then(|c| c["active-devices"].as_array())
+                .map(|list| {
+                    format!(
+                        " ({})",
+                        list.iter()
+                            .filter_map(Value::as_str)
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
+                })
+                .unwrap_or_default();
             println!(
-                "{} ({})  {}: {}{provider}  [{}]",
+                "{} ({})  {}: {}{provider}{devices}  [{}]",
                 plugin.name,
                 plugin.alias,
                 platform.name(),
@@ -813,14 +885,18 @@ pub fn generate_plugins() -> Result<()> {
     let key = platform.minimum_env();
     println!("cargo:rerun-if-env-changed={key}");
     println!("cargo:rerun-if-changed=Cargo.toml");
+    let wearable = platform == Platform::Ohos && {
+        println!("cargo:rerun-if-env-changed=MAUI_OHOS_WEARABLE");
+        env::var("MAUI_OHOS_WEARABLE").as_deref() == Ok("1")
+    };
     let provided = env::var(key).ok();
     if let Some(value) = &provided {
-        platform.validate_minimum(value)?;
+        platform.validate_for(value, wearable)?;
     }
-    let minimum = provided.as_deref().or(platform.minimum());
+    let minimum = provided.as_deref().or(platform.minimum_for(wearable));
     let mut registrations = String::new();
 
-    let plugins = discover(Some((&target, platform)), Mode::Build)?.plugins;
+    let plugins = discover(Some((&target, platform)), Mode::Build, wearable)?.plugins;
     let root =
         PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").context("missing application directory")?);
     permissions::check(
@@ -858,10 +934,15 @@ pub fn generate_plugins() -> Result<()> {
                     .all(|b| b.is_ascii_alphanumeric() || b == b'_'),
             "invalid Rust crate alias"
         );
-        registrations.push_str(&format!(
-            "    services.register_plugin({:?}, ::r#{alias}::register).map_err(|_| {:?})?;\n",
+        let registration = format!(
+            "services.register_plugin({:?}, ::r#{alias}::register).map_err(|_| {:?})?;",
             plugin.interface, plugin.name
-        ));
+        );
+        if let Some(condition) = ohos::guard(&plugin) {
+            registrations.push_str(&format!("    if {condition} {{ {registration} }}\n"));
+        } else {
+            registrations.push_str(&format!("    {registration}\n"));
+        }
     }
     let code = format!(
         "pub fn maui_register_plugins(services: &mut ::maui::plugin::Services) -> Result<(), &'static str> {{\n    let _ = &services;\n{registrations}    Ok(())\n}}\n"

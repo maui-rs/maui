@@ -453,7 +453,7 @@ pub fn mp_wechat_ci(
     let key = configured("MAUI_MP_WECHAT_PRIVATE_KEY")
         .context("set MAUI_MP_WECHAT_PRIVATE_KEY to a code upload key path")?
         .canonicalize()?;
-    let project = Project::open(platform, None)?;
+    let project = Project::open(platform, None, false)?;
     ensure!(
         key.is_file() && !key.starts_with(project.host()) && !key.starts_with(&project.out),
         "keep the upload key outside the host and build directory"
@@ -463,6 +463,7 @@ pub fn mp_wechat_ci(
     let path = build(
         &Build {
             target: Target(Some(platform)),
+            wearable: false,
             threads: false,
             release: true,
             format: None,

@@ -212,6 +212,7 @@ impl<'a> Graph<'a> {
         plugins: &mut [Plugin],
         platform: Platform,
         overrides: &Value,
+        devices: Option<&[String]>,
     ) -> Result<()> {
         let mut choices = BTreeMap::new();
         if let Some(table) = overrides.get(platform.name()) {
@@ -236,43 +237,77 @@ impl<'a> Graph<'a> {
             }
         }
         for (interface, indices) in groups {
-            let selected = if let Some(alias) = choices.remove(interface.as_str()) {
-                *indices
-                    .iter()
-                    .find(|&&i| plugins[i].alias == alias)
-                    .with_context(|| {
-                        format!(
-                            "{alias} is not an enabled implementation of {interface} on {}",
-                            platform.name()
-                        )
-                    })?
-            } else {
-                let explicit: Vec<_> = indices
-                    .iter()
-                    .copied()
-                    .filter(|&i| !plugins[i].providers.contains_key(&platform))
-                    .collect();
-                let candidates = if explicit.is_empty() {
-                    &indices
+            let preferred = choices
+                .remove(interface.as_str())
+                .map(|alias| {
+                    indices
+                        .iter()
+                        .copied()
+                        .find(|&i| plugins[i].alias == alias)
+                        .with_context(|| {
+                            format!(
+                                "{alias} is not an enabled implementation of {interface} on {}",
+                                platform.name()
+                            )
+                        })
+                })
+                .transpose()?;
+            let choose = |eligible: &[usize]| -> Result<usize> {
+                let selected = if let Some(i) = preferred.filter(|i| eligible.contains(i)) {
+                    i
                 } else {
-                    &explicit
+                    let explicit: Vec<_> = eligible
+                        .iter()
+                        .copied()
+                        .filter(|&i| !plugins[i].providers.contains_key(&platform))
+                        .collect();
+                    let candidates = if explicit.is_empty() {
+                        eligible
+                    } else {
+                        &explicit
+                    };
+                    ensure!(
+                        candidates.len() == 1,
+                        "multiple implementations of {interface} for {}. Select a dependency in [package.metadata.maui.overrides.{}]",
+                        platform.name(),
+                        platform.name()
+                    );
+                    candidates[0]
                 };
-                ensure!(
-                    candidates.len() == 1,
-                    "multiple implementations of {interface} for {}. Select a dependency in [package.metadata.maui.overrides.{}]",
-                    platform.name(),
-                    platform.name()
-                );
-                candidates[0]
+                for public in plugins
+                    .iter()
+                    .filter(|p| p.interface == interface && p.id != plugins[selected].id)
+                {
+                    self.check_api(public, &plugins[selected].id)?;
+                }
+                Ok(selected)
             };
-            for public in plugins
-                .iter()
-                .filter(|p| p.interface == interface && p.id != plugins[selected].id)
-            {
-                self.check_api(public, &plugins[selected].id)?;
-            }
-            for i in indices {
-                plugins[i].overridden = i != selected;
+            if let Some(devices) = devices {
+                // A phone-specific implementation can replace a generic provider
+                // on phones while the same HAP uses its default elsewhere.
+                let mut active = BTreeMap::<usize, Vec<&str>>::new();
+                for name in devices {
+                    let eligible = indices
+                        .iter()
+                        .copied()
+                        .filter(|&i| plugins[i].platforms["ohos"]["devices"].get(name).is_some())
+                        .collect::<Vec<_>>();
+                    if !eligible.is_empty() {
+                        active.entry(choose(&eligible)?).or_default().push(name);
+                    }
+                }
+                for i in indices {
+                    super::ohos::select(
+                        &mut plugins[i],
+                        devices,
+                        active.get(&i).map_or(&[], Vec::as_slice),
+                    )?;
+                }
+            } else {
+                let selected = choose(&indices)?;
+                for i in indices {
+                    plugins[i].overridden = i != selected;
+                }
             }
         }
         ensure!(

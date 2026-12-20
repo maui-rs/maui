@@ -36,6 +36,21 @@ fn harmony_surface(wearable: bool, can_read: bool) -> String {
         .replace("/*__READ_PASTEBOARD__*/", read)
 }
 
+// Keep the developer's module, permissions and plugin declarations intact.
+// Only the staged package is narrowed to the smart watch device family.
+fn select_wearable(root: &Path) -> Result<()> {
+    let path = root.join("entry/src/main/module.json5");
+    let mut module: serde_json::Value = json5::from_str(&fs::read_to_string(&path)?)?;
+    let types = module
+        .get_mut("module")
+        .and_then(|m| m.get_mut("deviceTypes"))
+        .context("missing module.deviceTypes")?;
+    ensure!(types.is_array(), "module.deviceTypes must be an array");
+    *types = serde_json::json!(["wearable"]);
+    fs::write(path, serde_json::to_vec_pretty(&module)?)?;
+    Ok(())
+}
+
 pub(super) fn build(b: &Build, p: &Project) -> Result<PathBuf> {
     let android = p.platform == Platform::Android;
     let (bin, compiler, flags) = if android {
@@ -64,8 +79,14 @@ pub(super) fn build(b: &Build, p: &Project) -> Result<PathBuf> {
         .env(format!("CARGO_TARGET_{}_LINKER", key.to_uppercase()), &cc)
         .env(flags, &p.min)
         .env("MAUI_BUILD_HOST", p.platform.name());
+    if !android {
+        cmd.env("MAUI_OHOS_WEARABLE", if b.wearable { "1" } else { "0" });
+    }
     let lib = b.artifact(p, Some(target), &mut cmd)?;
-    let output = p.out.join(p.platform.name());
+    let mut output = p.out.join(p.platform.name());
+    if b.wearable {
+        output = output.join("wearable");
+    }
     fs::create_dir_all(&output)?;
     let temp = tempfile::tempdir_in(&output)?;
     let dir = temp.path();
@@ -88,6 +109,9 @@ pub(super) fn build(b: &Build, p: &Project) -> Result<PathBuf> {
         let stage = dir.join(&p.name);
         let dir = stage.as_path();
         copy_tree(&p.host(), dir, super::build::HostFiles::HarmonyProject)?;
+        if b.wearable {
+            select_wearable(dir)?;
+        }
         if let Some(id) = &p.identity.identifier {
             let path = dir.join("AppScope/app.json5");
             let mut app: serde_json::Value = json5::from_str(&fs::read_to_string(&path)?)?;
@@ -116,7 +140,7 @@ pub(super) fn build(b: &Build, p: &Project) -> Result<PathBuf> {
             fs::write(
                 surface.join("MauiSurface.ets"),
                 harmony_surface(
-                    false,
+                    b.wearable,
                     permissions.contains("ohos.permission.READ_PASTEBOARD"),
                 ),
             )?;
@@ -150,7 +174,7 @@ pub(super) fn build(b: &Build, p: &Project) -> Result<PathBuf> {
         };
         let product = &mut profile["app"]["products"][0];
         let required = match level {
-            22 => "6.0.2(22)".to_owned(),
+            20..=22 => format!("6.0.{}({level})", level - 20),
             n if n == api => target.clone(),
             n if n >= 26 => format!("{n}.0.0"),
             n => {
@@ -322,5 +346,42 @@ mod tests {
         assert!(!variant.join("generated/removed.kt").exists());
         assert!(variant.join("generated/new.kt").is_file());
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod wearable_tests {
+    use super::*;
+    #[test]
+    fn only_wearable_builds_bind_the_digital_crown() {
+        for wearable in [false, true] {
+            let surface = harmony_surface(wearable, false);
+            assert!(!surface.contains("board.getData()"));
+            assert!(!surface.contains("__READ_PASTEBOARD__"));
+            assert!(surface.contains("board.setData("));
+            assert!(harmony_surface(wearable, true).contains("board.getData()"));
+            assert_eq!(surface.contains(".onDigitalCrown("), wearable);
+            assert!(surface.contains(".onTouch("));
+            assert!(!surface.contains("__CROWN_INPUT__"));
+        }
+    }
+
+    #[test]
+    fn device_selection_preserves_native_configuration() {
+        let dir = tempfile::tempdir().unwrap();
+        let entry = dir.path().join("entry/src/main");
+        fs::create_dir_all(&entry).unwrap();
+        let path = entry.join("module.json5");
+        fs::write(&path, "{module:{deviceTypes:['phone','tablet'],requestPermissions:[{name:'ohos.permission.INTERNET'}]}}").unwrap();
+        select_wearable(dir.path()).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        assert_eq!(
+            value["module"]["deviceTypes"],
+            serde_json::json!(["wearable"])
+        );
+        assert_eq!(
+            value["module"]["requestPermissions"][0]["name"],
+            "ohos.permission.INTERNET"
+        );
     }
 }

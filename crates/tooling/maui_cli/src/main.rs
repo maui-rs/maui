@@ -80,6 +80,9 @@ enum Action {
         /// Target deployment version or API level.
         #[arg(long)]
         min_version: Option<String>,
+        /// Inspect the HarmonyOS smartwatch package.
+        #[arg(long)]
+        wearable: bool,
         #[arg(long)]
         json: bool,
         /// Include optional dependencies activated by these Cargo features.
@@ -203,6 +206,7 @@ fn main() -> Result<ExitCode> {
         Action::Plugins {
             platform,
             min_version,
+            wearable,
             json,
             export,
             features,
@@ -210,6 +214,7 @@ fn main() -> Result<ExitCode> {
             maui_build::list_plugins(
                 platform,
                 min_version.as_deref(),
+                wearable,
                 json,
                 export.as_deref(),
                 &features,
@@ -230,6 +235,7 @@ fn main() -> Result<ExitCode> {
                             && !options.build.release
                             && !options.physical
                             && !options.build.threads
+                            && !options.build.wearable
                             && options.build.format.is_none()
                             && options.device.is_none(),
                         "hot reload requires a desktop debug build"

@@ -44,6 +44,9 @@ pub struct Build {
     /// desktop, macos, ios, tvos, watchos, android, ohos, windows, linux, freebsd, web or mp-wechat
     #[arg(default_value = "desktop")]
     pub target: Target,
+    /// Package an independent HarmonyOS smart watch application.
+    #[arg(long)]
+    pub wearable: bool,
     /// Build a shared-memory WebAssembly app using the active nightly toolchain.
     #[arg(long)]
     pub threads: bool,
@@ -240,7 +243,7 @@ pub(super) struct Project {
     pub identity: super::settings::Identity,
 }
 impl Project {
-    pub(super) fn open(platform: Platform, fmt: Option<Format>) -> Result<Self> {
+    pub(super) fn open(platform: Platform, fmt: Option<Format>, wearable: bool) -> Result<Self> {
         use Format::*;
         let supported: &[Format] = match platform {
             Platform::Android => &[Apk, Aab],
@@ -303,8 +306,9 @@ impl Project {
             );
         }
         let key = platform.minimum_env();
-        let min = env::var(key).unwrap_or_else(|_| platform.minimum().unwrap_or("0").into());
-        platform.validate_minimum(&min)?;
+        let min =
+            env::var(key).unwrap_or_else(|_| platform.minimum_for(wearable).unwrap_or("0").into());
+        platform.validate_for(&min, wearable)?;
         if matches!(platform, Platform::Android | Platform::Ohos) {
             min.parse::<u32>().context("expected a numeric API level")?;
         }
@@ -407,7 +411,7 @@ impl Project {
     }
 
     pub(super) fn plugins(&self, b: &Build, dir: &Path) -> Result<()> {
-        let plugins = inspect_target(self.platform, &b.features)?;
+        let plugins = inspect_target(self.platform, &b.features, b.wearable)?;
         super::permissions::check(
             &plugins,
             self.platform,
@@ -479,11 +483,15 @@ impl Build {
             !self.threads || self.target.0 == Some(Platform::Web),
             "--threads requires web"
         );
+        ensure!(
+            !self.wearable || self.target.0 == Some(Platform::Ohos),
+            "--wearable requires ohos"
+        );
         let Some(platform) = self.target.0 else {
             ensure!(self.format.is_none(), "specify a platform with --format");
             return run(&mut self.cargo(if run_app { "run" } else { "build" }));
         };
-        let p = Project::open(platform, self.format)?;
+        let p = Project::open(platform, self.format, self.wearable)?;
         p.check_host()?;
         fs::create_dir_all(&p.out)?;
         if run_app {
