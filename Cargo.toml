@@ -25,6 +25,7 @@ members = [
     "crates/platforms/maui_platform_web",
     "crates/platforms/maui_platform_windows",
 
+    "crates/renderers/maui_renderer_coregraphics",
     "crates/renderers/maui_renderer_d3d11",
     "crates/renderers/maui_renderer_metal",
     "crates/renderers/maui_renderer_webgl",
