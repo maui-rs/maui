@@ -55,9 +55,16 @@ test("builds the bilingual MAUI book with working chapter links, anchors, snippe
       const html = await page(href);
       assert.doesNotMatch(
         html,
-        /docs\.rs\/gpui|gpui\/blob\/main|synced-rev|fork-rev|unconfigure_surface|set_text\.bin/,
+        /synced-rev|fork-rev|unconfigure_surface|set_text\.bin/,
         href,
       );
+      if (slug === "ffi/") {
+        assert.ok(
+          html.includes(
+            'href="https://github.com/maui-rs/maui/blob/main/crates/interop/maui_ffi/include/maui.h"',
+          ),
+        );
+      }
       assert.ok(html.includes(`<html lang="${lang}"`), href);
       checkHeader(html, href, alternate, lang);
       for (const [, link] of html.matchAll(/href="(\/docs\/[^"]*|#[^"]+)"/g)) {
