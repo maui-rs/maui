@@ -296,7 +296,7 @@ impl Drop for MissingGlyphReceiver {
     }
 }
 
-/// The GPUI text rendering sub system.
+/// The MAUI text rendering sub system.
 pub struct TextSystem {
     platform_text_system: Arc<dyn PlatformTextSystem>,
     font_ids_by_font: RwLock<FxHashMap<Font, CachedFont>>,
@@ -760,7 +760,7 @@ struct WindowFontCache {
     font_metrics: Vec<Option<FontMetrics>>,
 }
 
-/// The GPUI text layout subsystem.
+/// The MAUI text layout subsystem.
 #[derive(Deref)]
 pub struct WindowTextSystem {
     line_layout_cache: LineLayoutCache,

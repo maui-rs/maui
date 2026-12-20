@@ -201,7 +201,7 @@ pub struct Style {
     /// The only way to scroll horizontally is to hold down `Shift` while scrolling, which then changes the scroll axis
     /// to the X axis.
     ///
-    /// Currently, GPUI operates differently from the web in that it will scroll an element in either the X or Y axis
+    /// Currently, MAUI operates differently from the web in that it will scroll an element in either the X or Y axis
     /// when scrolling with just the mouse wheel. This causes problems when scrolling in a vertical list that contains
     /// horizontally-scrollable elements, as when you get to the horizontally-scrollable elements the scroll will be
     /// hijacked.
@@ -403,7 +403,7 @@ pub enum TextOverflow {
     TruncateMiddle(SharedString),
 }
 
-/// The properties that can be used to style text in GPUI
+/// The properties that can be used to style text in MAUI
 #[derive(Refineable, Clone, Debug, PartialEq)]
 #[refineable(Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct TextStyle {

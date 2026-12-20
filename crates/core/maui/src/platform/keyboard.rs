@@ -10,7 +10,7 @@ pub trait PlatformKeyboardLayout {
     /// Get the keyboard layout display name
     fn name(&self) -> &str;
 
-    /// Builds the key mapper GPUI caches for the lifetime of this layout.
+    /// Builds the key mapper MAUI caches for the lifetime of this layout.
     fn mapper(&self) -> Rc<dyn PlatformKeyboardMapper> {
         Rc::new(DummyKeyboardMapper)
     }

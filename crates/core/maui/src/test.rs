@@ -1,6 +1,6 @@
-//! Test support for GPUI.
+//! Test support for MAUI.
 //!
-//! GPUI provides first-class support for testing, which includes a macro to run test that rely on having a context,
+//! MAUI provides first-class support for testing, which includes a macro to run test that rely on having a context,
 //! and a test implementation of the `ForegroundExecutor` and `BackgroundExecutor` which ensure that your tests run
 //! deterministically even in the face of arbitrary parallelism.
 //!
@@ -49,7 +49,7 @@ pub fn seed_strategy() -> impl Strategy<Value = u64> {
 
 /// Applies a fixed RNG seed to a proptest config so that case generation
 /// is deterministic. Uses `$SEED` if set, otherwise defaults to `0`.
-/// This bridges the GPUI `SEED` env var to proptest's RNG seed, so that
+/// This bridges the MAUI `SEED` env var to proptest's RNG seed, so that
 /// a single variable controls both the scheduler seed and case generation.
 ///
 /// Note: this function is not intended to be used directly. Rather, it is

@@ -753,7 +753,7 @@ impl Interactivity {
     }
 }
 
-/// A trait for elements that want to use the standard GPUI event handlers that don't
+/// A trait for elements that want to use the standard MAUI event handlers that don't
 /// require any state.
 pub trait InteractiveElement: Sized {
     /// Retrieve the interactivity state associated with this element
@@ -1309,12 +1309,12 @@ pub trait InteractiveElement: Sized {
     }
 }
 
-/// A trait for elements that want to use the standard GPUI interactivity features
+/// A trait for elements that want to use the standard MAUI interactivity features
 /// that require state.
 pub trait StatefulInteractiveElement: InteractiveElement {
     /// Set the accessible role for this element.
     ///
-    /// See the [accessibility guide](https://gpui.rs/docs/app/accessibility/) for an overview.
+    /// See the [accessibility guide](https://maui.rs/docs/app/accessibility/) for an overview.
     fn role(mut self, role: accesskit::Role) -> Self {
         debug_assert!(
             role != accesskit::Role::GenericContainer,
@@ -1326,7 +1326,7 @@ pub trait StatefulInteractiveElement: InteractiveElement {
 
     /// Set the author-provided identifier exposed to accessibility clients.
     ///
-    /// Unlike the GPUI element ID, this value is visible outside the process.
+    /// Unlike the MAUI element ID, this value is visible outside the process.
     /// Keep it stable and unique within its accessibility tree.
     /// AccessKit maps it to platform identifiers where supported, including
     /// UIA `AutomationId` on Windows, `AXIdentifier` on macOS, and AT-SPI
@@ -1372,7 +1372,7 @@ pub trait StatefulInteractiveElement: InteractiveElement {
     ///
     /// The element must also have a [`role`][Self::role] (and an id) so it
     /// produces an accessibility node. Unlike the web's container-side
-    /// `aria-activedescendant`, this is set on the descendant; GPUI honors it
+    /// `aria-activedescendant`, this is set on the descendant; MAUI honors it
     /// only when a focused ancestor is present in the tree, so it is safe to
     /// set unconditionally on the selected child — if the container isn't
     /// focused, the claim is ignored.
@@ -1518,7 +1518,7 @@ pub trait StatefulInteractiveElement: InteractiveElement {
     /// Register a handler for an accessibility action on this element.
     /// The handler is called when a screen reader requests the given action.
     ///
-    /// See the [accessibility guide](https://gpui.rs/docs/app/accessibility/) for an overview.
+    /// See the [accessibility guide](https://maui.rs/docs/app/accessibility/) for an overview.
     #[inline(always)]
     fn on_a11y_action(
         mut self,

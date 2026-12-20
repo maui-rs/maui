@@ -26,7 +26,7 @@ pub enum IndentAdjustment {
     ExtraColumns(u32),
 }
 
-/// The GPUI line wrapper, used to wrap lines of text to a given width.
+/// The MAUI line wrapper, used to wrap lines of text to a given width.
 pub struct LineWrapper {
     text_system: Arc<TextSystem>,
     pub(crate) font_id: FontId,

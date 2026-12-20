@@ -274,7 +274,7 @@ impl<Callback> Subscriber<Callback> {
     }
 }
 
-/// A handle to a subscription created by GPUI. When dropped, the subscription
+/// A handle to a subscription created by MAUI. When dropped, the subscription
 /// is cancelled and the callback will no longer be invoked.
 #[must_use]
 pub struct Subscription {

@@ -21,7 +21,7 @@ pub(crate) fn init(cx: &mut App) {
         dioxus_cli_config::devserver_ws_endpoint(),
     ) else {
         log::warn!(
-            "GPUI hot reload is enabled, but no dx development server was found. \
+            "MAUI hot reload is enabled, but no dx development server was found. \
              Launch the app with `dx serve --hot-patch` to enable hot reloading."
         );
         return;
@@ -36,7 +36,7 @@ pub(crate) fn init(cx: &mut App) {
     let (sender, receiver) = async_channel::bounded(16);
     let connection = cx.background_spawn(async move {
         if let Err(error) = receive_patches(address, endpoint, build_id, process_id, sender).await {
-            log::error!("GPUI hot reload disconnected: {error:#}. Restart dx serve to reconnect.");
+            log::error!("MAUI hot reload disconnected: {error:#}. Restart dx serve to reconnect.");
         }
     });
     let task = cx.spawn(async move |cx| {
@@ -48,9 +48,9 @@ pub(crate) fn init(cx: &mut App) {
                 match unsafe { subsecond::apply_patch(table) } {
                     Ok(()) => {
                         cx.refresh_windows();
-                        log::info!("GPUI hot reload applied");
+                        log::info!("MAUI hot reload applied");
                     }
-                    Err(error) => log::error!("GPUI hot reload failed: {error}"),
+                    Err(error) => log::error!("MAUI hot reload failed: {error}"),
                 }
             });
         }
@@ -71,7 +71,7 @@ async fn receive_patches(
     let (mut websocket, _) = async_tungstenite::client_async(endpoint, stream)
         .await
         .context("opening the dx development websocket")?;
-    log::info!("GPUI hot reload connected");
+    log::info!("MAUI hot reload connected");
 
     while let Some(message) = websocket.next().await {
         match message.context("reading the dx development websocket")? {
@@ -88,7 +88,7 @@ async fn receive_patches(
             _ => {}
         }
     }
-    log::info!("GPUI hot reload disconnected");
+    log::info!("MAUI hot reload disconnected");
     Ok(())
 }
 
@@ -100,7 +100,7 @@ fn patch_for_process(message: DevserverMsg, build_id: u64, process_id: u32) -> O
             message.jump_table
         }
         DevserverMsg::FullReloadCommand => {
-            log::warn!("GPUI hot reload requires a full application restart");
+            log::warn!("MAUI hot reload requires a full application restart");
             None
         }
         _ => None,

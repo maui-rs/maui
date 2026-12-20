@@ -56,7 +56,7 @@ pub(crate) struct NodeCreator {
 #[derive(Default)]
 pub(crate) struct A11yDebug {
     pub(super) last_tree_update: Option<TreeUpdate>,
-    last_gpui_focus: Option<NodeId>,
+    last_maui_focus: Option<NodeId>,
     last_active_descendant: Option<NodeId>,
     /// Monotonic counter incremented on each captured frame, so a re-dump makes
     /// it obvious whether the tree actually refreshed.
@@ -71,13 +71,13 @@ impl A11yDebug {
     pub(super) fn capture(
         &mut self,
         update: &TreeUpdate,
-        gpui_focus: Option<NodeId>,
+        maui_focus: Option<NodeId>,
         active_descendant: Option<NodeId>,
         window_title: Option<&SharedString>,
         frame: FrameDebugInfo,
     ) {
         self.last_tree_update = Some(update.clone());
-        self.last_gpui_focus = gpui_focus;
+        self.last_maui_focus = maui_focus;
         self.last_active_descendant = active_descendant;
         self.frame_number += 1;
         self.last_frame = Some(CapturedFrame {
@@ -156,7 +156,7 @@ impl A11yDebug {
 
         let value = serde_json::json!({
             "root": root,
-            "gpui_focus": self.last_gpui_focus.and_then(|id| ephemeral.get(&id).cloned()),
+            "maui_focus": self.last_maui_focus.and_then(|id| ephemeral.get(&id).cloned()),
             "active_descendant_focus": self.last_active_descendant.and_then(|id| ephemeral.get(&id).cloned()),
             "frame": frame,
             "nodes": nodes,

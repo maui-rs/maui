@@ -48,7 +48,7 @@ impl Default for ImageDecodeLimits {
 /// Decodes raster images on the asset loader's background task.
 pub trait ImageDecoder: Send + Sync + 'static {
     /// Use the supplied format for clipboard images and detect it for other resources.
-    /// Return `Ok(None)` for unrecognized bytes so GPUI can try SVG. Return an error
+    /// Return `Ok(None)` for unrecognized bytes so MAUI can try SVG. Return an error
     /// for recognized but invalid data. Enforce `limits` before allocating frames.
     fn decode(
         &self,
@@ -69,7 +69,7 @@ pub trait ImageDecoder: Send + Sync + 'static {
     }
 }
 
-/// GPUI's built-in decoder. Without the `image` feature it recognizes no raster formats.
+/// MAUI's built-in decoder. Without the `image` feature it recognizes no raster formats.
 pub struct DefaultImageDecoder;
 
 #[cfg(not(feature = "image"))]

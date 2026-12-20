@@ -1,4 +1,4 @@
-//! The default colors used by GPUI.
+//! The default colors used by MAUI.
 use crate::{App, Global, Rgba, Window, WindowAppearance, rgb};
 use std::ops::Deref;
 use std::sync::Arc;
@@ -101,7 +101,7 @@ impl DefaultColors for App {
     }
 }
 
-/// The appearance of the base GPUI colors, used to style GPUI elements
+/// The appearance of the base MAUI colors, used to style MAUI elements
 ///
 /// Varies based on the system's current [`WindowAppearance`].
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]

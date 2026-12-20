@@ -4,7 +4,7 @@ use crate::{App, Bounds, Edges, Fill, Hsla, Pixels, Style, Window, color::Backgr
 
 /// Use this struct for interfacing with the 'debug_below' styling from your own elements.
 /// If a parent element has this style set on it, then this struct will be set as a global in
-/// GPUI.
+/// MAUI.
 #[cfg(debug_assertions)]
 pub struct DebugBelow;
 

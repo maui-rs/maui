@@ -69,7 +69,7 @@ static BUILT_INS: [ImageFormat; 9] = [
 /// Iterator over the built-in formats.
 pub type ImageFormatIter = std::array::IntoIter<ImageFormat, { BUILT_INS.len() }>;
 
-/// Iterates GPUI's built-in formats, not the capabilities of a particular decoder.
+/// Iterates MAUI's built-in formats, not the capabilities of a particular decoder.
 impl strum::IntoEnumIterator for ImageFormat {
     type Iterator = ImageFormatIter;
 

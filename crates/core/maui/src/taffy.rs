@@ -601,7 +601,7 @@ impl TaffyLayoutEngine {
     //
     // We pixel-snap by rounding in device-pixel space, after multiplying
     // by `scale_factor`, so that snapping targets physical pixels. Bounds
-    // are divided by `scale_factor` before being returned to GPUI.
+    // are divided by `scale_factor` before being returned to MAUI.
     //
     // Midpoints are rounded toward zero. This is a stylistic choice: a
     // 1-logical-pixel line at 150% scale should render as 1 dp rather than

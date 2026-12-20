@@ -170,7 +170,7 @@ pub trait AnimationExt {
 
 impl<E: IntoElement + 'static> AnimationExt for E {}
 
-/// A GPUI element that applies an animation to another element
+/// A MAUI element that applies an animation to another element
 pub struct AnimationElement<E> {
     id: ElementId,
     element: Option<E>,
@@ -178,7 +178,7 @@ pub struct AnimationElement<E> {
     animator: Box<dyn Fn(E, usize, f32) -> E + 'static>,
 }
 
-/// A GPUI element driven by a stateful spring.
+/// A MAUI element driven by a stateful spring.
 pub struct SpringAnimationElement<E> {
     id: ElementId,
     element: Option<E>,

@@ -1,13 +1,13 @@
-//! Div is the central, reusable element that most GPUI trees will be built from.
+//! Div is the central, reusable element that most MAUI trees will be built from.
 //! It functions as a container for other elements, and provides a number of
 //! useful features for laying out and styling its children as well as binding
 //! mouse events and action handlers. It is meant to be similar to the HTML `<div>`
-//! element, but for GPUI.
+//! element, but for MAUI.
 //!
 //! # Build your own div
 //!
-//! GPUI does not directly provide APIs for stateful, multi step events like `click`
-//! and `drag`. We want GPUI users to be able to build their own abstractions for
+//! MAUI does not directly provide APIs for stateful, multi step events like `click`
+//! and `drag`. We want MAUI users to be able to build their own abstractions for
 //! their own needs. However, as a UI framework, we're also obliged to provide some
 //! building blocks to make the process of building your own elements easier.
 //! For this we have the [`Interactivity`] and the [`StyleRefinement`] structs, as well
@@ -89,7 +89,7 @@ impl std::ops::DerefMut for InteractivityBox {
     }
 }
 
-/// A [`Div`] element, the all-in-one element for building complex UIs in GPUI
+/// A [`Div`] element, the all-in-one element for building complex UIs in MAUI
 pub struct Div {
     // Kept out of line because builder methods move the `Div` by value on every call,
     // and `Interactivity` is over a kilobyte.

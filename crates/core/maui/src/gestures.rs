@@ -1,6 +1,6 @@
 //! Touch gesture recognition vocabulary.
 //!
-//! GPUI recognizes gestures from raw [`TouchEvent`](crate::TouchEvent)s using
+//! MAUI recognizes gestures from raw [`TouchEvent`](crate::TouchEvent)s using
 //! a portable recognizer. Taps synthesize mouse presses and releases so
 //! existing click listeners and text selection work on mobile. Pans produce
 //! [`ScrollEvent`](crate::ScrollEvent)s, including post-release
@@ -104,7 +104,7 @@ impl OngoingScroll {
 }
 
 /// Feel constants consumed by gesture recognizers. Provided on a best-effort
-/// basis, depending on each platform's support, defaulting to GPUI's own
+/// basis, depending on each platform's support, defaulting to MAUI's own
 /// (iOS flavored) values
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GestureTuning {
@@ -379,7 +379,7 @@ impl GestureKinds {
 /// Platform gesture recognition services.
 ///
 /// If your mobile platform supports native gesture recognition, use this
-/// to share it with GPUI.
+/// to share it with MAUI.
 pub trait PlatformGestures {
     /// Feel constants for the portable recognizers on this platform.
     fn tuning(&self) -> GestureTuning {

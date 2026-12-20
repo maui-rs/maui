@@ -1,8 +1,6 @@
 //! Accessibility support, provided by [AccessKit][accesskit].
 //!
-//! For a guide to making your app accessible, see the
-//! [Accessibility chapter](https://gpui.rs/docs/app/accessibility/) of the GPUI
-//! documentation.
+//! See the [MAUI accessibility guide](https://maui.rs/docs/app/accessibility/).
 //!
 //! ## Architecture
 //!
@@ -12,7 +10,7 @@
 //!                           │  └────────────────────────────────┘   └─────────────────────┘
 //!                           │
 //! ┌──────┐   ┌───────────┐  │  ┌────────────────────────────────┐   ┌─────────────────────┐
-//! │ GPUI │◀─▶│ AccessKit │◀─┼─▶│ AccessKit Adapter (Windows)    │◀─▶│ Windows System APIs │
+//! │ MAUI │◀─▶│ AccessKit │◀─┼─▶│ AccessKit Adapter (Windows)    │◀─▶│ Windows System APIs │
 //! └──────┘   └───────────┘  │  └────────────────────────────────┘   └─────────────────────┘
 //!                           │
 //!                           │  ┌────────────────────────────────┐   ┌─────────────────────┐
@@ -20,7 +18,7 @@
 //!                              └────────────────────────────────┘   └─────────────────────┘
 //! ```
 //!
-//! In order for GPUI apps to be usable for people using assistive technology,
+//! In order for MAUI apps to be usable for people using assistive technology,
 //! we must do a few things:
 //! - Inform the system when the UI changes meaningfully. This includes:
 //!   - Reporting new/removed/changed UI elements
@@ -79,7 +77,7 @@
 //! allows them to create push nodes that are children of the current node, as
 //! well as modify the current node itself.
 //!
-//! GPUI calls this callback *after* prepainting (and just before popping the
+//! MAUI calls this callback *after* prepainting (and just before popping the
 //! corresponding element), since this step may need prepaint information to be
 //! available. In the future, we may want to add prepaint information more
 //! generally to [`Element::write_a11y_info`], but for now that's not necessary.
@@ -507,7 +505,7 @@ pub(crate) struct A11yNodeBuilder {
     /// `FxHashMap<NodeId, Node>` to remove the need for `seen_ids`
     all_nodes: Vec<(NodeId, accesskit::Node)>,
     seen_ids: FxHashSet<NodeId>,
-    /// The node that GPUI considers focused. Note that this may be different to
+    /// The node that MAUI considers focused. Note that this may be different to
     /// what is reported to accesskit - see [`Self::active_descendant`]
     focus: Option<NodeId>,
     /// If a node calls `.aria_active_descendant()`, AND an ancestor is focused,

@@ -2053,7 +2053,7 @@ mod test {
             assert_eq!(update.focus, children[2]);
 
             // The new viewport starts 10 px into item 0. Both AccessKit and
-            // GPUI's action dispatch must use the post-scroll positions.
+            // MAUI's action dispatch must use the post-scroll positions.
             for (id, top) in children.iter().zip([-10., 10., 30., 50.]) {
                 let item = nodes[id];
                 assert_eq!(item.role(), Role::ListItem);

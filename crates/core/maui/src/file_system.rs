@@ -4,7 +4,7 @@ use std::{fs, io, io::Read as _, path::Path};
 
 /// Reads application resources for `img(PathBuf)` and `svg().external_path(...)`.
 ///
-/// GPUI caches asset loads, including errors. A failed read never falls back to
+/// MAUI caches asset loads, including errors. A failed read never falls back to
 /// the host filesystem. Embedded assets, HTTP requests, system fonts and native
 /// platform operations do not go through this interface.
 pub(crate) trait FileSystem: Send + Sync + 'static {
@@ -22,7 +22,7 @@ pub(crate) enum ReadLimit {
     Bytes(u64),
 }
 
-/// GPUI's default filesystem, which reads regular files on the background executor.
+/// MAUI's default filesystem, which reads regular files on the background executor.
 pub(crate) struct LocalFileSystem {
     executor: BackgroundExecutor,
 }

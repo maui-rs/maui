@@ -652,8 +652,8 @@ pub enum ScrollSource {
     /// apart from wheel notches.
     #[default]
     Pointer,
-    /// A pan of a finger on a touchscreen, recognized by GPUI, including the
-    /// momentum GPUI synthesizes after the finger lifts.
+    /// A pan of a finger on a touchscreen, recognized by MAUI, including the
+    /// momentum MAUI synthesizes after the finger lifts.
     Touch,
 }
 
@@ -923,7 +923,7 @@ pub enum PlatformInput {
     /// The mouse exited the window.
     MouseExited(MouseExitEvent),
     /// A mouse wheel or trackpad scrolled. Touch pans reach the window as
-    /// [`PlatformInput::Touch`] and are recognized into scrolls by GPUI.
+    /// [`PlatformInput::Touch`] and are recognized into scrolls by MAUI.
     Scroll(ScrollEvent),
     /// A pinch gesture was performed.
     Pinch(PinchEvent),

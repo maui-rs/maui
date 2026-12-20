@@ -172,7 +172,7 @@ struct ImageAssetClaims(FxHashMap<u64, usize>);
 impl Global for ImageAssetClaims {}
 
 impl Image {
-    /// Use the GPUI `use_asset` API to make this image renderable
+    /// Use the MAUI `use_asset` API to make this image renderable
     pub fn use_render_image(
         self: Arc<Self>,
         window: &mut Window,
@@ -183,7 +183,7 @@ impl Image {
             .and_then(|result| result.ok())
     }
 
-    /// Use the GPUI `get_asset` API to make this image renderable
+    /// Use the MAUI `get_asset` API to make this image renderable
     pub fn get_render_image(
         self: Arc<Self>,
         window: &mut Window,
@@ -194,7 +194,7 @@ impl Image {
             .and_then(|result| result.ok())
     }
 
-    /// Use the GPUI `remove_asset` API to drop this image, if possible.
+    /// Use the MAUI `remove_asset` API to drop this image, if possible.
     pub fn remove_asset(self: Arc<Self>, cx: &mut App) {
         ImageSource::Image(self).remove_asset(cx);
     }
@@ -221,7 +221,7 @@ impl Image {
         }
     }
 
-    /// Check whether this image is present in GPUI's asset cache (loading or
+    /// Check whether this image is present in MAUI's asset cache (loading or
     /// loaded), without fetching it.
     #[cfg(any(test, feature = "test-support"))]
     pub fn is_asset_cached(self: &Arc<Self>, cx: &App) -> bool {

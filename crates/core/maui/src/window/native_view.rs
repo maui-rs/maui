@@ -15,12 +15,12 @@ use std::{
     rc::{Rc, Weak},
 };
 
-/// A view owned by the platform's UI toolkit, shown inside a GPUI window.
+/// A view owned by the platform's UI toolkit, shown inside a MAUI window.
 ///
 /// Only macOS shows native views so far, where the view is an `NSView`.
 /// [`NativeView::new`] fails on every other platform.
 ///
-/// The view is composited beneath the window's GPUI content and shows through
+/// The view is composited beneath the window's MAUI content and shows through
 /// wherever this handle is used as an element, so elements painted after it
 /// cover it like they would cover any other element. The view is treated as
 /// opaque, and is not affected by element opacity or transformations.
@@ -87,8 +87,8 @@ impl NativeView {
     /// embeds, which is an `NSView` on macOS, and that view must not be in
     /// another view hierarchy.
     ///
-    /// GPUI retains the view and puts it inside a view of its own, until the
-    /// last clone of the returned handle is dropped. Until then GPUI decides the
+    /// MAUI retains the view and puts it inside a view of its own, until the
+    /// last clone of the returned handle is dropped. Until then MAUI decides the
     /// view's frame, whether it is hidden, and its order among the window's other
     /// views, so the caller must leave those alone and must not move the view to
     /// another superview.
@@ -356,7 +356,7 @@ impl Window {
             // as well would dispatch it twice when the view then leaves it.
             return false;
         }
-        // The key is GPUI's whether or not anything acts on it. Leaving it to
+        // The key is MAUI's whether or not anything acts on it. Leaving it to
         // the view as well would have it dispatched again when the view left it.
         self.dispatch_event(PlatformInput::KeyDown(event), cx);
         true
@@ -470,8 +470,8 @@ mod tests {
         assert!(!platform_window.simulate_key_down_before_native_view(press("cmd-o")));
         assert_eq!(actions(cx), [] as [&str; 0]);
 
-        // Once the view has left the first key of a binding to GPUI, the rest
-        // of that binding's keys are GPUI's.
+        // Once the view has left the first key of a binding to MAUI, the rest
+        // of that binding's keys are MAUI's.
         assert!(!platform_window.simulate_key_down_before_native_view(press("cmd-k")));
         cx.simulate_keystrokes(window.into(), "cmd-k");
         // A key that doesn't continue the binding ends it. The key is the

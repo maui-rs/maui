@@ -61,7 +61,7 @@ impl Asset for MemoryImageLoader {
     }
 }
 
-/// An image loader for the GPUI asset system
+/// An image loader for the MAUI asset system
 #[derive(Clone)]
 pub enum ImageAssetLoader {}
 

@@ -530,7 +530,7 @@ impl<T: SpringTarget> SpringAnimation<T> {
     }
 }
 
-/// Adapts a spring starting at zero with no velocity to GPUI's duration-based easing API.
+/// Adapts a spring starting at zero with no velocity to MAUI's duration-based easing API.
 ///
 /// The returned easing can overshoot the normalized 0..1 output range. Retargeting
 /// this duration-based form restarts the spring; use [`SpringConfig::step`] when

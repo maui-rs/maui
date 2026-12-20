@@ -394,7 +394,7 @@ pub trait Platform: 'static {
     fn displays(&self) -> Vec<Rc<dyn PlatformDisplay>>;
     fn primary_display(&self) -> Option<Rc<dyn PlatformDisplay>>;
     /// Registers the callback invoked when displays may have been added or
-    /// removed, or a display's properties may have changed. GPUI rereads
+    /// removed, or a display's properties may have changed. MAUI rereads
     /// [`Self::displays`] to find out what changed, so calls may be spurious.
     /// The callback runs on the main thread outside of any window update.
     fn on_displays_changed(&self, callback: Box<dyn FnMut()>);
@@ -657,7 +657,7 @@ pub trait PlatformDisplay: Debug {
     /// displays report their maximum rate. `None` when the platform doesn't
     /// report it.
     ///
-    /// May query the operating system; GPUI caches it per display, see
+    /// May query the operating system; MAUI caches it per display, see
     /// [`Window::refresh_interval`](crate::Window::refresh_interval).
     fn refresh_interval(&self) -> Option<Duration>;
 
@@ -953,7 +953,7 @@ impl WindowButtonLayout {
                     "minimize" => Some(WindowButton::Minimize),
                     "maximize" => Some(WindowButton::Maximize),
                     "close" => Some(WindowButton::Close),
-                    // Valid GNOME and GTK names that GPUI doesn't draw.
+                    // Valid GNOME and GTK names that MAUI doesn't draw.
                     "appmenu" | "menu" | "icon" | "spacer" => None,
                     other => {
                         unrecognized.push(other.to_string());
@@ -1203,7 +1203,7 @@ pub enum AppLifecyclePhase {
 /// Regions of a window that are obscured or reserved by the system.
 ///
 /// Mobile applications often share space in their window with system-specific
-/// geometry, from keyboards to camera notches. In GPUI, all this is abstracted
+/// geometry, from keyboards to camera notches. In MAUI, all this is abstracted
 /// into a single "inset" which should be overlaid on the window's bounds.
 /// It is up to the application develop to determine how to handle these cases.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -1256,7 +1256,7 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn bounds(&self) -> Bounds<Pixels>;
     fn is_maximized(&self) -> bool;
     fn window_bounds(&self) -> WindowBounds;
-    /// Returns the size of the area GPUI lays out and draws into.
+    /// Returns the size of the area MAUI lays out and draws into.
     ///
     /// This differs from the size of [`Self::bounds`] when the bounds include a
     /// frame, such as a native titlebar on macOS or Windows.
@@ -1277,7 +1277,7 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     /// Samples platform geometry before a draw, returning whether view caches must be invalidated.
     ///
     /// Geometry getters must remain consistent throughout the ensuing draw.
-    /// Do not invoke callbacks here: GPUI is already updating this window.
+    /// Do not invoke callbacks here: MAUI is already updating this window.
     fn prepare_frame(&self) -> bool {
         false
     }
@@ -2640,7 +2640,7 @@ pub struct UTF16Selection {
     pub reversed: bool,
 }
 
-/// GPUI's interface for native text input, IME composition, and selection.
+/// MAUI's interface for native text input, IME composition, and selection.
 /// Platform backends translate their native text protocols into these operations.
 ///
 /// Text offsets and ranges use UTF-16 code units unless stated otherwise.
@@ -2831,7 +2831,7 @@ pub trait InputHandler: 'static {
 
     /// Get this handler's preferences for platform text assistance.
     ///
-    /// GPUI re-queries this every frame and forwards it to the platform window
+    /// MAUI re-queries this every frame and forwards it to the platform window
     /// only when it changes, so implementations must be cheap and may vary the
     /// result with application state (e.g. with the cursor's position).
     fn text_input_configuration(

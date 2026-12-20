@@ -185,7 +185,7 @@ mod any_view {
     }
 }
 
-/// A renderable that participates in GPUI's reactive graph — the unifying model
+/// A renderable that participates in MAUI's reactive graph — the unifying model
 /// behind [`Render`] and [`RenderOnce`].
 ///
 /// When `entity_id()` returns `Some`, that id becomes the view's identity: it gets
