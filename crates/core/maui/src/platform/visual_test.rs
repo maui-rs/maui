@@ -187,8 +187,12 @@ impl Platform for VisualTestPlatform {
         self.clipboard.lock().clone()
     }
 
-    fn write_to_clipboard(&self, item: ClipboardItem) {
+    fn write_to_clipboard_async(
+        &self,
+        item: ClipboardItem,
+    ) -> Task<Result<(), crate::ClipboardError>> {
         *self.clipboard.lock() = Some(item);
+        Task::ready(Ok(()))
     }
 
     #[cfg(target_os = "macos")]

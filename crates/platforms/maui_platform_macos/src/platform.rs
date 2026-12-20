@@ -1210,11 +1210,29 @@ impl Platform for MacPlatform {
             .read(&state.clipboard_image_preferences)
     }
 
-    fn write_to_clipboard(&self, item: ClipboardItem) {
+    fn read_from_clipboard_async(
+        &self,
+    ) -> maui::Task<Result<Option<ClipboardItem>, maui::ClipboardError>> {
         let state = self.0.lock();
-        if let Some(pasteboard) = &state.general_pasteboard {
-            pasteboard.write(item);
-        }
+        maui::Task::ready(
+            state
+                .general_pasteboard
+                .as_ref()
+                .map(|board| board.read(&state.clipboard_image_preferences))
+                .ok_or(maui::ClipboardError::Unavailable),
+        )
+    }
+
+    fn write_to_clipboard_async(
+        &self,
+        item: ClipboardItem,
+    ) -> maui::Task<Result<(), maui::ClipboardError>> {
+        let state = self.0.lock();
+        maui::Task::ready(match &state.general_pasteboard {
+            None => Err(maui::ClipboardError::Unavailable),
+            Some(board) if board.write(item) => Ok(()),
+            Some(_) => Err(maui::ClipboardError::Failed),
+        })
     }
 
     fn read_from_find_pasteboard(&self) -> Option<ClipboardItem> {

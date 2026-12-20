@@ -1107,8 +1107,11 @@ impl Platform for LinuxPlatform {
         self.connection.borrow().write_to_primary(item)
     }
 
-    fn write_to_clipboard(&self, item: ClipboardItem) {
-        self.connection.borrow().write_to_clipboard(item)
+    fn write_to_clipboard_async(
+        &self,
+        item: ClipboardItem,
+    ) -> maui::Task<Result<(), maui::ClipboardError>> {
+        maui::Task::ready(self.connection.borrow().write_to_clipboard(item))
     }
 
     fn set_clipboard_image_preferences(&self, preferences: ClipboardImagePreferences) {
@@ -1129,6 +1132,18 @@ impl Platform for LinuxPlatform {
         self.connection
             .borrow()
             .read_from_clipboard(&self.clipboard_image_preferences.borrow())
+            .ok()
+            .flatten()
+    }
+
+    fn read_from_clipboard_async(
+        &self,
+    ) -> maui::Task<Result<Option<ClipboardItem>, maui::ClipboardError>> {
+        maui::Task::ready(
+            self.connection
+                .borrow()
+                .read_from_clipboard(&self.clipboard_image_preferences.borrow()),
+        )
     }
 
     fn add_recent_document(&self, _path: &Path) {}

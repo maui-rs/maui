@@ -368,7 +368,9 @@ impl Platform for PagePlatform {
     fn read_from_clipboard(&self) -> Option<ClipboardItem> {
         None
     }
-    fn write_to_clipboard(&self, _: ClipboardItem) {}
+    fn write_to_clipboard_async(&self, _: ClipboardItem) -> Task<Result<(), ClipboardError>> {
+        Task::ready(Err(ClipboardError::Unavailable))
+    }
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     fn read_from_primary(&self) -> Option<ClipboardItem> {
         None

@@ -689,8 +689,12 @@ impl Platform for TestPlatform {
         self.current_clipboard_item.lock().clone()
     }
 
-    fn write_to_clipboard(&self, item: ClipboardItem) {
+    fn write_to_clipboard_async(
+        &self,
+        item: ClipboardItem,
+    ) -> Task<Result<(), crate::ClipboardError>> {
         *self.current_clipboard_item.lock() = Some(item);
+        Task::ready(Ok(()))
     }
 
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
