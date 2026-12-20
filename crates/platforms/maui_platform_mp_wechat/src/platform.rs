@@ -50,6 +50,7 @@ impl PlatformDisplay for Display {
 
 type Callback<F> = RefCell<Option<Box<F>>>;
 pub(crate) struct PagePlatform {
+    pub(crate) clipboard: HostClipboard,
     queue: Arc<Dispatcher>,
     pub(crate) drawing: RefCell<Frame>,
     editor: RefCell<Option<PlatformInputHandler>>,
@@ -106,6 +107,7 @@ impl PagePlatform {
         let atlas = Arc::new(Atlas::with_host_glyphs());
         Rc::new_cyclic(|weak| Self {
             this: weak.clone(),
+            clipboard: Default::default(),
             drawing: RefCell::new(Frame::with_atlas(atlas.clone())),
             atlas,
             editor: Default::default(),
@@ -349,8 +351,17 @@ impl Platform for PagePlatform {
     fn read_from_clipboard(&self) -> Option<ClipboardItem> {
         None
     }
-    fn write_to_clipboard_async(&self, _: ClipboardItem) -> Task<Result<(), ClipboardError>> {
-        Task::ready(Err(ClipboardError::Unavailable))
+    fn read_from_clipboard_async(&self) -> Task<Result<Option<ClipboardItem>, ClipboardError>> {
+        if !self.active.get() {
+            return Task::ready(Err(ClipboardError::Unavailable));
+        }
+        self.clipboard.read(&self.executor)
+    }
+    fn write_to_clipboard_async(&self, item: ClipboardItem) -> Task<Result<(), ClipboardError>> {
+        if !self.active.get() {
+            return Task::ready(Err(ClipboardError::Unavailable));
+        }
+        self.clipboard.write(item, &self.executor)
     }
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     fn read_from_primary(&self) -> Option<ClipboardItem> {
@@ -523,7 +534,27 @@ mod tests {
     use super::{PagePlatform, PageWindow};
     #[cfg(target_os = "windows")]
     use maui::PlatformWindow;
+    use maui::{ClipboardError, Platform};
     use raw_window_handle::{HandleError, HasDisplayHandle, HasWindowHandle};
+
+    #[test]
+    fn unavailable_clipboard_does_not_report_empty() {
+        let platform = PagePlatform::new();
+        let read = platform.read_from_clipboard_async();
+        let id = platform
+            .clipboard
+            .start(|id, text| {
+                assert!(text.is_none());
+                id
+            })
+            .unwrap();
+        platform.clipboard.complete(id, 1, None);
+        platform.pump();
+        assert!(matches!(
+            futures::executor::block_on(read),
+            Err(ClipboardError::Unavailable)
+        ));
+    }
 
     #[test]
     fn canvas_has_no_native_window_handle() {
