@@ -47,7 +47,8 @@ vec3 srgb(vec3 lab) {
 vec4 paint(vec2 p) {
   vec4 c=tint;
   if(region.z==1. || region.z==2.) {
-    c=mix(c,second,sat(dot(third.xy,p)+third.z));
+    float t=dot(third.xy,p)+third.z;
+    c=mix(c,second,third.w==1. ? step(0.,t) : sat(t));
     if(region.z==2.) c.rgb=srgb(c.rgb);
   } else if(region.z==3.) {
     float phase=mod(p.x+p.y,third.y);
