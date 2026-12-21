@@ -1,3 +1,25 @@
+## 0.9.4
+
+- New projects share a startup hook and can embed assets on all targets.
+- Rust and C can now query window capabilities and their current availability.
+- Added window titles, close confirmation, fullscreen and cursor support on HarmonyOS PCs.
+- Added layout support for round HarmonyOS watch displays.
+- Added single-instance launch and URL forwarding on Windows, Linux and FreeBSD.
+- The UI protocol now supports rows, scrolling, images, text fields and virtual lists.
+- The UI protocol now reports focus, key and pinch events.
+- Isolated concurrent clipboard tests on macOS.
+- Added pinch gestures across touch platforms and directional focus navigation on tvOS.
+- Extended accessibility support to mobile, TV, watch, web and WeChat Mini Program hosts.
+- Added system preferences for text size, layout direction, contrast and reduced motion.
+- Text fields now support keyboard types, password masking, drag selection, touch editing, undo and redo.
+- Added multiline editing, form submission and keyboard focus navigation.
+- Scroll containers and virtual lists keep the focused field in view when the keyboard opens.
+- Added native text input on Android, HarmonyOS, tvOS and watchOS.
+- Android now supports predictive back, safe areas, keyboard avoidance, incoming URLs and on-demand rendering.
+- HarmonyOS now supports system back navigation, safe areas, keyboard avoidance, incoming URLs and on-demand rendering.
+- WeChat Mini Programs now load custom fonts and track app and page visibility separately.
+- Fixed multi-touch handling, cursor updates and edits reaching the wrong field in WeChat Mini Programs.
+
 ## 0.9.3
 
 - Fixed copy and paste on the web.
