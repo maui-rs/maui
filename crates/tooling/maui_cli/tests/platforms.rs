@@ -1268,7 +1268,17 @@ global.wx = {
   label: () => new Promise((resolve,reject) => pending.push({resolve,reject})),
 }
 require('./pages/index/index')
-const page=()=>({...spec, patches:[], setData(p){this.patches.push(p)}})
+const page=()=>({...spec, data:{...spec.data}, patches:[], setData(p,done){
+  this.patches.push(p)
+  Object.assign(this.data,p)
+  done?.()
+}})
+function checkCounter(page, value) {
+  assert.equal(label(),'MAUI+'+value)
+  assert(!page.data.mauiError)
+  const button=page.data.semantics.find(node=>node.role==='button')
+  assert(button && button.click && button.label.endsWith(String(value)))
+}
 const flush=()=>new Promise(setImmediate)
 async function tap(page) {
   const touch = { identifier: 1, clientX: 150, clientY: 250 }
@@ -1297,24 +1307,32 @@ async function tap(page) {
   const cyclic = {}; cyclic.self = cyclic
   pending[3].resolve(cyclic)
   await flush()
-  assert.equal(label(),'MAUI+31')
+  checkCounter(first,31)
   await tap(first)
   first.onUnload()
+  const closedCount=first.patches.length
   first.onUnload()
   assert.equal(disposed,1)
   const second=page()
   await second.onLoad({})
   await tap(second)
+  const liveCount=second.patches.length
   pending[4].resolve('微信 ✅')
   await flush()
-  assert.equal(label(),'MAUI+0')
+  // A late reply must update neither the disposed page nor its replacement.
+  assert.equal(first.patches.length,closedCount)
+  assert.equal(second.patches.length,liveCount)
+  checkCounter(second,0)
   pending[5].resolve('微信 ✅')
   await flush()
-  assert.equal(label(),'MAUI+1')
+  checkCounter(second,1)
+  assert(second.patches.length>liveCount)
+  assert.equal(first.patches.length,closedCount)
   second.onUnload()
   assert.equal(disposed,2)
-  assert.equal(first.patches.length,0)
-  assert.equal(second.patches.length,0)
+  for (const patch of [...first.patches,...second.patches]) {
+    assert.deepEqual(Object.keys(patch),['semantics'])
+  }
 })().catch(e=>{console.error(e);process.exitCode=1})
 "#;
     let out = Command::new("node")
