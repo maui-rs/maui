@@ -110,6 +110,10 @@ properties on their parent, such as text selection.
 
 ## Platform support {#platform-support}
 
+Use `window.supports(WindowCapabilities::ACCESSIBILITY)` to check for a host adapter. `window.is_a11y_active()` tells you when MAUI is building the tree. Some hosts always need a tree, so this flag cannot identify screen reader users.
+
+Apple platforms use system accessibility elements. Android and HarmonyOS expose native controls for assistive tools. The web and WeChat Mini Programs use ARIA. Check names, focus and activation on each target device. Supported roles and actions vary by host.
+
 MAUI provides AccessKit adapters for macOS native accessibility, Windows UI
 Automation, and Linux AT-SPI. The Linux adapter is wired into both the Wayland
 and X11 backends. Which roles, states, and actions a user can access depends on
