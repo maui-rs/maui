@@ -1,10 +1,8 @@
 use std::{
     cell::{Cell, Ref, RefCell, RefMut},
     ffi::c_void,
-    ops::Range,
     ptr::NonNull,
     rc::Rc,
-    sync::Arc,
     time::Instant,
 };
 
@@ -34,14 +32,16 @@ use wayland_protocols_plasma::blur::client::org_kde_kwin_blur;
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1;
 
 use crate::linux::wayland::{display::WaylandDisplay, serial::SerialKind};
-use crate::linux::{Globals, Output, PendingActivation, WaylandClientStatePtr, get_window};
+use crate::linux::{
+    Globals, ImeInput, Output, PendingActivation, WaylandClientStatePtr, get_window,
+};
 use maui::{
     AnyWindowHandle, Bounds, Capslock, Corners, Decorations, DevicePixels, ExternalDragPayload,
     FrameRequestSource, GpuSpecs, Modifiers, Pixels, PlatformAtlas, PlatformDisplay,
     PlatformFrameSignal, PlatformInput, PlatformInputHandler, PlatformWindow, Point, PromptButton,
     PromptLevel, RequestFrameOptions, ResizeEdge, Scene, Size, Tiling, WindowAppearance,
-    WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowControls, WindowDecorations,
-    WindowKind, WindowParams, WindowVisibility,
+    WindowBackgroundAppearance, WindowBounds, WindowControls, WindowDecorations, WindowKind,
+    WindowParams, WindowVisibility,
     layer_shell::{Anchor, LayerShellNotSupportedError},
     popup::PopupOptions,
     px, size,
@@ -108,6 +108,7 @@ pub(super) struct WaylandWindowState {
     /// block, popups don't). Children are closed before this window closes.
     children: FxHashMap<ObjectId, bool>,
     pub(super) surface: wl_surface::WlSurface,
+    title: String,
     app_id: Option<String>,
     appearance: crate::linux::DesktopAppearance,
     kde_blur: Option<org_kde_kwin_blur::OrgKdeKwinBlur>,
@@ -135,7 +136,7 @@ pub(super) struct WaylandWindowState {
     active: bool,
     hovered: bool,
     redraw_requested: bool,
-    presentation: PresentationState,
+    has_presented: bool,
     pending_frame_callback: Option<wl_callback::WlCallback>,
     in_progress_configure: Option<InProgressConfigure>,
     resize_throttle: bool,
@@ -656,11 +657,17 @@ impl WaylandWindowState {
                 .set_max_size(max_texture_size, max_texture_size);
         }
 
+        let title = surface_state
+            .toplevel()
+            .and(options.titlebar)
+            .and_then(|titlebar| titlebar.title)
+            .unwrap_or_default();
         Ok(Self {
             surface_state,
             parent,
             children: FxHashMap::default(),
             surface,
+            title: title.to_string(),
             app_id: options.app_id,
             kde_blur: None,
             background_effects: None,
@@ -687,7 +694,7 @@ impl WaylandWindowState {
             active: false,
             hovered: false,
             redraw_requested: false,
-            presentation: PresentationState::Unpresented,
+            has_presented: false,
             pending_frame_callback: None,
             in_progress_window_controls: None,
             window_controls: WindowControls::default(),
@@ -744,28 +751,11 @@ impl WaylandWindowState {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PresentationState {
-    Unpresented,
-    Presented,
-    RetryBeforeFirstPresent,
-    RetryAfterPresent,
-}
-
-impl PresentationState {
-    fn requires_presentation(self) -> bool {
-        matches!(
-            self,
-            Self::RetryBeforeFirstPresent | Self::RetryAfterPresent
-        )
-    }
-
-    fn failed(self) -> Self {
-        match self {
-            Self::Unpresented | Self::RetryBeforeFirstPresent => Self::RetryBeforeFirstPresent,
-            Self::Presented | Self::RetryAfterPresent => Self::RetryAfterPresent,
-        }
-    }
+// A compositor can pace a retry only after a buffer has been attached.
+// Before the first present, MAUI's scheduled frame must use the local timer.
+fn await_frame_callback(has_presented: bool, outcome: maui::DrawOutcome) -> bool {
+    outcome == maui::DrawOutcome::Presented
+        || (has_presented && outcome == maui::DrawOutcome::Deferred)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -773,7 +763,6 @@ enum FrameLoop {
     Unconfigured,
     Ticking,
     RescheduleRequested,
-    PresentationFailed,
     AwaitingCallback,
     Scheduled,
     RetryScheduled,
@@ -781,12 +770,6 @@ enum FrameLoop {
 }
 
 pub(crate) struct WaylandWindow(pub(super) WaylandWindowStatePtr);
-pub(crate) enum ImeInput {
-    InsertText(String),
-    SetMarkedText(String, Option<Range<usize>>),
-    UnmarkText,
-    DeleteText,
-}
 
 impl Drop for WaylandWindow {
     fn drop(&mut self) {
@@ -967,7 +950,6 @@ impl WaylandWindowStatePtr {
         // MAUI may throttle this tick without calling draw, so leave the request
         // latched until a draw actually reaches the renderer.
         let force_render = state.redraw_requested;
-        let require_presentation = state.presentation.requires_presentation();
         drop(state);
 
         let mut callbacks = self.callbacks.borrow_mut();
@@ -977,7 +959,7 @@ impl WaylandWindowStatePtr {
         };
         request_frame_callback(RequestFrameOptions {
             force_render,
-            require_presentation,
+            require_presentation: false,
             signal_at,
             signal_source,
         });
@@ -988,37 +970,11 @@ impl WaylandWindowStatePtr {
     }
 
     fn complete_frame(&self) {
-        let mut state = self.state.borrow_mut();
-
         let frame_loop = self.frame_loop.get();
         if frame_loop == FrameLoop::AwaitingCallback {
             return;
         }
-
-        if state.presentation.requires_presentation() {
-            // Before the first present, or when throttling skipped draw, a
-            // callback may never arrive. Otherwise let the compositor pace
-            // retries so an occluded window does not keep polling.
-            if frame_loop == FrameLoop::PresentationFailed
-                && state.presentation == PresentationState::RetryAfterPresent
-            {
-                if state.pending_frame_callback.is_none() {
-                    let callback = state.surface.frame(&state.globals.qh, state.surface.id());
-                    state.pending_frame_callback = Some(callback);
-                }
-                state.surface.commit();
-                self.frame_loop.set(FrameLoop::AwaitingCallback);
-                return;
-            }
-
-            self.frame_loop.set(FrameLoop::RetryScheduled);
-            let surface_id = state.surface.id();
-            let client = state.client.clone();
-            drop(state);
-            client.schedule_frame_retry(&surface_id);
-            return;
-        }
-
+        let state = self.state.borrow();
         if frame_loop == FrameLoop::RescheduleRequested || state.redraw_requested {
             self.frame_loop.set(FrameLoop::RetryScheduled);
             let surface_id = state.surface.id();
@@ -1464,22 +1420,7 @@ impl WaylandWindowStatePtr {
         let mut state = self.state.borrow_mut();
         if let Some(mut input_handler) = state.input_handler.take() {
             drop(state);
-            match ime {
-                ImeInput::InsertText(text) => {
-                    input_handler.replace_text_in_range(None, &text);
-                }
-                ImeInput::SetMarkedText(text, new_selected_range) => {
-                    input_handler.replace_and_mark_text_in_range(None, &text, new_selected_range);
-                }
-                ImeInput::UnmarkText => {
-                    input_handler.unmark_text();
-                }
-                ImeInput::DeleteText => {
-                    if let Some(marked) = input_handler.marked_text_range() {
-                        input_handler.replace_text_in_range(Some(marked), "");
-                    }
-                }
-            }
+            ime.dispatch(&mut input_handler);
             self.state.borrow_mut().input_handler = Some(input_handler);
         }
     }
@@ -1722,7 +1663,12 @@ impl PlatformWindow for WaylandWindow {
         self.borrow().appearance.pending()
     }
     fn capabilities(&self) -> maui::WindowCapabilities {
-        self.borrow().appearance.capabilities()
+        self.borrow().appearance.capabilities() | maui::WindowCapabilities::INPUT_REGION
+    }
+    maui::if_x11! {
+        fn map_window(&mut self) -> anyhow::Result<()> {
+            Ok(())
+        }
     }
 
     fn bounds(&self) -> Bounds<Pixels> {
@@ -1933,9 +1879,15 @@ impl PlatformWindow for WaylandWindow {
         self.borrow().hovered
     }
 
+    fn get_title(&self) -> String {
+        self.borrow().title.clone()
+    }
+
     fn set_title(&mut self, title: &str) {
-        if let Some(toplevel) = self.borrow().surface_state.toplevel() {
+        let mut state = self.borrow_mut();
+        if let Some(toplevel) = state.surface_state.toplevel() {
             toplevel.set_title(title.to_string());
+            title.clone_into(&mut state.title);
         }
     }
 
@@ -2043,9 +1995,6 @@ impl PlatformWindow for WaylandWindow {
         self.0.callbacks.borrow_mut().close = Some(callback);
     }
 
-    fn on_hit_test_window_control(&self, _callback: Box<dyn FnMut() -> Option<WindowControlArea>>) {
-    }
-
     fn on_appearance_changed(&self, callback: Box<dyn FnMut()>) {
         self.0.callbacks.borrow_mut().appearance_changed = Some(callback);
     }
@@ -2054,59 +2003,46 @@ impl PlatformWindow for WaylandWindow {
         self.0.callbacks.borrow_mut().button_layout_changed = Some(callback);
     }
 
-    fn draw(&self, scene: &Scene) {
+    fn draw(&self, scene: &Scene) -> maui::DrawOutcome {
         let mut state = self.borrow_mut();
         let state = &mut *state;
+        state.redraw_requested = false;
         let Some(renderer) = &mut state.renderer else {
-            return;
+            return maui::DrawOutcome::Suspended;
         };
 
-        if renderer.device_lost() {
-            let raw_window = RawWindow {
-                window: state.surface.id().as_ptr().cast::<std::ffi::c_void>(),
-                display: state
-                    .surface
-                    .backend()
-                    .upgrade()
-                    .unwrap()
-                    .display_ptr()
-                    .cast::<std::ffi::c_void>(),
-            };
-            match renderer.recover(&raw_window) {
-                Ok(()) => {}
-                Err(err) => {
-                    log::warn!("GPU recovery failed, will retry on next frame: {err}");
-                }
-            }
-
-            state.redraw_requested = true;
-            return;
-        }
-
-        // Surface state changed during this MAUI tick is included in this presentation.
-        state.redraw_requested = false;
         if state.pending_frame_callback.is_none() {
             let callback = state.surface.frame(&state.globals.qh, state.surface.id());
             state.pending_frame_callback = Some(callback);
         }
-        if renderer.draw(scene) {
-            state.presentation = PresentationState::Presented;
+        let outcome = renderer.draw_with_recovery(scene, || RawWindow {
+            window: state.surface.id().as_ptr().cast::<std::ffi::c_void>(),
+            display: state
+                .surface
+                .backend()
+                .upgrade()
+                .unwrap()
+                .display_ptr()
+                .cast::<std::ffi::c_void>(),
+        });
+        if await_frame_callback(state.has_presented, outcome) {
+            if outcome == maui::DrawOutcome::Presented {
+                state.has_presented = true;
+            } else {
+                // No buffer was attached. Commit the frame callback so the
+                // compositor can wake a visible surface for the retry.
+                state.surface.commit();
+            }
             self.0.frame_loop.set(FrameLoop::AwaitingCallback);
-        } else {
-            state.presentation = state.presentation.failed();
-            self.0.frame_loop.set(FrameLoop::PresentationFailed);
         }
-
-        if renderer.needs_redraw() {
-            state.redraw_requested = true;
-        }
+        outcome
     }
 
     fn schedule_frame(&self) {
         self.0.schedule_frame();
     }
 
-    fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
+    fn sprite_atlas(&self) -> Rc<dyn PlatformAtlas> {
         self.borrow()
             .renderer
             .as_ref()
@@ -2177,7 +2113,7 @@ impl PlatformWindow for WaylandWindow {
         }
     }
 
-    fn set_input_region(&self, region: Option<&[Bounds<Pixels>]>) {
+    fn set_input_region(&self, region: Option<&[Bounds<Pixels>]>) -> anyhow::Result<()> {
         let state = self.borrow();
         match region {
             // No region means the whole surface receives input.
@@ -2191,6 +2127,9 @@ impl PlatformWindow for WaylandWindow {
                     .create_region(&state.globals.qh, ());
                 for rect in rects {
                     let rect = rect.map(|pixels| f32::from(pixels) as i32);
+                    if rect.is_empty() {
+                        continue;
+                    }
                     wl_region.add(
                         rect.origin.x,
                         rect.origin.y,
@@ -2207,6 +2146,7 @@ impl PlatformWindow for WaylandWindow {
         // waits for the next frame, which could be the very click we want to
         // allow passing through.
         state.surface.commit();
+        Ok(())
     }
 
     fn window_decorations(&self) -> Decorations {
@@ -2676,34 +2616,18 @@ mod layer_shell_size_tests {
 
 #[cfg(test)]
 mod presentation_state_tests {
-    use super::PresentationState;
+    use super::await_frame_callback;
+    use maui::DrawOutcome::*;
 
     #[test]
-    fn failure_tracks_whether_the_surface_has_presented() {
-        assert_eq!(
-            PresentationState::Unpresented.failed(),
-            PresentationState::RetryBeforeFirstPresent
-        );
-        assert_eq!(
-            PresentationState::RetryBeforeFirstPresent.failed(),
-            PresentationState::RetryBeforeFirstPresent
-        );
-        assert_eq!(
-            PresentationState::Presented.failed(),
-            PresentationState::RetryAfterPresent
-        );
-        assert_eq!(
-            PresentationState::RetryAfterPresent.failed(),
-            PresentationState::RetryAfterPresent
-        );
-    }
-
-    #[test]
-    fn only_retry_states_require_presentation() {
-        assert!(!PresentationState::Unpresented.requires_presentation());
-        assert!(!PresentationState::Presented.requires_presentation());
-        assert!(PresentationState::RetryBeforeFirstPresent.requires_presentation());
-        assert!(PresentationState::RetryAfterPresent.requires_presentation());
+    fn compositor_paces_retries_only_after_the_first_buffer() {
+        assert!(!await_frame_callback(false, Deferred));
+        assert!(await_frame_callback(true, Deferred));
+        for presented in [false, true] {
+            assert!(await_frame_callback(presented, Presented));
+            assert!(!await_frame_callback(presented, Suspended));
+            assert!(!await_frame_callback(presented, Redraw));
+        }
     }
 }
 
