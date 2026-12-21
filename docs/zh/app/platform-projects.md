@@ -50,6 +50,80 @@ icon = "assets/android.png"
 - 图标路径相对于应用根目录。请先放入正方形 PNG，边长不超过 4096 像素。Android 按屏幕密度生成位图，自适应图标的前景和背景需要另行提供原生资源。
 - 在 macOS 上运行 `maui build macos` 检查应用包图标。Linux 和 FreeBSD 的启动器图标随安装包分发。Web 生成 `favicon.png`。微信小程序头像在微信公众平台设置。
 
+## 启动配置与资源 {#startup}
+
+新项目的 `src/lib.rs` 提供 `configure`，可在窗口创建前注册链接回调或设置图片解码器。将要随应用分发的文件逐个列在 `Cargo.toml` 中。
+
+```toml
+[package.metadata.maui]
+assets = ["assets/logo.png", "assets/icon.svg"]
+```
+
+文件路径相对于项目根目录。构建时资源会嵌入应用，使用 `maui::img("assets/logo.png")` 加载。嵌入字体后，调用文本系统的 `add_fonts` 注册字体。
+
+## 窗口能力 {#capabilities}
+
+```rust
+use maui::WindowCapabilities as Caps;
+
+if window.supports(Caps::BACK_INTERCEPTION) {
+    window.set_back_enabled(can_go_back);
+}
+let visible = window.fully_visible_bounds();
+let preferences = window.system_preferences();
+```
+
+在视图的 `render` 中按当前窗口查询。用 `on_back_gesture` 响应返回事件，在根页面关闭接管。`fully_visible_bounds()` 会扣除系统和键盘遮挡的区域。
+
+`supports` 检查指定能力是否全部接入。需要决定何时允许操作时，使用 `capability_status`。
+
+| 状态          | 含义                                 |
+| ------------- | ------------------------------------ |
+| `Pending`     | 正在等待宿主报告支持情况。           |
+| `Unsupported` | 至少有一项能力不受支持。             |
+| `Inactive`    | 应用或窗口的当前状态暂时不允许操作。 |
+| `Available`   | 可以尝试调用，权限在实际操作时检查。 |
+
+例如，读取 `preferences.reduce_motion` 前，先确认宿主支持 `Caps::REDUCE_MOTION`。剪贴板操作仍可能返回 `ClipboardError::Denied`。
+
+## 文本编辑与焦点 {#text-input}
+
+简单输入框用 `ui::input`。需要多行编辑、提交或指定焦点时，用 `ui::TextField`。为每个输入框提供稳定的 ID，并把编辑后的值写回视图。
+
+下面的消息框按 `Enter` 调用视图的 `send` 方法，按 `Shift+Enter` 换行。
+
+```rust
+let edit = cx.entity().downgrade();
+let submit = edit.clone();
+
+maui::ui::TextField::new("message", self.message.clone(), move |value, cx| {
+    let _ = edit.update(cx, |view, cx| {
+        view.message = value;
+        cx.notify();
+    });
+})
+.configuration(maui::TextInputConfiguration {
+    multiline: true,
+    input_action: maui::TextInputAction::Send,
+    ..Default::default()
+})
+.on_submit(move |_, window, cx| {
+    let _ = submit.update(cx, |view, cx| view.send(window, cx));
+})
+```
+
+- 多行框默认按 `Enter` 换行。`Send`、`Done`、`Search` 和 `Go` 会触发 `on_submit`。输入法正在选词时，回车不会同时提交表单。
+- `Tab` 和 `Shift+Tab` 在可聚焦控件间前进和后退，跳过只读和禁用的输入框。软键盘可用 `Next` 或 `Previous` 执行相同操作。
+- 要主动聚焦，请在视图中保存 `cx.focus_handle().tab_stop(true)`，用 `.track_focus(&handle)` 绑定输入框，再调用 `handle.focus(window, cx)`。要接管默认按键行为，在按键监听器中调用 `window.prevent_default()`。
+
+`TEXT_ENTRY` 表示可以编辑文本，`TEXT_INPUT` 还支持组合输入。用 `TextInputConfiguration::purpose` 指定邮箱、数字或密码等输入用途。密码框始终为单行。
+
+MAUI 默认让根布局避开键盘，并滚动到当前输入框。应用自行处理遮挡时，可调用 `window.set_keyboard_avoidance(false)`。`viewport_size()` 始终返回完整窗口尺寸。
+
+## 唤醒已运行的应用 {#activation}
+
+Windows、Linux 和 FreeBSD 可以将 `.run(my_app::launch)` 换成 `.run_single_instance("com.example.myapp", my_app::launch).expect("launch app")`，让每个用户只运行一个实例。为应用指定稳定且唯一的标识，并在启动前注册 `on_open_urls` 和 `on_reopen`。再次启动时，已有实例先接收传入的链接，再通过 `on_reopen` 选择要激活的窗口。自定义链接协议需要另行向系统注册。
+
 ## 各平台修改位置 {#files}
 
 下表路径相对于应用的 `platforms/<平台>/`。系统要求运行时授权的功能还需要在代码中发起请求。配置文件负责声明用途或能力。
