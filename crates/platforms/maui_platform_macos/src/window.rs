@@ -1581,6 +1581,20 @@ fn perform_on_main_run_loop(f: impl FnOnce() + 'static) {
 }
 
 impl PlatformWindow for MacWindow {
+    fn system_preferences(&self) -> maui::SystemPreferences {
+        crate::platform::system_preferences()
+    }
+    fn capabilities(&self) -> maui::WindowCapabilities {
+        use maui::WindowCapabilities as Caps;
+        Caps::DESKTOP
+            | Caps::HIGH_CONTRAST
+            | Caps::REDUCE_MOTION
+            | Caps::NATIVE_VIEW
+            | Caps::OPEN_URLS
+            | Caps::REOPEN
+            | Caps::LAUNCH_URLS
+    }
+
     fn bounds(&self) -> Bounds<Pixels> {
         self.0.as_ref().lock().bounds()
     }
