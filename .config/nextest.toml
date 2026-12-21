@@ -17,7 +17,7 @@ test-group = "windows-desktop"
 
 [[profile.default.overrides]]
 platform = "cfg(target_os = \"macos\")"
-filter = "package(=maui_platform) & (binary(=lifecycle) | binary(=native))"
+filter = "package(=maui_platform) & (binary(=lifecycle) | binary(=native) | binary(=macos))"
 test-group = "macos-frames"
 
 # Only generated-project tests can spend minutes compiling native or Wasm dependencies.

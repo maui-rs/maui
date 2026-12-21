@@ -1,6 +1,8 @@
 use crate::{
     BoolExt, MacDisplay, NSRange, NSStringExt, TISCopyCurrentKeyboardInputSource,
-    TISGetInputSourceProperty, WindowFrameSource, events::platform_input_from_native,
+    TISGetInputSourceProperty, WindowFrameSource,
+    drawable_request::{Acquired, DrawableRequest},
+    events::platform_input_from_native,
     kTISPropertyInputSourceIsASCIICapable, kTISPropertyInputSourceType, kTISTypeKeyboardInputMode,
     main_thread_marker, ns_string, renderer,
 };
@@ -14,8 +16,8 @@ use maui::{
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, PlatformAtlas, PlatformDisplay,
     PlatformFrameSignal, PlatformInput, PlatformInputHandler, PlatformWindow, Point, PromptButton,
     PromptLevel, RequestFrameOptions, SharedString, Size, SystemWindowTab, WindowAppearance,
-    WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowKind, WindowParams,
-    WindowVisibility, point, px, size,
+    WindowBackgroundAppearance, WindowBounds, WindowKind, WindowParams, WindowVisibility, point,
+    px, size,
 };
 
 use core_foundation::base::{CFRelease, CFTypeRef};
@@ -156,6 +158,10 @@ unsafe fn build_classes() {
             );
             decl.add_method(
                 sel!(pressureChangeWithEvent:),
+                handle_view_event as extern "C" fn(_, Sel, *mut AnyObject),
+            );
+            decl.add_method(
+                sel!(mouseEntered:),
                 handle_view_event as extern "C" fn(_, Sel, *mut AnyObject),
             );
             decl.add_method(
@@ -671,10 +677,13 @@ struct MacWindowState {
     cursor_style: CursorStyle,
     cursor_visible: Arc<AtomicBool>,
     frame_source: FrameSource,
-    renderer: renderer::Renderer,
+    renderer: renderer::MetalRenderer,
+    drawable: DrawableRequest,
     request_frame_callback: Option<Box<dyn FnMut(RequestFrameOptions)>>,
     event_callback: Option<Box<dyn FnMut(PlatformInput) -> maui::DispatchEventResult>>,
     activate_callback: Option<Box<dyn FnMut(bool)>>,
+    hovered: bool,
+    hover_callback: Option<Box<dyn FnMut(bool)>>,
     visibility_callback: Option<Box<dyn FnMut(WindowVisibility)>>,
     // `None` until a callback is registered, so notifications during
     // construction are not queued for delivery to a callback registered later.
@@ -939,26 +948,12 @@ impl MacWindowState {
     }
 
     fn stop_display_link(&mut self) {
+        self.drawable.discard();
         match &mut self.frame_source {
             FrameSource::View(link) => link.stop(),
             FrameSource::DisplayLink(Some(frame_source)) => frame_source.stop(),
             FrameSource::DisplayLink(None) => {}
         }
-    }
-
-    fn is_maximized(&self) -> bool {
-        fn rect_to_size(rect: NSRect) -> Size<Pixels> {
-            let NSSize { width, height } = rect.size;
-            size(width.into(), height.into())
-        }
-
-        let bounds = self.bounds();
-        let screen_frame = self
-            .native_window()
-            .screen()
-            .map(|screen| screen.visibleFrame())
-            .unwrap_or_default();
-        bounds.size == rect_to_size(screen_frame)
     }
 
     fn is_fullscreen(&self) -> bool {
@@ -1057,7 +1052,7 @@ impl MacWindow {
     ) -> Result<Self> {
         let bounds = window_bounds.get_bounds();
         autoreleasepool(|_| unsafe {
-            let renderer = renderer::new_renderer(renderer_context, false, use_display_p3)?;
+            let renderer = renderer::MetalRenderer::new(renderer_context, false, use_display_p3)?;
             let allows_automatic_window_tabbing = tabbing_identifier.is_some();
             if allows_automatic_window_tabbing {
                 let () = msg_send![class!(NSWindow), setAllowsAutomaticWindowTabbing: Bool::YES];
@@ -1215,9 +1210,12 @@ impl MacWindow {
                     cursor_visible,
                     frame_source,
                     renderer,
+                    drawable: DrawableRequest::default(),
                     request_frame_callback: None,
                     event_callback: None,
                     activate_callback: None,
+                    hovered: false,
+                    hover_callback: None,
                     visibility_callback: None,
                     last_visibility: None,
                     resize_callback: None,
@@ -1342,6 +1340,7 @@ impl MacWindow {
             // SAFETY: This is the live MAUIView (an NSView subclass) added to the
             // content view above, and window creation runs on the main thread.
             let tracking_view = &*native_view.cast::<NSView>();
+            add_mouse_tracking_area(tracking_view);
 
             match kind {
                 WindowKind::Normal | WindowKind::Floating => {
@@ -1352,7 +1351,6 @@ impl MacWindow {
                     } else {
                         let _: () = msg_send![native_window, setLevel: NSNormalWindowLevel];
                         let _: () = msg_send![native_window, setAcceptsMouseMovedEvents: Bool::NO];
-                        add_mouse_tracking_area(tracking_view);
                     }
 
                     if let Some(tabbing_identifier) = tabbing_identifier {
@@ -1365,8 +1363,6 @@ impl MacWindow {
                 // `AnchoredPopup` is rejected in `MacPlatform::open_window`, grouped here only
                 // for exhaustiveness.
                 WindowKind::PopUp | WindowKind::AnchoredPopup(_) => {
-                    add_mouse_tracking_area(tracking_view);
-
                     let _: () = msg_send![native_window, setLevel: NSPopUpWindowLevel];
                     let _: () = msg_send![
                         native_window,
@@ -1517,6 +1513,7 @@ impl Drop for MacWindow {
         // the adapter here so the native view, its `CAMetalLayer` and the
         // renderer's command queue are actually released with the window.
         drop(this.accesskit_adapter.take());
+        this.drawable.discard();
         this.renderer.destroy();
         let window = this.native_window;
         let sheet_parent = this.sheet_parent.take();
@@ -1531,6 +1528,7 @@ impl Drop for MacWindow {
         // A delivery task queued by `report_visibility` may still run after the
         // MAUI window is gone; without a callback it has nothing to notify.
         this.visibility_callback.take();
+        this.hover_callback.take();
         this.foreground_executor
             .spawn(async move {
                 unsafe {
@@ -1604,7 +1602,7 @@ impl PlatformWindow for MacWindow {
     }
 
     fn is_maximized(&self) -> bool {
-        self.0.as_ref().lock().is_maximized()
+        self.0.lock().native_window().isZoomed()
     }
 
     fn content_size(&self) -> Size<Pixels> {
@@ -2048,9 +2046,8 @@ impl PlatformWindow for MacWindow {
         visibility(&self.0.lock())
     }
 
-    // is_hovered is unused on macOS. See Window::is_window_hovered.
     fn is_hovered(&self) -> bool {
-        false
+        self.0.lock().hovered
     }
 
     fn set_title(&mut self, title: &str) {
@@ -2289,7 +2286,9 @@ impl PlatformWindow for MacWindow {
         state.visibility_callback = Some(callback);
     }
 
-    fn on_hover_status_change(&self, _: Box<dyn FnMut(bool)>) {}
+    fn on_hover_status_change(&self, callback: Box<dyn FnMut(bool)>) {
+        self.0.lock().hover_callback = Some(callback);
+    }
 
     fn on_resize(&self, callback: Box<dyn FnMut(Size<Pixels>, f32)>) {
         self.0.as_ref().lock().resize_callback = Some(callback);
@@ -2309,9 +2308,6 @@ impl PlatformWindow for MacWindow {
 
     fn on_close(&self, callback: Box<dyn FnOnce()>) {
         self.0.as_ref().lock().close_callback = Some(callback);
-    }
-
-    fn on_hit_test_window_control(&self, _callback: Box<dyn FnMut() -> Option<WindowControlArea>>) {
     }
 
     fn on_appearance_changed(&self, callback: Box<dyn FnMut()>) {
@@ -2374,17 +2370,41 @@ impl PlatformWindow for MacWindow {
         self.0.as_ref().lock().toggle_tab_bar_callback = Some(callback);
     }
 
-    fn draw(&self, scene: &maui::Scene) {
+    fn draw(&self, scene: &maui::Scene) -> maui::DrawOutcome {
+        let mut this = self.0.lock();
+        let drawable = if self.2.is_some() {
+            match this.drawable.for_draw(
+                &this.renderer,
+                &this.foreground_executor.background_executor(),
+            ) {
+                Acquired::Drawable(drawable) => Some(drawable),
+                Acquired::Synchronous => None,
+                Acquired::Pending => return maui::DrawOutcome::Deferred,
+                Acquired::Failed => {
+                    log::error!("failed to retrieve next drawable");
+                    return if visibility(&this).is_visible() {
+                        maui::DrawOutcome::Deferred
+                    } else {
+                        maui::DrawOutcome::Suspended
+                    };
+                }
+            }
+        } else {
+            None
+        };
+        let outcome = this.renderer.draw_with_drawable(scene, drawable);
+        if outcome != maui::DrawOutcome::Presented {
+            return outcome;
+        }
         if let Some(view_link) = &self.2 {
             view_link.did_present();
         }
-        let mut this = self.0.lock();
         let native_view_layout = native_views::plan_layout(&this, scene);
         native_views::update_background(&mut this, scene);
         native_views::scene_drawn(&mut this, scene);
-        this.renderer.draw(scene);
         drop(this);
         native_views::apply_layout(&self.0, native_view_layout);
+        outcome
     }
 
     unsafe fn attach_native_view(
@@ -2433,12 +2453,12 @@ impl PlatformWindow for MacWindow {
         }))
     }
 
-    fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
+    fn sprite_atlas(&self) -> Rc<dyn PlatformAtlas> {
         self.0.lock().renderer.sprite_atlas().clone()
     }
 
     fn gpu_specs(&self) -> Option<maui::GpuSpecs> {
-        None
+        Some(self.0.lock().renderer.gpu_specs())
     }
 
     fn debug_state(&self) -> serde_json::Value {
@@ -2944,6 +2964,24 @@ fn add_mouse_tracking_area(native_view: &NSView) {
 ///
 /// Must be called on the AppKit main thread.
 pub(crate) unsafe fn native_cursor(style: CursorStyle) -> *mut AnyObject {
+    if objc2::available!(macos = 15.0) {
+        use objc2_app_kit::{
+            NSCursorFrameResizeDirections as Directions, NSCursorFrameResizePosition as Position,
+        };
+        let edge = match style {
+            CursorStyle::ResizeLeftRight => Some(Position::Left),
+            CursorStyle::ResizeUpDown => Some(Position::Top),
+            CursorStyle::ResizeUpLeftDownRight => Some(Position::TopLeft),
+            CursorStyle::ResizeUpRightDownLeft => Some(Position::TopRight),
+            _ => None,
+        };
+        if let Some(edge) = edge {
+            // SAFETY: AppKit returns a non-owned NSCursor, as in the legacy cases below.
+            return unsafe {
+                msg_send![class!(NSCursor), frameResizeCursorFromPosition: edge, inDirections: Directions::All]
+            };
+        }
+    }
     // SAFETY: Each selector is an `NSCursor` class method returning a cursor.
     unsafe {
         match style {
@@ -3173,11 +3211,8 @@ extern "C" fn handle_key_event(
 
             if should_send_key_to_ime_first(&key_down_event.keystroke, is_composing, |shortcut| {
                 main_thread_marker().is_some_and(is_ime_input_source_active)
-                    && with_input_handler(this, |handler| match shortcut {
-                        Some(key) => handler.query_prefers_ime_for_keystroke(key),
-                        None => handler.query_prefers_ime_for_printable_keys(),
-                    })
-                    .unwrap_or(false)
+                    && with_input_handler(this, |handler| handler.query_prefers_ime(shortcut))
+                        .unwrap_or(false)
             }) {
                 // If the IME calls doCommandBySelector:, that callback does the key dispatch.
                 {
@@ -3257,6 +3292,31 @@ extern "C" fn handle_view_event(this: &AnyObject, _: Sel, native_event: *mut Any
     let mut lock = window_state.as_ref().lock();
     let window_height = lock.content_size().height;
     let native_event_type: NSEventType = unsafe { msg_send![native_event, type] };
+    if matches!(
+        native_event_type,
+        NSEventType::MouseEntered | NSEventType::MouseExited
+    ) {
+        let hovered = native_event_type == NSEventType::MouseEntered;
+        if lock.hovered != hovered {
+            lock.hovered = hovered;
+            let state = weak_window_state.clone();
+            lock.foreground_executor
+                .spawn(async move {
+                    let Some(state) = state.upgrade() else {
+                        return;
+                    };
+                    let callback = state.lock().hover_callback.take();
+                    if let Some(mut callback) = callback {
+                        callback(hovered);
+                        state.lock().hover_callback.get_or_insert(callback);
+                    }
+                })
+                .detach();
+        }
+        if hovered {
+            return;
+        }
+    }
     match native_event_type {
         NSEventType::LeftMouseDown => {
             // AppKit owns `native_event` for the callback; retain it so the drag session can still
@@ -3898,7 +3958,20 @@ fn display_link_frame(window_state: &Rc<Mutex<MacWindowState>>) {
         signal_source: FrameRequestSource::NativeCallback,
         ..Default::default()
     });
-    window_state.lock().request_frame_callback = Some(callback);
+    let mut lock = window_state.lock();
+    lock.request_frame_callback = Some(callback);
+    // Acquire at most one frame ahead, and only while MAUI wants another frame.
+    // Without that demand, return the drawable so a window that went idle
+    // doesn't hold one of the layer's three.
+    if frames.has_pending_wake() {
+        lock.drawable.prefetch(
+            lock.renderer.layer().expect("window renderer has a layer"),
+            &lock.foreground_executor.background_executor(),
+        );
+    } else {
+        lock.drawable.discard();
+    }
+    drop(lock);
     frames.end_frame();
     native_views::check_pointer_after_frame(window_state);
 }

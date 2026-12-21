@@ -360,10 +360,11 @@ mod tests {
                 focus_handle: cx.focus_handle(),
                 configuration: custom,
                 accepts_text_input: true,
+                commits: Vec::new(),
             }
         });
         let view = window.root(cx).unwrap();
-        let test_window = cx.test_window(window.into());
+        let test_window = cx.platform().expect_window(window.into());
         let window = AnyWindowHandle::from(window);
         let draw = |cx: &mut TestAppContext| {
             cx.update_window(window, |_, window, cx| window.draw(cx).clear(cx))
@@ -438,14 +439,55 @@ mod tests {
     }
 
     #[maui::test]
+    fn installed_input_handler_loses_access_as_soon_as_focus_moves(cx: &mut TestAppContext) {
+        use crate::PlatformWindow as _;
+        let window = cx.add_window(|_, cx| ConfigurationTestView {
+            focus_handle: cx.focus_handle(),
+            configuration: TextInputConfiguration::default(),
+            accepts_text_input: true,
+            commits: Vec::new(),
+        });
+        let view = window.root(cx).unwrap();
+        let mut platform = cx.platform().expect_window(window.into());
+        let focus = view.read_with(cx, |view, _| view.focus_handle.clone());
+        let window = AnyWindowHandle::from(window);
+        cx.update_window(window, |_, window, cx| {
+            window.focus(&focus, cx);
+            window.draw(cx).clear(cx);
+        })
+        .unwrap();
+
+        let mut handler = platform.take_input_handler().unwrap();
+        assert!(handler.query_accepts_text_input());
+        assert!(handler.query_prefers_ime(None));
+        handler.replace_text_in_range(None, "first");
+        let _next = cx
+            .update_window(window, |_, window, cx| {
+                let next = cx.focus_handle();
+                window.focus(&next, cx);
+                assert!(!handler.accepts_text_input(window, cx));
+                handler.dispatch_input("key", window, cx);
+                next
+            })
+            .unwrap();
+
+        assert!(!handler.query_accepts_text_input());
+        assert!(!handler.query_prefers_ime(None));
+        handler.replace_text_in_range(None, "stale");
+        handler.commit_text_on_pointer_press("composition");
+        view.read_with(cx, |view, _| assert_eq!(view.commits, ["first"]));
+    }
+
+    #[maui::test]
     fn text_notifications_require_a_focused_input_and_track_field_changes(cx: &mut TestAppContext) {
         let window = cx.add_window(|_, cx| ConfigurationTestView {
             focus_handle: cx.focus_handle(),
             configuration: TextInputConfiguration::default(),
             accepts_text_input: true,
+            commits: Vec::new(),
         });
         let view = window.root(cx).unwrap();
-        let mut test_window = cx.test_window(window.into());
+        let mut test_window = cx.platform().expect_window(window.into());
         let window = AnyWindowHandle::from(window);
         let first_focus = view.read_with(cx, |view, _| view.focus_handle.clone());
         cx.update_window(window, |_, window, cx| {
@@ -458,8 +500,8 @@ mod tests {
 
         use crate::PlatformWindow as _;
         let mut installed_handler = test_window.take_input_handler().unwrap();
-        assert!(installed_handler.query_accepts_focused_text_input());
-        assert_eq!(installed_handler.focus_id(), Some(first_focus.id));
+        assert!(installed_handler.query_accepts_text_input());
+        assert_eq!(installed_handler.focus_id(), first_focus.id);
         let second_focus = cx
             .update_window(window, |_, window, cx| {
                 let second_focus = view.update(cx, |view, cx| {
@@ -471,7 +513,7 @@ mod tests {
                 second_focus
             })
             .unwrap();
-        assert!(!installed_handler.query_accepts_focused_text_input());
+        assert!(!installed_handler.query_accepts_text_input());
         test_window.set_input_handler(installed_handler);
         cx.update_window(window, |_, window, cx| {
             window.draw(cx).clear(cx);
@@ -488,7 +530,7 @@ mod tests {
         );
 
         let installed_handler = test_window.take_input_handler().unwrap();
-        assert_eq!(installed_handler.focus_id(), Some(second_focus.id));
+        assert_eq!(installed_handler.focus_id(), second_focus.id);
         test_window.set_input_handler(installed_handler);
         cx.update_window(window, |_, window, cx| {
             window.draw(cx).clear(cx);
@@ -526,6 +568,7 @@ mod tests {
         focus_handle: FocusHandle,
         configuration: TextInputConfiguration,
         accepts_text_input: bool,
+        commits: Vec<String>,
     }
 
     impl Render for ConfigurationTestView {
@@ -585,10 +628,11 @@ mod tests {
         fn replace_text_in_range(
             &mut self,
             _range: Option<std::ops::Range<usize>>,
-            _text: &str,
+            text: &str,
             _window: &mut Window,
             _cx: &mut Context<Self>,
         ) {
+            self.commits.push(text.to_owned());
         }
 
         fn replace_and_mark_text_in_range(

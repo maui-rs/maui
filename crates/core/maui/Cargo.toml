@@ -22,6 +22,8 @@ links = "maui"
 workspace = true
 
 [features]
+# Only test and benchmark targets in other crates opt into these fixtures.
+test-assets = []
 canvas = []
 default = ["wayland", "x11", "image"]
 image = [
@@ -83,6 +85,7 @@ futures.workspace = true
 futures-concurrency = { workspace = true, optional = true }
 maui_macros.workspace = true
 maui_plugin = { workspace = true, optional = true }
+hashlink.workspace = true
 icu_segmenter.workspace = true
 image = { workspace = true, optional = true }
 inventory.workspace = true
@@ -128,7 +131,6 @@ tiny-skia-path = "0.12"
 url.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 web-time = { workspace = true, optional = true }
-heapless.workspace = true
 
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 getrandom = { version = "0.3.4", features = ["wasm_js"] }
@@ -147,7 +149,7 @@ ureq.workspace = true
 
 pollster.workspace = true
 
-[target.'cfg(any(target_os = "macos", target_os = "linux", target_os = "windows", target_os = "ios"))'.dependencies]
+[target.'cfg(any(target_os = "macos", all(target_os = "linux", not(target_env = "ohos")), target_os = "windows", target_os = "ios"))'.dependencies]
 async-io = { workspace = true, optional = true }
 async-tungstenite = { workspace = true, optional = true }
 dioxus-cli-config = { version = "=0.7.10", optional = true }

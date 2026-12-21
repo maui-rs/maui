@@ -23,13 +23,8 @@ impl<T> Default for CooperativeQueue<T> {
     }
 }
 impl<T> CooperativeQueue<T> {
-    /// Cooperative hosts cannot promise real-time execution.
     pub fn push(&self, priority: Priority, item: T) {
-        let p = match priority {
-            Priority::RealtimeAudio => Priority::High,
-            p => p,
-        };
-        let _ = self.sender.send(p, item);
+        let _ = self.sender.send(priority, item);
     }
     pub fn at(&self, due: Instant, item: T) {
         self.timers.lock().push(due, item)

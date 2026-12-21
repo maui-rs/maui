@@ -1,4 +1,4 @@
-use crate::{PlatformDispatcher, Priority, RunnableVariant, profiler};
+use crate::{PlatformDispatcher, Priority, RunnableVariant, ThreadPriority, profiler};
 use maui_scheduler::ThreadedExecutor;
 use std::time::Duration;
 
@@ -39,17 +39,20 @@ impl PlatformDispatcher for ThreadedDispatcher {
     fn dispatch(&self, runnable: RunnableVariant, priority: Priority) {
         self.0.background().dispatch(runnable, priority);
     }
+    #[cfg(not(target_family = "wasm"))]
+    fn dispatch_blocking(&self, runnable: RunnableVariant) {
+        self.0
+            .background()
+            .dispatch_blocking(runnable, super::run_blocking);
+    }
     fn dispatch_on_main_thread(&self, runnable: RunnableVariant, priority: Priority) {
         self.0.dispatch_on_main_thread(runnable, priority);
     }
     fn dispatch_after(&self, duration: Duration, runnable: RunnableVariant) {
         self.0.background().dispatch_after(duration, runnable)
     }
-    fn spawn_realtime(&self, f: Box<dyn FnOnce() + Send>) {
-        maui_scheduler::spawn_native_worker("maui-realtime".to_owned(), Box::new(move |_| f()))
-    }
-    fn as_threaded(&self) -> Option<&ThreadedDispatcher> {
-        Some(self)
+    fn spawn_worker(&self, name: String, _priority: ThreadPriority, job: crate::WorkerJob) {
+        maui_scheduler::spawn_native_worker(name, job);
     }
 }
 
@@ -60,6 +63,31 @@ mod tests {
 
     use super::*;
     use crate::ForegroundExecutor;
+
+    #[test]
+    fn spawn_blocking_tracks_work_until_completion_even_after_cancellation() {
+        let dispatcher = Arc::new(ThreadedDispatcher::new());
+        let foreground = ForegroundExecutor::new(dispatcher.clone());
+        let background = foreground.background_executor();
+        let (started, wait_started) = std::sync::mpsc::channel();
+        let (release, wait_release) = std::sync::mpsc::channel();
+        let (done, wait_done) = std::sync::mpsc::channel();
+        let timeout = Duration::from_secs(5);
+        let task = background.spawn_blocking(move || {
+            started.send(()).unwrap();
+            wait_release.recv_timeout(timeout).unwrap();
+            done.send(42).unwrap();
+        });
+        wait_started.recv_timeout(timeout).unwrap();
+        drop(task);
+        assert!(!dispatcher.is_idle());
+        background
+            .spawn(async move { release.send(()).unwrap() })
+            .detach();
+        dispatcher.run_until_idle();
+        assert_eq!(wait_done.try_recv().unwrap(), 42);
+        assert!(dispatcher.is_idle());
+    }
 
     #[test]
     fn is_idle_tracks_queued_work_but_ignores_undue_timers() {

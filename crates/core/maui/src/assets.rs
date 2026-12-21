@@ -344,6 +344,15 @@ mod tests {
     }
 
     #[test]
+    fn render_image_preserves_bgra_pixels_and_frame_duration() {
+        let delay = Duration::from_millis(25);
+        let frame = ImageFrame::from_bgra(1, 1, vec![1, 2, 3, 255], delay).unwrap();
+        let image = RenderImage::from_frames([frame]);
+        assert_eq!(image.as_bytes(0).unwrap(), [1, 2, 3, 255]);
+        assert_eq!(image.frame_duration(0), delay);
+    }
+
+    #[test]
     fn frames_require_exactly_four_bytes_per_pixel() {
         for (width, height, len) in [(0, 1, 0), (1, 1, 3), (1, 1, 5), (u32::MAX, u32::MAX, 4)] {
             assert!(ImageFrame::from_bgra(width, height, vec![0; len], Duration::ZERO).is_err());

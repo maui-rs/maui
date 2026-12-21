@@ -9,7 +9,9 @@ use mach2::{
         thread_precedence_policy_data_t, thread_time_constraint_policy_data_t,
     },
 };
-use maui::{ActivityGuard, PlatformDispatcher, Priority, RunnableMeta, RunnableVariant};
+use maui::{
+    ActivityGuard, PlatformDispatcher, Priority, RunnableMeta, RunnableVariant, ThreadPriority,
+};
 use maui_foundation::ResultExt;
 
 use async_task::Runnable;
@@ -34,9 +36,6 @@ impl PlatformDispatcher for AppleDispatcher {
         let context = runnable.into_raw().as_ptr() as *mut c_void;
 
         let queue_priority = match priority {
-            Priority::RealtimeAudio => {
-                panic!("RealtimeAudio priority should use spawn_realtime, not dispatch")
-            }
             Priority::High => DispatchQueueGlobalPriority::High,
             Priority::Medium => DispatchQueueGlobalPriority::Default,
             Priority::Low => DispatchQueueGlobalPriority::Low,
@@ -66,18 +65,23 @@ impl PlatformDispatcher for AppleDispatcher {
         }
     }
 
-    fn spawn_realtime(&self, f: Box<dyn FnOnce() + Send>) {
-        std::thread::spawn(move || {
-            set_audio_thread_priority().log_err();
-            f();
-        });
-    }
-
-    fn prevent_app_nap(&self, reason: &str) -> ActivityGuard {
-        AppleActivity::begin(
-            reason,
-            NSActivityOptions::UserInitiatedAllowingIdleSystemSleep,
-        )
+    fn spawn_worker(&self, name: String, priority: ThreadPriority, job: maui::WorkerJob) {
+        std::thread::Builder::new()
+            .name(name)
+            .spawn(move || {
+                match priority {
+                    ThreadPriority::Normal => {}
+                    ThreadPriority::High => {
+                        set_audio_thread_priority().log_err();
+                    }
+                    ThreadPriority::UserInteractive => {
+                        set_qos(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE)
+                    }
+                    ThreadPriority::Utility => set_qos(libc::qos_class_t::QOS_CLASS_UTILITY),
+                }
+                job(maui::WorkerMode::Dedicated);
+            })
+            .expect("failed to start dedicated session");
     }
 }
 
@@ -89,6 +93,14 @@ pub struct AppleActivity {
 unsafe impl Send for AppleActivity {}
 
 impl AppleActivity {
+    /// Begin user-initiated work while allowing the system to sleep when idle.
+    pub fn prevent_app_nap(reason: &str) -> ActivityGuard {
+        Self::begin(
+            reason,
+            NSActivityOptions::UserInitiatedAllowingIdleSystemSleep,
+        )
+    }
+
     pub fn begin(reason: &str, options: NSActivityOptions) -> ActivityGuard {
         let activity = Self {
             activity: NSProcessInfo::processInfo()
@@ -102,6 +114,11 @@ impl Drop for AppleActivity {
     fn drop(&mut self) {
         unsafe { NSProcessInfo::processInfo().endActivity(&self.activity) };
     }
+}
+
+fn set_qos(qos: libc::qos_class_t) {
+    // SAFETY: This changes only the calling thread's QoS with a valid relative priority.
+    unsafe { libc::pthread_set_qos_class_self_np(qos, 0) };
 }
 
 fn set_audio_thread_priority() -> anyhow::Result<()> {
@@ -198,4 +215,31 @@ extern "C" fn trampoline(context: *mut c_void) {
     maui::profiler::update_running_task(spawned, location);
     runnable.run();
     maui::profiler::save_task_timing();
+}
+
+#[cfg(all(test, not(miri)))]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[test]
+    fn dedicated_thread_sets_user_interactive_qos() {
+        let foreground = maui::ForegroundExecutor::new(Arc::new(AppleDispatcher::new()));
+        let task = foreground
+            .background_executor()
+            .dedicated()
+            .priority(ThreadPriority::UserInteractive)
+            .spawn(|_| async {
+                let mut qos = libc::qos_class_t::QOS_CLASS_UNSPECIFIED;
+                let mut relative = 0;
+                // SAFETY: Queries the current thread's own QoS class into valid locals.
+                let status = unsafe {
+                    libc::pthread_get_qos_class_np(libc::pthread_self(), &mut qos, &mut relative)
+                };
+                assert_eq!(status, 0);
+                qos
+            });
+        let qos = futures::executor::block_on(task);
+        assert!(matches!(qos, libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE));
+    }
 }

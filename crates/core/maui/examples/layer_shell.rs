@@ -2,7 +2,7 @@
 
 fn run_example() {
     cfg_select! {
-        all(any(target_os = "linux", target_os = "freebsd"), feature = "wayland") => example::main(),
+        all(maui_desktop_unix, feature = "wayland") => example::main(),
         _ => panic!("This example requires the `wayland` feature on Linux or FreeBSD."),
     }
 }
@@ -19,7 +19,7 @@ pub fn start() {
     run_example();
 }
 
-#[cfg(all(any(target_os = "linux", target_os = "freebsd"), feature = "wayland"))]
+#[cfg(all(maui_desktop_unix, feature = "wayland"))]
 mod example {
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
 

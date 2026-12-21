@@ -7,7 +7,7 @@ use std::any::Any;
 impl Window {
     pub(super) fn dispatch_action_on_node(
         &mut self,
-        node_id: DispatchNodeId,
+        node_id: Option<DispatchNodeId>,
         action: &dyn Action,
         cx: &mut App,
     ) {
@@ -73,7 +73,7 @@ impl Window {
             cx.stop_propagation();
         }
         #[cfg(feature = "profiler")]
-        self.window_profiler.begin_action_handler(action, cx);
+        self.window_profiler.begin_action_handler(action);
         listener(action.as_any(), phase, self, cx);
         #[cfg(feature = "profiler")]
         self.window_profiler.end_action_handler();

@@ -8,13 +8,12 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::Arc;
 
 use maui::{
     Bounds, Capslock, DispatchEventResult, GpuSpecs, HeadlessAtlas, Modifiers, Pixels,
     PlatformAtlas, PlatformDisplay, PlatformInput, PlatformInputHandler, PlatformWindow, Point,
     PromptButton, PromptLevel, RequestFrameOptions, Scene, Size, WindowAppearance,
-    WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowParams, WindowVisibility,
+    WindowBackgroundAppearance, WindowBounds, WindowParams, WindowVisibility,
 };
 
 struct HeadlessWindowState {
@@ -51,13 +50,32 @@ impl HeadlessWindow {
             bounds: params.window_bounds.get_bounds(),
             _lease: lease,
             input_handler: None,
-            title: None,
+            title: params
+                .titlebar
+                .and_then(|bar| bar.title)
+                .map(|title| title.to_string()),
             is_fullscreen: false,
         })))
     }
 }
 
 impl PlatformWindow for HeadlessWindow {
+    fn request_decorations(&self, _decorations: maui::WindowDecorations) {}
+
+    maui::if_x11! {
+        fn map_window(&mut self) -> anyhow::Result<()> {
+            Ok(())
+        }
+    }
+
+    maui::if_wayland! {
+        fn set_exclusive_zone(&self, _zone: Pixels) {}
+
+        fn set_exclusive_edge(&self, _edge: maui::layer_shell::Anchor) {}
+
+        fn set_client_corner_radii(&self, _radii: maui::Corners<Pixels>) {}
+    }
+
     fn bounds(&self) -> Bounds<Pixels> {
         self.0.borrow().bounds
     }
@@ -185,15 +203,14 @@ impl PlatformWindow for HeadlessWindow {
 
     fn on_close(&self, _callback: Box<dyn FnOnce()>) {}
 
-    fn on_hit_test_window_control(&self, _callback: Box<dyn FnMut() -> Option<WindowControlArea>>) {
-    }
-
     fn on_appearance_changed(&self, _callback: Box<dyn FnMut()>) {}
 
-    fn draw(&self, _scene: &Scene) {}
+    fn draw(&self, _scene: &Scene) -> maui::DrawOutcome {
+        maui::DrawOutcome::Presented
+    }
 
-    fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
-        Arc::new(HeadlessAtlas::default())
+    fn sprite_atlas(&self) -> Rc<dyn PlatformAtlas> {
+        Rc::new(HeadlessAtlas::default())
     }
 
     fn is_subpixel_rendering_supported(&self) -> bool {

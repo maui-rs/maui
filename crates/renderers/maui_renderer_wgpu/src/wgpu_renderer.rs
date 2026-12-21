@@ -215,7 +215,7 @@ struct CachedTextureBindGroup {
 
 struct WgpuRendererCore {
     resources: WgpuResources,
-    atlas: Arc<WgpuAtlas>,
+    atlas: Rc<WgpuAtlas>,
     gamma_offset: u64,
     instance_data_capacity: u64,
     max_instance_data_size: u64,
@@ -258,7 +258,7 @@ pub struct WgpuRenderer {
     compositor_gpu: Option<CompositorGpuHint>,
     state: RendererState,
     surface_config: wgpu::SurfaceConfiguration,
-    atlas: Arc<WgpuAtlas>,
+    atlas: Rc<WgpuAtlas>,
     transparent_alpha_mode: wgpu::CompositeAlphaMode,
     opaque_alpha_mode: wgpu::CompositeAlphaMode,
     max_texture_size: u32,
@@ -266,8 +266,6 @@ pub struct WgpuRenderer {
     failed_frame_count: u32,
     device_errors: Arc<DeviceErrorState>,
     observed_error_generation: u64,
-    last_surface_error: Option<String>,
-    needs_redraw: bool,
 }
 
 /// The format of a surface's textures, and the format MAUI draws into them with.
@@ -406,7 +404,7 @@ impl WgpuRenderer {
             }
         };
 
-        let atlas = Arc::new(WgpuAtlas::from_context(context));
+        let atlas = Rc::new(WgpuAtlas::from_context(context));
 
         Self::new_internal(
             Some(Rc::clone(&gpu_context)),
@@ -433,13 +431,12 @@ impl WgpuRenderer {
     }
 
     #[cfg(target_family = "wasm")]
-    #[allow(clippy::arc_with_non_send_sync)]
     pub fn new_from_surface(
         context: &WgpuContext,
         surface: wgpu::Surface<'static>,
         config: WgpuSurfaceConfig,
     ) -> anyhow::Result<Self> {
-        let atlas = Arc::new(WgpuAtlas::from_context(context));
+        let atlas = Rc::new(WgpuAtlas::from_context(context));
         Self::new_internal(None, context, surface, config, false, None, atlas)
     }
 
@@ -545,7 +542,7 @@ impl WgpuRenderer {
         config: WgpuSurfaceConfig,
         surface_configured: bool,
         compositor_gpu: Option<CompositorGpuHint>,
-        atlas: Arc<WgpuAtlas>,
+        atlas: Rc<WgpuAtlas>,
     ) -> anyhow::Result<Self> {
         let (surface_config, transparent_alpha_mode, opaque_alpha_mode) =
             Self::surface_configuration(&surface, &context.adapter, &context.device, &config)?;
@@ -573,8 +570,6 @@ impl WgpuRenderer {
             failed_frame_count: 0,
             device_errors: Arc::clone(context.errors()),
             observed_error_generation: 0,
-            last_surface_error: None,
-            needs_redraw: false,
         })
     }
 }
@@ -801,7 +796,7 @@ impl WgpuRendererCore {
                 "BUG: dual_source_blending flag is true but device does not \
                  have DUAL_SOURCE_BLENDING enabled (device features: {:?}). \
                  Falling back to mono text rendering. Please report this at \
-                 https://github.com/zed-industries/zed/issues",
+                 https://github.com/maui-rs/maui/issues",
                 device.features(),
             );
         }
@@ -1139,7 +1134,7 @@ impl WgpuRenderer {
         }
     }
 
-    pub fn sprite_atlas(&self) -> &Arc<WgpuAtlas> {
+    pub fn sprite_atlas(&self) -> &Rc<WgpuAtlas> {
         &self.atlas
     }
 
@@ -1163,7 +1158,52 @@ impl WgpuRenderer {
         self.max_texture_size
     }
 
-    pub fn draw(&mut self, scene: &Scene) -> bool {
+    /// Recreate a lost device before drawing. Recovery replaces the atlas,
+    /// so only a newly painted scene is safe to submit afterward.
+    #[cfg(not(target_family = "wasm"))]
+    pub fn draw_with_recovery<W>(
+        &mut self,
+        scene: &Scene,
+        window: impl FnOnce() -> W,
+    ) -> maui::DrawOutcome
+    where
+        W: HasWindowHandle + HasDisplayHandle + std::fmt::Debug + Send + Sync + Clone + 'static,
+    {
+        if !self.device_lost() {
+            return self.draw(scene);
+        }
+        match self.recover(&window()) {
+            Ok(()) => maui::DrawOutcome::Redraw,
+            Err(error) => {
+                log::warn!("GPU recovery failed: {error:#}");
+                maui::DrawOutcome::Deferred
+            }
+        }
+    }
+
+    fn frame_error(&mut self, error: impl std::fmt::Display) -> maui::DrawOutcome {
+        self.failed_frame_count += 1;
+        log::error!(
+            "GPU error during frame (attempt {}): {error}",
+            self.failed_frame_count
+        );
+        match self.failed_frame_count {
+            6 => {
+                self.atlas.clear();
+                maui::DrawOutcome::Redraw
+            }
+            10.. => {
+                // Leave further attempts to a visibility change or a fresh scene.
+                self.failed_frame_count = 0;
+                maui::DrawOutcome::Suspended
+            }
+            _ => maui::DrawOutcome::Deferred,
+        }
+    }
+
+    /// Submit the scene and report whether it was actually presented.
+    pub fn draw(&mut self, scene: &Scene) -> maui::DrawOutcome {
+        use maui::DrawOutcome;
         #[cfg(target_family = "wasm")]
         if self.device_lost() {
             if matches!(self.state, RendererState::Ready { .. }) {
@@ -1172,7 +1212,7 @@ impl WgpuRenderer {
                 );
                 self.unconfigure_surface();
             }
-            return false;
+            return DrawOutcome::Suspended;
         }
 
         // Bail out early if the surface has been unconfigured (e.g. during
@@ -1180,30 +1220,14 @@ impl WgpuRenderer {
         // a texture from an unconfigured surface can block indefinitely on
         // some drivers (Adreno).
         let RendererState::Ready { surface, core } = &mut self.state else {
-            return false;
+            return DrawOutcome::Suspended;
         };
 
-        if let Some(error) = self.last_surface_error.take().or_else(|| {
-            self.device_errors
-                .observe_error(&mut self.observed_error_generation)
-        }) {
-            self.failed_frame_count += 1;
-            log::error!(
-                "GPU error during frame (failure {} of 10): {error}",
-                self.failed_frame_count
-            );
-
-            // TBD. Does retrying more actually help?
-            if self.failed_frame_count > 10 {
-                panic!("Too many consecutive GPU errors. Last error: {error}");
-            } else if self.failed_frame_count > 5 {
-                self.atlas.clear();
-                self.needs_redraw = true;
-                self.failed_frame_count = 0;
-                return false;
-            }
-        } else {
-            self.failed_frame_count = 0;
+        if let Some(error) = self
+            .device_errors
+            .observe_error(&mut self.observed_error_generation)
+        {
+            return self.frame_error(error);
         }
 
         let frame = match surface.get_current_texture() {
@@ -1212,18 +1236,16 @@ impl WgpuRenderer {
                 // Textures must be destroyed before the surface can be reconfigured.
                 drop(frame);
                 surface.configure(&core.resources.device, &self.surface_config);
-                return false;
+                return DrawOutcome::Deferred;
             }
             wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Outdated => {
                 surface.configure(&core.resources.device, &self.surface_config);
-                return false;
+                return DrawOutcome::Deferred;
             }
-            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
-                return false;
-            }
+            wgpu::CurrentSurfaceTexture::Timeout => return DrawOutcome::Deferred,
+            wgpu::CurrentSurfaceTexture::Occluded => return DrawOutcome::Suspended,
             wgpu::CurrentSurfaceTexture::Validation => {
-                self.last_surface_error = Some("Surface texture validation error".to_string());
-                return false;
+                return self.frame_error("surface texture validation failed");
             }
         };
 
@@ -1240,23 +1262,23 @@ impl WgpuRenderer {
         if let Err(error) =
             core.render_frame(scene, &frame_view, size, wgpu::Color::TRANSPARENT, None)
         {
-            log::error!("{error:#}");
-            return false;
+            return self.frame_error(format_args!("{error:#}"));
         }
 
         core.resources.queue.present(frame);
+        self.failed_frame_count = 0;
         #[cfg(not(target_family = "wasm"))]
         if core.atlas.take_dropped_textures() {
             core.atlas.schedule_reclaim_poll();
         }
-        true
+        DrawOutcome::Presented
     }
 }
 
 impl WgpuRendererCore {
     fn new(
         context: &WgpuContext,
-        atlas: Arc<WgpuAtlas>,
+        atlas: Rc<WgpuAtlas>,
         target_format: wgpu::TextureFormat,
         alpha_mode: wgpu::CompositeAlphaMode,
     ) -> Self {
@@ -2249,12 +2271,6 @@ impl WgpuRenderer {
         self.device_errors.device_lost()
     }
 
-    /// Returns true if a redraw is needed because GPU state was cleared.
-    /// Calling this method clears the flag.
-    pub fn needs_redraw(&mut self) -> bool {
-        std::mem::take(&mut self.needs_redraw)
-    }
-
     /// Recovers from a lost GPU device by recreating the renderer with a new context.
     ///
     /// Call this after detecting `device_lost()` returns true.
@@ -2588,7 +2604,7 @@ impl WgpuHeadlessRenderer {
         let observed_error_generation = context.errors().current_generation();
         #[cfg(feature = "bench-support")]
         let gpu_frame_profiler = GpuFrameProfiler::new(&context.device, &context.queue);
-        let atlas = Arc::new(WgpuAtlas::from_context(&context));
+        let atlas = Rc::new(WgpuAtlas::from_context(&context));
         let core = WgpuRendererCore::new(
             &context,
             atlas,
@@ -2834,7 +2850,7 @@ impl maui::PlatformHeadlessRenderer for WgpuHeadlessRenderer {
         self.render(scene, size, true)
     }
 
-    fn sprite_atlas(&self) -> Arc<dyn maui::PlatformAtlas> {
+    fn sprite_atlas(&self) -> Rc<dyn maui::PlatformAtlas> {
         self.core.atlas.clone()
     }
 

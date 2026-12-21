@@ -12,6 +12,9 @@ readme = "README.md"
 [lints]
 workspace = true
 
+[features]
+test-assets = []
+
 [lib]
 doctest = false
 path = "src/maui_protocol.rs"

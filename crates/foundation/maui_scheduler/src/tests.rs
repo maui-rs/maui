@@ -20,15 +20,16 @@ use std::{
 };
 
 #[test]
-fn realtime_priority_bypasses_the_background_queue() {
-    let scheduler = Arc::new(TestScheduler::new(TestSchedulerConfig::default()));
-    let task = scheduler
-        .background()
-        .spawn_with_priority(Priority::RealtimeAudio, async {
-            std::thread::current().id()
-        });
-    assert_eq!(scheduler.pending_task_counts(), (0, 0));
-    assert_ne!(block_on(task), std::thread::current().id());
+fn dedicated_priority_stays_on_the_test_scheduler() {
+    TestScheduler::once(async |scheduler| {
+        let task = scheduler
+            .background()
+            .dedicated()
+            .priority(ThreadPriority::High)
+            .spawn(|_| async { std::thread::current().id() });
+        assert_eq!(scheduler.pending_task_counts(), (1, 0));
+        assert_eq!(task.await, std::thread::current().id());
+    });
 }
 
 #[test]
@@ -41,11 +42,55 @@ fn test_foreground_executor_spawn() {
 }
 
 #[test]
+fn idle_polls_stay_on_the_custom_destination() {
+    let scheduler = Arc::new(TestScheduler::new(TestSchedulerConfig::default()));
+    let (sender, queue) = flume::unbounded();
+    let executor = LocalExecutor::new(
+        scheduler.allocate_session_id(),
+        scheduler.clone(),
+        move |runnable, policy| {
+            assert_eq!(
+                policy,
+                LocalDispatch::WhenIdle {
+                    timeout: Some(Duration::from_secs(1))
+                }
+            );
+            sender.send(runnable).unwrap();
+        },
+    );
+    let (wake, wait) = oneshot::channel();
+    let task =
+        executor.spawn_when_idle(
+            Some(Duration::from_secs(1)),
+            async move { wait.await.unwrap() },
+        );
+    queue.try_recv().unwrap().run();
+    wake.send(42).unwrap();
+    queue.try_recv().unwrap().run();
+    assert_eq!(task.now_or_never(), Some(42));
+    assert!(!scheduler.has_pending_tasks());
+}
+
+#[test]
+fn queued_idle_work_does_not_keep_the_scheduler_alive() {
+    let scheduler = Arc::new(TestScheduler::new(TestSchedulerConfig::default()));
+    let weak = Arc::downgrade(&scheduler);
+    scheduler
+        .foreground()
+        .spawn_when_idle(None, async {})
+        .detach();
+    assert_eq!(scheduler.pending_task_counts(), (1, 0));
+    drop(scheduler);
+    assert!(weak.upgrade().is_none());
+}
+
+#[test]
 fn test_send_local_executor_worker_submission_and_wakeup() {
     let scheduler = Arc::new(TestScheduler::new(TestSchedulerConfig::default()));
     let dispatch_thread = std::thread::current().id();
     let (runnable_sender, runnable_receiver) = flume::unbounded();
-    let executor = LocalExecutor::new(SessionId::new(0), scheduler, move |runnable| {
+    let executor = LocalExecutor::new(SessionId::new(0), scheduler, move |runnable, policy| {
+        assert_eq!(policy, LocalDispatch::Normal);
         runnable_sender
             .send(runnable)
             .expect("dispatch receiver dropped");
@@ -133,9 +178,33 @@ fn test_background_executor_spawn() {
 }
 
 #[test]
+fn test_background_executor_spawn_blocking() {
+    TestScheduler::many(20, async |scheduler| {
+        let caller = std::thread::current().id();
+        let (send, receive) = std::sync::mpsc::channel();
+        let task = scheduler.background().spawn_blocking(move || {
+            assert_eq!(std::thread::current().id(), caller);
+            receive.try_recv().unwrap()
+        });
+        send.send(42).unwrap();
+        assert_eq!(task.await, 42);
+    });
+}
+
+#[test]
+fn spawn_blocking_cancelled_before_start() {
+    let scheduler = Arc::new(TestScheduler::new(TestSchedulerConfig::default()));
+    let task = scheduler.background().spawn_blocking(|| {
+        panic!("cancelled work must not start");
+    });
+    drop(task);
+    scheduler.run();
+}
+
+#[test]
 fn test_dedicated_executor_spawn() {
     TestScheduler::once(async |scheduler| {
-        let dedicated = DedicatedExecutor::new(&scheduler.background());
+        let dedicated = scheduler.background().dedicated().executor();
         let task = dedicated.spawn(async move { 42 });
         assert_eq!(task.await, 42);
     });
@@ -189,7 +258,8 @@ fn test_scheduler_drops_with_never_polled_dedicated_task() {
 
     scheduler
         .background()
-        .spawn_dedicated(|_executor| async move {})
+        .dedicated()
+        .spawn(|_executor| async move {})
         .detach();
 
     drop(scheduler);
@@ -927,7 +997,8 @@ fn test_spawn_dedicated_basic_round_trip() {
     let result = TestScheduler::once(async |scheduler| {
         scheduler
             .background()
-            .spawn_dedicated(|_executor| async { 42 })
+            .dedicated()
+            .spawn(|_executor| async { 42 })
             .await
     });
     assert_eq!(result, 42);
@@ -951,7 +1022,8 @@ fn test_spawn_dedicated_not_send_future() {
     let result = TestScheduler::once(async |scheduler| {
         scheduler
             .background()
-            .spawn_dedicated(|_executor| async move {
+            .dedicated()
+            .spawn(|_executor| async move {
                 // `Rc<RefCell<_>>` is `!Send`. If `spawn_dedicated` required
                 // the returned future to be `Send`, this wouldn't compile.
                 let state = Rc::new(RefCell::new(0_i32));
@@ -974,7 +1046,8 @@ fn test_spawn_dedicated_send_closure_captures() {
         let shared_for_closure = shared.clone();
         let returned = scheduler
             .background()
-            .spawn_dedicated(move |_executor| {
+            .dedicated()
+            .spawn(move |_executor| {
                 // `shared_for_closure` crossed the `Send` boundary of the
                 // closure; we then mutate it from inside the !Send future.
                 let local = shared_for_closure;
@@ -994,7 +1067,8 @@ fn test_spawn_dedicated_inner_spawn_local() {
     let result = TestScheduler::once(async |scheduler| {
         scheduler
             .background()
-            .spawn_dedicated(|executor| async move {
+            .dedicated()
+            .spawn(|executor| async move {
                 // The provided executor can spawn additional `!Send` work
                 // onto the same dedicated session.
                 let inner = Rc::new(RefCell::new(0_i32));
@@ -1021,7 +1095,7 @@ fn test_spawn_dedicated_determinism_under_many() {
         let mut tasks = Vec::new();
         for id in 0..4_u32 {
             let trace = trace.clone();
-            let task = background.spawn_dedicated(move |executor| async move {
+            let task = background.dedicated().spawn(move |executor| async move {
                 for step in 0..3 {
                     trace.lock().push(id * 100 + step);
                     executor.spawn(async {}).await;
@@ -1048,7 +1122,7 @@ fn test_spawn_dedicated_determinism_under_many() {
         let mut tasks = Vec::new();
         for id in 0..4_u32 {
             let trace = trace.clone();
-            let task = background.spawn_dedicated(move |executor| async move {
+            let task = background.dedicated().spawn(move |executor| async move {
                 for step in 0..3 {
                     trace.lock().push(id * 100 + step);
                     executor.spawn(async {}).await;
@@ -1097,7 +1171,8 @@ fn test_spawn_dedicated_dropping_task_cancels_future() {
             let counter = counter.clone();
             scheduler
                 .background()
-                .spawn_dedicated(move |_executor| async move {
+                .dedicated()
+                .spawn(move |_executor| async move {
                     *counter.lock() = 1;
                     // Park here until the test resumes us. If the task is
                     // dropped before this resolves, the second assignment
@@ -1137,7 +1212,8 @@ fn test_spawn_dedicated_detached_child_runs_after_root_completes() {
             let child_ran = child_ran.clone();
             scheduler
                 .background()
-                .spawn_dedicated(move |executor| async move {
+                .dedicated()
+                .spawn(move |executor| async move {
                     executor
                         .spawn(async move {
                             *child_ran.lock() = true;
@@ -1174,7 +1250,7 @@ fn cooperative_session_yields_and_pins_non_send_children() {
         local.session_id(),
         scheduler.clone(),
         DedicatedOptions::default(),
-        |_, job| job(WorkerMode::Cooperative),
+        |_, _, job| job(WorkerMode::Cooperative),
         |executor| async move {
             let state = Rc::new(42);
             executor.spawn(async move { *state }).await

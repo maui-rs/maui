@@ -125,7 +125,7 @@ pub fn bench_text_system() -> std::sync::Arc<dyn maui::PlatformTextSystem> {
 pub fn current_text_system() -> std::sync::Arc<dyn maui::PlatformTextSystem> {
     cfg_select! {
         any(target_os = "android", target_env = "ohos", target_os = "tvos", target_os = "watchos") => mobile::text_system(),
-        target_os = "linux" => {
+        all(any(target_os = "linux", target_os = "freebsd"), not(target_env = "ohos")) => {
             std::sync::Arc::new(maui_renderer_wgpu::CosmicTextSystem::new("IBM Plex Sans"))
         }
         target_os = "windows" => {
@@ -144,7 +144,7 @@ pub fn current_headless_renderer() -> anyhow::Result<Option<Box<dyn maui::Platfo
         target_os = "macos" => Ok(Some(Box::new(
             maui_platform_macos::metal_renderer::MetalHeadlessRenderer::new()?,
         ))),
-        target_os = "linux" => Ok(Some(Box::new(maui_renderer_wgpu::WgpuHeadlessRenderer::new()?))),
+        all(any(target_os = "linux", target_os = "freebsd"), not(target_env = "ohos")) => Ok(Some(Box::new(maui_renderer_wgpu::WgpuHeadlessRenderer::new()?))),
         target_os = "windows" => Ok(Some(Box::new(
             maui_platform_windows::D3D11HeadlessRenderer::new()?,
         ))),

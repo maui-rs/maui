@@ -1055,7 +1055,7 @@ impl WebWindowInner {
                 };
                 if selection.range.is_empty()
                     || handler.marked_text_range().is_some()
-                    || (kind == "cut" && !handler.query_accepts_focused_text_input())
+                    || (kind == "cut" && !handler.query_accepts_text_input())
                 {
                     return;
                 }
@@ -1139,9 +1139,8 @@ impl WebWindowInner {
             }
             let Some(Some(target)) = this.with_input_handler(|handler| {
                 handler
-                    .query_accepts_focused_text_input()
+                    .query_accepts_text_input()
                     .then(|| handler.focus_id())
-                    .flatten()
             }) else {
                 return;
             };
@@ -1186,9 +1185,7 @@ impl WebWindowInner {
                     return;
                 }
                 this.with_input_handler(|handler| {
-                    if handler.focus_id() == Some(target)
-                        && handler.query_accepts_focused_text_input()
-                    {
+                    if handler.focus_id() == target && handler.query_accepts_text_input() {
                         handler.paste(ClipboardItem { entries });
                     }
                 });
@@ -1205,7 +1202,7 @@ impl WebWindowInner {
                 .borrow()
                 .input_handler
                 .as_ref()
-                .and_then(|h| h.focus_id());
+                .map(|h| h.focus_id());
             this.composition_owner.set(owner);
         })
     }
@@ -1219,7 +1216,7 @@ impl WebWindowInner {
                 return;
             };
             this.with_input_handler(|handler| {
-                if handler.focus_id() == Some(owner) {
+                if handler.focus_id() == owner {
                     handler.replace_and_mark_text_in_range(None, &data, None);
                 }
             });
@@ -1236,7 +1233,7 @@ impl WebWindowInner {
                 return;
             };
             this.with_input_handler(|handler| {
-                if handler.focus_id() != Some(owner) {
+                if handler.focus_id() != owner {
                     return;
                 }
                 // Only commit the final text when a marked range still

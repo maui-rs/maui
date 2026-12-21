@@ -24,6 +24,18 @@ static void paint(CGContextRef c, CGRect bounds, const float *color, const float
         CGFloat norm = p[0]*p[0] + p[1]*p[1];
         if (norm <= 0) return;
         CGFloat off = p[2] + p[0]*x + p[1]*y;
+        if (p[3] == 1) {
+            // Rotate the clipped area onto the gradient axis. Adjacent fills
+            // keep translucent stops independent at a hard edge.
+            CGContextRotateCTM(c,atan2(p[1],p[0]));
+            CGRect clip = CGContextGetClipBoundingBox(c);
+            CGFloat edge = fmax(CGRectGetMinX(clip),fmin(CGRectGetMaxX(clip),-off/sqrt(norm)));
+            CGContextSetShouldAntialias(c,false);
+            CGContextFillRect(c,CGRectMake(clip.origin.x,clip.origin.y,edge-clip.origin.x,clip.size.height));
+            CGContextSetRGBFillColor(c,e[4],e[5],e[6],e[7]);
+            CGContextFillRect(c,CGRectMake(edge,clip.origin.y,CGRectGetMaxX(clip)-edge,clip.size.height));
+            return;
+        }
         CGPoint start = CGPointMake(-off*p[0]/norm, -off*p[1]/norm);
         CGPoint end = CGPointMake((1-off)*p[0]/norm, (1-off)*p[1]/norm);
         CGFloat values[8] = { color[0],color[1],color[2],color[3], e[4],e[5],e[6],e[7] };

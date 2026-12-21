@@ -6,6 +6,7 @@ use crate::{
     AtlasTile, Background, BackgroundPaint, BorderStyle, Bounds, ColorSpace, Corners, Hsla,
     PrimitiveBatch, ScaledPixels, Scene, TransformationMatrix, point, px,
 };
+use std::rc::Rc;
 use std::sync::Arc;
 
 type Rect = Bounds<ScaledPixels>;
@@ -43,12 +44,12 @@ pub struct Frame {
     effects: Vec<[[f32; 4]; 3]>,
     textures: Vec<Arc<Texture>>,
     paths: Masks,
-    atlas: Arc<Atlas>,
+    atlas: Rc<Atlas>,
 }
 
 impl Frame {
     /// Use the same tile store as PlatformWindow::sprite_atlas.
-    pub fn with_atlas(atlas: Arc<Atlas>) -> Self {
+    pub fn with_atlas(atlas: Rc<Atlas>) -> Self {
         Self {
             atlas,
             ..Self::default()
@@ -123,17 +124,18 @@ impl Frame {
             } => {
                 // Match background_color in shaders.wgsl. The gradient is
                 // anchored to the original bounds, even for a clipped mask.
-                let (mut y, mut x) = (angle - 90.).to_radians().sin_cos();
+                let (y, x) = (angle % 360. - 90.).to_radians().sin_cos();
                 let [_, _, w, h] = rect(bounds);
-                if w > h {
-                    y *= h / w;
+                let extent = w * x.abs() + h * y.abs();
+                // For a hard stop the runtime compares the signed distance with
+                // zero, including at the exact boundary. Never divide by zero.
+                let hard = b.percentage <= a.percentage;
+                let k = if hard {
+                    1.
                 } else {
-                    x *= w / h;
-                }
-                let extent = if x.abs() > y.abs() { w } else { h };
-                let span = b.percentage - a.percentage;
-                let k = if span == 0. { 1e10 } else { 1. / span };
-                let scale = k / (x.hypot(y) * extent).max(f32::EPSILON);
+                    1. / (b.percentage - a.percentage)
+                };
+                let scale = k / extent.max(f32::EPSILON);
                 let mode = match space {
                     ColorSpace::Srgb => 1.,
                     ColorSpace::Oklab => 2.,
@@ -145,7 +147,7 @@ impl Frame {
                         x * scale,
                         y * scale,
                         (0.5 - a.percentage) * k - 0.5 * (w * x + h * y) * scale,
-                        0.,
+                        if hard { 1. } else { 0. },
                     ],
                     mode,
                 )

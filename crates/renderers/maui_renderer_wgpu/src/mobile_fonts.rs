@@ -119,8 +119,7 @@ mod tests {
 
     #[test]
     fn mapped_and_readable_fonts_resolve_the_same_face() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../core/maui/test_fonts/MauiTestVariable.ttf");
+        let path = Path::new(maui::test_assets::VARIABLE_FONT_PATH).to_owned();
         let mapped = load(vec![path.clone(), path.clone()]);
         let mut readable = Database::new();
         index_readable_file(&mut readable, &path);

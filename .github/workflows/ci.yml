@@ -102,7 +102,7 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: |
           archive=actionlint_1.7.11_linux_amd64.tar.gz
-          curl -fsSL --retry 3 "https://github.com/rhysd/actionlint/releases/download/v1.7.11/$archive" -o "$archive"
+          curl -fsSL --retry 3 --retry-all-errors "https://github.com/rhysd/actionlint/releases/download/v1.7.11/$archive" -o "$archive"
           echo "900919a84f2229bac68ca9cd4103ea297abc35e9689ebb842c6e34a3d1b01b0a  $archive" | sha256sum --check
           mkdir -p actionlint-bin
           tar -xzf "$archive" -C actionlint-bin actionlint

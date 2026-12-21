@@ -123,12 +123,12 @@ async fn open_window(todos: &Entity<Todos>, cx: &mut AsyncApp) -> anyhow::Result
     Ok(())
 }
 
-/// Builds the environment for `open`: on Linux the given `NAME=value` pairs, on Windows
+/// Builds the environment for `open`: on Linux and FreeBSD the given `NAME=value` pairs, on Windows
 /// `SESSION=id`, and elsewhere nothing. Uses this process's environment for what isn't given.
 #[cfg(not(target_family = "wasm"))]
 fn display_environment(arguments: &str) -> anyhow::Result<GraphicalEnvironment> {
     cfg_select! {
-        target_os = "linux" => {
+        maui_desktop_unix => {
             if arguments.trim().is_empty() {
                 return Ok(GraphicalEnvironment::detect());
             }
@@ -211,7 +211,7 @@ fn handle_command(
 
 #[cfg(not(target_family = "wasm"))]
 const USAGE: &str = cfg_select! {
-    target_os = "linux" => "commands: ls | create [message] | open [DISPLAY=… WAYLAND_DISPLAY=… XDG_RUNTIME_DIR=… XDG_ACTIVATION_TOKEN=…] | close | quit",
+    maui_desktop_unix => "commands: ls | create [message] | open [DISPLAY=… WAYLAND_DISPLAY=… XDG_RUNTIME_DIR=… XDG_ACTIVATION_TOKEN=…] | close | quit",
     target_os = "windows" => "commands: ls | create [message] | open [SESSION=…] | close | quit",
     _ => "commands: ls | create [message] | open | close | quit",
 };
@@ -251,7 +251,7 @@ async fn run_command(
 #[cfg(not(target_family = "wasm"))]
 fn main() {
     let application = cfg_select! {
-        target_os = "linux" => maui_platform::linux(maui::WindowingModes::all()),
+        maui_desktop_unix => maui_platform::linux(maui::WindowingModes::all()),
         _ => maui_platform::application(),
     };
     application

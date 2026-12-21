@@ -52,18 +52,15 @@ impl Surface {
         }
         self.native.take();
     }
-    pub(super) fn draw(&self, scene: &Scene) -> bool {
+    pub(super) fn draw(&self, scene: &Scene) -> DrawOutcome {
         let mut renderer = self.renderer.borrow_mut();
-        let Some(r) = renderer.as_mut() else {
-            return false;
-        };
         let native = self.native.borrow();
-        let Some(window) = native.as_ref() else {
-            return false;
+        let (Some(renderer), Some(window)) = (renderer.as_mut(), native.as_ref()) else {
+            return DrawOutcome::Suspended;
         };
-        (!r.device_lost() || r.recover(window).is_ok()) && r.draw(scene)
+        renderer.draw_with_recovery(scene, || window.clone())
     }
-    pub(super) fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
+    pub(super) fn sprite_atlas(&self) -> Rc<dyn PlatformAtlas> {
         self.renderer
             .borrow()
             .as_ref()

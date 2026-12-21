@@ -1,3 +1,53 @@
+## 0.9.5
+
+- Fixed inconsistent updates when a view appears in multiple places.
+- Reduced allocations and mouse move listeners for interactive elements.
+- Limited the size of glyph and text layout caches.
+- Loading new fonts now refreshes glyph bounds and font metrics.
+- Fixed dropped scroll events during fast scrolling.
+- Fixed scroll range jumps when inserting fixed-height rows.
+- Fixed scroll ranges for containers with percentage padding.
+- Fixed linear gradient angles in non-square areas.
+- If gradient stops coincide or are reversed, the color changes at the first stop.
+- The accessibility root now spans the entire window.
+- Accessibility bounds now align with device pixels on scaled displays.
+- Added `Styled::styled` for reusable styles.
+- Added `degrees`, `gradians` and `turns` for constructing angles.
+- Removed `percentage` and `Percentage`. Rotations now take `Radians`.
+- Image frames now use `ImageFrame` with explicit RGBA or BGRA input.
+- Fixed text input reaching a field after it lost focus.
+- Added `BackgroundExecutor::spawn_blocking` for blocking tasks.
+- Foreground tasks now support idle scheduling. Removed the unused priority argument.
+- Dedicated tasks now use `dedicated()` with optional `ThreadPriority`.
+- Fixed timing for nested action handlers.
+- `observe_new` now fires for entities created with a reserved ID.
+- OS-specific window and app APIs are now limited to their target platforms.
+- `PlatformWindow::draw` now returns `DrawOutcome`.
+- Transient presentation failures now retry without rebuilding the scene.
+- Fixed missing text and images after GPU recovery.
+- Moved `prevent_app_nap` from `BackgroundExecutor` to `App`.
+- Removed `Scene::replay`. Windows now manage paint replay internally.
+- Sprite atlas handles changed from `Arc` to `Rc`.
+- macOS now acquires Metal drawables off the main thread.
+- macOS menu shortcuts now follow focus.
+- Fixed hover tracking in inactive macOS windows.
+- Added native dragging and resizing for custom window frames on Windows.
+- Windows apps can now read the system text scale and power mode.
+- Windows apps can now add files to Recent Documents.
+- Fixed multi-monitor window restoration on Windows.
+- Windows now frees GPU memory promptly when a window closes.
+- Reduced rendering overhead for minimized windows on Windows and X11.
+- Added clipboard support for files and folders on Windows.
+- Added support for copying images to the clipboard on Linux and FreeBSD.
+- Added custom window input regions on X11.
+- X11 and Wayland now report input region support and return errors when setup fails.
+- Fixed initial window placement on X11.
+- Windows, Linux and FreeBSD now use app-defined credential keys. Users may need to sign in again.
+- Fixed spurious resize events on Android and HarmonyOS.
+- HarmonyOS PCs now report the last window title set by the app.
+- Fixed missed task wakeups when restoring web pages.
+- The web dispatcher now stops waiting for wakeups on navigation.
+
 ## 0.9.4
 
 - New projects share a startup hook and can embed assets on all targets.

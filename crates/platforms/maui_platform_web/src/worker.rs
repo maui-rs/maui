@@ -31,14 +31,8 @@ extern "C" {
 
 #[wasm_bindgen(module = "/src/worker.js")]
 extern "C" {
-    #[wasm_bindgen(catch, js_name = startWorker)]
-    async fn start(
-        url: &str,
-        module: JsValue,
-        memory: JsValue,
-        name: &str,
-        id: u32,
-    ) -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(js_name = startWorker)]
+    fn start(url: &str, module: JsValue, memory: JsValue, name: &str, id: u32, complete: JsValue);
 }
 
 /// Launch a blocking job from the browser event loop.
@@ -54,23 +48,26 @@ pub fn launch(name: String, job: WorkerJob) {
         pending.insert(id, job);
         id
     };
-    wasm_bindgen_futures::spawn_local(async move {
-        let url = MODULE_URL.with(Clone::clone);
-        if let Err(error) = start(
-            &url,
-            wasm_bindgen::module(),
-            wasm_bindgen::memory(),
-            &name,
-            id,
-        )
-        .await
-        {
-            log::warn!("MAUI worker {name} failed to start: {error:?}");
+    // Keep startup in a JS promise. Parking a separate Rust future for every
+    // Worker would leave extra waitAsync calls alive when the page is suspended.
+    let complete = Closure::once_into_js(move |error: JsValue| {
+        if !error.is_null() {
+            log::warn!("MAUI worker {id} failed to start: {error:?}");
             let job = jobs().remove(&id);
             if let Some(job) = job {
                 job(WorkerMode::Cooperative);
             }
         }
+    });
+    MODULE_URL.with(|url| {
+        start(
+            url,
+            wasm_bindgen::module(),
+            wasm_bindgen::memory(),
+            &name,
+            id,
+            complete,
+        );
     });
 }
 

@@ -61,7 +61,7 @@ pub(crate) struct PagePlatform {
     page_visible: Cell<bool>,
     settings_received: Cell<bool>,
     this: std::rc::Weak<PagePlatform>,
-    atlas: Arc<Atlas>,
+    atlas: Rc<Atlas>,
     display: Rc<Display>,
     pub(crate) text: Arc<super::text::CanvasText>,
     executor: ForegroundExecutor,
@@ -90,7 +90,6 @@ pub(crate) struct PagePlatform {
 
 enum PageTask {
     Run(RunnableVariant),
-    Callback(Box<dyn FnOnce() + Send>),
 }
 #[derive(Default)]
 struct Dispatcher(CooperativeQueue<PageTask>);
@@ -107,20 +106,17 @@ impl PlatformDispatcher for Dispatcher {
     fn dispatch_after(&self, duration: Duration, r: RunnableVariant) {
         self.0.at(Instant::now() + duration, PageTask::Run(r))
     }
-    fn spawn_worker(&self, _: String, job: WorkerJob) {
+    fn spawn_worker(&self, _: String, _: ThreadPriority, job: WorkerJob) {
         // WXWebAssembly page memory is private. A wx Worker cannot poll
         // Rust futures belonging to the page's instance.
         job(WorkerMode::Cooperative)
-    }
-    fn spawn_realtime(&self, f: Box<dyn FnOnce() + Send>) {
-        self.0.push(Priority::High, PageTask::Callback(f))
     }
 }
 
 impl PagePlatform {
     pub(crate) fn new() -> Rc<Self> {
         let queue = Arc::new(Dispatcher::default());
-        let atlas = Arc::new(Atlas::with_host_glyphs());
+        let atlas = Rc::new(Atlas::with_host_glyphs());
         Rc::new_cyclic(|weak| Self {
             this: weak.clone(),
             clipboard: Default::default(),
@@ -438,7 +434,6 @@ impl PagePlatform {
             PageTask::Run(r) => {
                 r.run();
             }
-            PageTask::Callback(f) => f(),
         });
     }
 
@@ -513,6 +508,10 @@ impl Platform for PagePlatform {
     }
     fn restart(&self, _: Option<PathBuf>, _: Vec<OsString>) {}
     fn activate(&self, _: bool) {}
+    fn prevent_app_nap(&self, _: &str) -> ActivityGuard {
+        ActivityGuard::noop()
+    }
+    #[cfg(target_os = "macos")]
     fn hide(&self) {}
     fn displays(&self) -> Vec<Rc<dyn PlatformDisplay>> {
         vec![self.display.clone()]
@@ -715,7 +714,7 @@ impl PlatformWindow for PageWindow {
         Default::default()
     }
     fn set_input_handler(&mut self, h: PlatformInputHandler) {
-        if self.0.editor_id.replace(h.focus_id()) != h.focus_id() {
+        if self.0.editor_id.replace(Some(h.focus_id())) != Some(h.focus_id()) {
             self.0.next_editor();
         }
         self.0.editor.replace(Some(h));
@@ -776,6 +775,7 @@ impl PlatformWindow for PageWindow {
     fn on_moved(&self, _: Box<dyn FnMut()>) {}
     fn on_display_changed(&self, _: Box<dyn FnMut()>) {}
     fn on_should_close(&self, _: Box<dyn FnMut() -> bool>) {}
+    #[cfg(target_os = "windows")]
     fn on_hit_test_window_control(&self, _: Box<dyn FnMut() -> Option<WindowControlArea>>) {}
     fn on_close(&self, _: Box<dyn FnOnce()>) {}
     fn on_appearance_changed(&self, f: Box<dyn FnMut()>) {
@@ -798,8 +798,9 @@ impl PlatformWindow for PageWindow {
             self.0.next_editor();
         }
     }
-    fn draw(&self, scene: &Scene) {
+    fn draw(&self, scene: &Scene) -> DrawOutcome {
         self.0.drawing.borrow_mut().encode(scene);
+        DrawOutcome::Presented
     }
     fn frame_waker(&self) -> Option<Rc<dyn Fn()>> {
         let window = self.0.this.clone();
@@ -828,7 +829,7 @@ impl PlatformWindow for PageWindow {
     fn hide_soft_keyboard(&self) {
         self.0.dismiss_editor()
     }
-    fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
+    fn sprite_atlas(&self) -> Rc<dyn PlatformAtlas> {
         self.0.atlas.clone()
     }
     fn is_subpixel_rendering_supported(&self) -> bool {

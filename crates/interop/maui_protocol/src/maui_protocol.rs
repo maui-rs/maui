@@ -2,6 +2,11 @@
 
 use std::num::{NonZeroU32, NonZeroU64};
 
+/// Reference batch shared by the protocol, bridge and C API tests.
+#[cfg(any(test, feature = "test-assets"))]
+#[doc(hidden)]
+pub const TEST_SET_TEXT: &[u8; 64] = include_bytes!("../tests/set_text.bin");
+
 /// Header length in bytes, independent of the native ABI.
 pub const HEADER_LEN: usize = 40;
 pub const COMMAND_LEN: usize = 16;
@@ -184,7 +189,7 @@ mod tests {
 
     #[test]
     fn decodes_reference_batch_and_rejects_malformed_inputs() {
-        let sample = include_bytes!("../tests/set_text.bin");
+        let sample = TEST_SET_TEXT;
         let batch = Batch::parse(sample).unwrap();
         assert_eq!(batch.request.0.get(), 43);
         assert_eq!(batch.base_revision, 1);

@@ -134,12 +134,12 @@ impl AssetSource for Assets {
 }
 
 static FONTS: &[&[u8]] = &[
-    include_bytes!("../../../core/maui/assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf"),
-    include_bytes!("../../../core/maui/assets/fonts/ibm-plex-sans/IBMPlexSans-SemiBold.ttf"),
-    include_bytes!("../../../core/maui/assets/fonts/ibm-plex-sans/IBMPlexSans-Italic.ttf"),
-    include_bytes!("../../../core/maui/assets/fonts/lilex/Lilex-Regular.ttf"),
-    include_bytes!("../../../core/maui/assets/fonts/lilex/Lilex-Bold.ttf"),
-    include_bytes!("../../../core/maui/assets/fonts/lilex/Lilex-Italic.ttf"),
+    maui::test_assets::IBM_PLEX,
+    maui::test_assets::IBM_PLEX_SEMIBOLD,
+    maui::test_assets::IBM_PLEX_ITALIC,
+    maui::test_assets::LILEX,
+    maui::test_assets::LILEX_BOLD,
+    maui::test_assets::LILEX_ITALIC,
 ];
 
 struct Theme;
