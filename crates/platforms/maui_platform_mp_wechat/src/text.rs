@@ -31,6 +31,7 @@ fn contextual_script(grapheme: &str) -> Option<Script> {
 #[derive(Default)]
 pub(crate) struct CanvasText {
     fonts: Mutex<HashMap<Font, FontId>>,
+    vertical: Mutex<HashMap<FontId, (f32, f32)>>,
     clusters: Mutex<HashMap<String, GlyphId>>,
     advances: Mutex<HashMap<(FontId, GlyphId, u32), f32>>,
 }
@@ -39,11 +40,42 @@ pub(crate) struct CanvasText {
 #[link(wasm_import_module = "maui")]
 unsafe extern "C" {
     fn measure(glyph: u32, em: f32, font: u32) -> f32;
+    fn measure_vertical(font: u32) -> u32;
+    fn install_font(
+        family: *const u16,
+        len: usize,
+        bytes: *const u8,
+        size: usize,
+        weight: u32,
+        italic: u32,
+    ) -> u32;
     fn register_font(font: u32, family: *const u16, len: usize, weight: u32, style: u32);
     fn register_cluster(id: u32, text: *const u16, len: usize);
 }
 
 impl CanvasText {
+    pub(crate) fn fonts_changed(&self) {
+        self.advances.lock().unwrap().clear();
+        self.vertical.lock().unwrap().clear();
+    }
+    fn vertical_metrics(&self, font: FontId) -> (f32, f32) {
+        *self
+            .vertical
+            .lock()
+            .unwrap()
+            .entry(font)
+            .or_insert_with(|| {
+                #[cfg(target_os = "wasi")]
+                {
+                    // SAFETY: the host returns two unsigned measurements per 1000 em.
+                    let packed = unsafe { measure_vertical(font.0 as u32) };
+                    if packed != 0 {
+                        return ((packed >> 16) as f32, (packed & 0xffff) as f32);
+                    }
+                }
+                (800., 200.)
+            })
+    }
     fn glyph(&self, s: &str) -> GlyphId {
         if let Some(c) = s.chars().next()
             && c.len_utf8() == s.len()
@@ -92,8 +124,46 @@ impl CanvasText {
 }
 
 impl PlatformTextSystem for CanvasText {
-    fn add_fonts(&self, _: Vec<Cow<'static, [u8]>>) -> Result<()> {
-        anyhow::bail!("use wx.loadFontFace for WeChat fonts")
+    fn add_fonts(&self, fonts: Vec<Cow<'static, [u8]>>) -> Result<()> {
+        #[cfg(not(target_os = "wasi"))]
+        anyhow::ensure!(
+            fonts.is_empty(),
+            "font registration requires the WeChat canvas host"
+        );
+        #[cfg(target_os = "wasi")]
+        for bytes in fonts {
+            let face = ttf_parser::Face::parse(&bytes, 0)
+                .map_err(|_| anyhow::anyhow!("invalid TrueType or OpenType font"))?;
+            let family = [
+                ttf_parser::name_id::TYPOGRAPHIC_FAMILY,
+                ttf_parser::name_id::FAMILY,
+            ]
+            .into_iter()
+            .find_map(|id| {
+                face.names()
+                    .into_iter()
+                    .filter(|n| n.name_id == id)
+                    .find_map(|n| n.to_string())
+            })
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| anyhow::anyhow!("font has no Unicode family name"))?;
+            {
+                let name = family.encode_utf16().collect::<Vec<_>>();
+                // SAFETY: the host copies both slices before returning. Completion is asynchronous.
+                let queued = unsafe {
+                    install_font(
+                        name.as_ptr(),
+                        name.len(),
+                        bytes.as_ptr(),
+                        bytes.len(),
+                        face.weight().to_number().into(),
+                        face.is_italic().into(),
+                    )
+                };
+                anyhow::ensure!(queued != 0, "WeChat could not load font {family}");
+            }
+        }
+        Ok(())
     }
     fn all_font_names(&self) -> Vec<String> {
         let mut names = vec!["sans-serif".to_string()];
@@ -143,17 +213,18 @@ impl PlatformTextSystem for CanvasText {
         fonts.insert(font.clone(), id);
         Ok(id)
     }
-    fn font_metrics(&self, _: FontId) -> FontMetrics {
+    fn font_metrics(&self, font: FontId) -> FontMetrics {
+        let (ascent, descent) = self.vertical_metrics(font);
         FontMetrics {
             units_per_em: 1000,
-            ascent: 800.,
-            descent: -200.,
+            ascent,
+            descent: -descent,
             line_gap: 0.,
             underline_position: -95.,
             underline_thickness: 60.,
             cap_height: 700.,
             x_height: 500.,
-            bounding_box: Bounds::new(point(0., -200.), size(1000., 1000.)),
+            bounding_box: Bounds::new(point(0., -descent), size(1000., ascent + descent)),
         }
     }
     fn typographic_bounds(&self, font: FontId, glyph: GlyphId) -> Result<Bounds<f32>> {
@@ -270,11 +341,16 @@ impl PlatformTextSystem for CanvasText {
             }
             width += advance;
         }
+        let (ascent, descent) = styles
+            .iter()
+            .map(|style| self.vertical_metrics(style.font_id))
+            .reduce(|(a, b), (x, y)| (a.max(x), b.max(y)))
+            .unwrap_or((800., 200.));
         LineLayout {
             font_size,
             width,
-            ascent: font_size * 0.8,
-            descent: font_size * 0.2,
+            ascent: font_size * (ascent / 1000.),
+            descent: font_size * (descent / 1000.),
             runs,
             len: text.len(),
         }

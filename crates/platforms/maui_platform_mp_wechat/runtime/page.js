@@ -29,7 +29,10 @@ const PRESS = 9,
   BLUR = 14,
   DOWNLOAD = 15,
   DOWNLOAD_FAILED = 16,
-  CLIPBOARD = 17
+  CLIPBOARD = 17,
+  HOST = 18,
+  TOUCH = 19,
+  CONFIRM = 20
 
 function release(state) {
   if (state.timer !== undefined) clearTimeout(state.timer)
@@ -106,6 +109,7 @@ function mount(page, state) {
 }
 
 function teardown(state) {
+  for (const off of state.subscriptions.splice(0)) off()
   release(state)
   for (const task of state.downloads.values()) if (task) task.abort()
   state.downloads.clear()
@@ -269,9 +273,14 @@ function applyPacket(page, state, result) {
   }
   if (result < 0) throw new Error(json)
   const packet = JSON.parse(json)
-  if (packet.keyboard !== state.keyboard) {
-    state.keyboard = packet.keyboard
-    page.setData({ keyboard: packet.keyboard })
+  if (packet.semantics || packet.editor !== undefined) {
+    const changes = {}
+    if (packet.semantics) changes.semantics = packet.semantics
+    if (packet.editor !== undefined) {
+      // Give each native input a stable identity, even when both fields are empty.
+      changes.editors = packet.editor ? [packet.editor] : []
+    }
+    page.setData(changes)
   }
   for (const call of packet.calls) invoke(page, state, call)
   if (packet.clipboard) transferClipboard(page, state, packet.clipboard)
@@ -320,30 +329,78 @@ function touchPoint(touch) {
   return { id: touch.identifier, x, y }
 }
 
-function sendTouch(page, signal, touch) {
+function sendTouches(page, phase, touches) {
   const state = sessions.get(page)
-  if (!state || !state.wasm) return
-  const p = touchPoint(touch)
-  if (signal === PRESS) state.touch = p
-  if (!state.touch) return
-  if (!p || p.id !== state.touch.id) signal = CANCEL
-  const { x, y } = p || state.touch
-  if (signal === CANCEL || signal === RELEASE) state.touch = null
-  dispatch(page, state, signal, Math.round(x * 64), Math.round(y * 64))
+  if (!state) return
+  const points = touches ? Array.from(touches, touchPoint) : Array.from(state.contacts.values())
+  for (const p of points) {
+    if (!p) continue
+    const id = (p.id || 0) >>> 0
+    if (phase !== PRESS && !state.contacts.has(id)) continue
+    if (phase === RELEASE || phase === CANCEL) state.contacts.delete(id)
+    else state.contacts.set(id, p)
+    dispatch(page, state, TOUCH, Math.max(0, Math.round(p.x * 64)), Math.max(0, Math.round(p.y * 64)), { id, phase })
+  }
+}
+
+function settings(page, state) {
+  const info = wx.getAppBaseInfo ? wx.getAppBaseInfo() : wx.getSystemInfoSync()
+  const { safeArea, screenHeight, screenWidth, screenTop } = state.size
+  const top = screenTop || 0
+  if (!state.keyboardHeight) state.lastFullHeight = state.size.windowHeight
+  dispatch(page, state, HOST, 0, 0, {
+    type: 'settings', locale: info.language,
+    scale: info.fontSizeSetting ? info.fontSizeSetting / 16 : 0,
+    theme: !!(state.theme || info.theme), dark: (state.theme || info.theme) === 'dark',
+    clipboard: !!(wx.getClipboardData && wx.setClipboardData),
+    lifecycle: state.lifecycle, memory: state.memory, insets: !!(safeArea || state.hasKeyboard),
+    top: safeArea && safeArea.top - top, left: safeArea && safeArea.left,
+    right: safeArea && (screenWidth || state.size.windowWidth) - safeArea.right,
+    bottom: safeArea && Math.min(screenHeight || Infinity, top + state.size.windowHeight) - safeArea.bottom,
+    ime: Math.max(0, (state.keyboardHeight || 0) - Math.max(0,
+      (state.unobscuredHeight || state.size.windowHeight) - state.size.windowHeight)),
+  })
+}
+
+function observeHost(page, state) {
+  const on = (name, callback) => {
+    const add = 'on' + name
+    const remove = 'off' + name
+    if (typeof wx[add] !== 'function' || typeof wx[remove] !== 'function') return false
+    wx[add](callback)
+    state.subscriptions.push(() => wx[remove](callback))
+    return true
+  }
+  const active = (value) => dispatch(page, state, HOST, 0, 0, { type: 'active', value })
+  state.lifecycle = on('AppShow', () => active(true)) && on('AppHide', () => active(false))
+  state.memory = on('MemoryWarning', () => dispatch(page, state, HOST, 0, 0, { type: 'memory' }))
+  state.hasKeyboard = on('KeyboardHeightChange', ({ height }) => {
+    if (!state.keyboardHeight && height > 0) state.unobscuredHeight = state.lastFullHeight || state.size.windowHeight
+    state.keyboardHeight = height
+    settings(page, state)
+  })
+  on('ThemeChange', ({ theme }) => {
+    state.theme = theme
+    settings(page, state)
+  })
+  settings(page, state)
+  if (state.lifecycle) active(true)
 }
 
 function createPage(plugins = {}) {
   return {
-    data: { canvas2d: false, keyboard: null, mauiError: '' },
+    data: { canvas2d: false, editors: [], semantics: [], mauiError: '' },
     async onLoad(query) {
-      const state = { plugins, downloads: new Map(), instances: new Map(), keyboard: null, visible: null, canvas2d: false }
+      const state = { plugins, subscriptions: [], contacts: new Map(), downloads: new Map(), instances: new Map(), visible: null, canvas2d: false }
       sessions.set(this, state)
       try {
         const info = wx.getAppBaseInfo ? wx.getAppBaseInfo() : wx.getSystemInfoSync()
         if (!supported(info.SDKVersion))
           throw new Error('MAUI requires WeChat base library ' + minimum + '+')
         if (typeof WXWebAssembly === 'undefined') throw new Error('WXWebAssembly unavailable')
-        const wasm = await instantiate('maui/__MAUI_WASM__')
+        const wasm = await instantiate('maui/__MAUI_WASM__', () => {
+          dispatch(this, state, HOST, 0, 0, { type: 'fontLoaded' })
+        })
         if (sessions.get(this) !== state) return
         state.wasm = wasm
         state.size = Object.assign({}, wx.getWindowInfo(), state.size)
@@ -352,6 +409,8 @@ function createPage(plugins = {}) {
           query: query || {},
           scale: state.size.pixelRatio || 1,
         })
+        if (sessions.get(this) !== state) return
+        observeHost(this, state)
         if (state.visible !== null) visibility(this, state.visible)
         if (sessions.get(this) === state) mount(this, state)
       } catch (error) {
@@ -369,22 +428,28 @@ function createPage(plugins = {}) {
       fallback(this, sessions.get(this), e.detail && e.detail.errMsg)
     },
     onMauiStart(e) {
-      sendTouch(this, PRESS, e.touches[0])
+      sendTouches(this, PRESS, e.changedTouches || e.touches)
     },
     onMauiMove(e) {
-      sendTouch(this, MOVE, e.touches[0])
+      sendTouches(this, MOVE, e.changedTouches || e.touches)
     },
     onMauiEnd(e) {
-      sendTouch(this, RELEASE, e.changedTouches[0])
+      sendTouches(this, RELEASE, e.changedTouches)
     },
     onMauiCancel() {
-      sendTouch(this, CANCEL)
+      sendTouches(this, CANCEL)
+    },
+    onMauiAction(e) {
+      dispatch(this, sessions.get(this), HOST, 0, 0, { type: 'semantics', id: String(e.currentTarget.dataset.node) })
     },
     onMauiEdit(e) {
-      dispatch(this, sessions.get(this), EDIT, 0, 0, e.detail.value)
+      dispatch(this, sessions.get(this), EDIT, Number.isInteger(e.detail.cursor) ? e.detail.cursor + 1 : 0, Number(e.currentTarget.dataset.session), e.detail.value)
     },
-    onMauiBlur() {
-      dispatch(this, sessions.get(this), BLUR)
+    onMauiConfirm(e) {
+      dispatch(this, sessions.get(this), CONFIRM, Number.isInteger(e.detail.cursor) ? e.detail.cursor + 1 : 0, Number(e.currentTarget.dataset.session), e.detail.value)
+    },
+    onMauiBlur(e) {
+      dispatch(this, sessions.get(this), BLUR, 0, Number(e.currentTarget.dataset.session))
     },
     onShow() {
       visibility(this, true)
@@ -404,6 +469,7 @@ function createPage(plugins = {}) {
       this.onMauiCancel()
       state.size = Object.assign({}, wx.getWindowInfo(), size)
       dispatch(this, state, RESIZE, size.windowWidth, size.windowHeight, state.size.pixelRatio || 1)
+      settings(this, state)
     },
     onUnload() {
       const state = sessions.get(this)

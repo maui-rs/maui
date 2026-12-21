@@ -30,7 +30,7 @@ function checkCompilers() {
 
 async function run() {
   checkCompilers()
-  let spec, wasm, navigation
+  let spec, wasm, navigation, host
   global.Page = (page) => {
     spec = page
   }
@@ -48,10 +48,16 @@ async function run() {
       options.success()
     },
   }
+  const listeners = new Map()
+  for (const name of ['AppShow', 'AppHide', 'ThemeChange', 'KeyboardHeightChange', 'MemoryWarning']) {
+    wx['on' + name] = (fn) => listeners.set(name, fn)
+    wx['off' + name] = (fn) => { assert.equal(fn, listeners.get(name)); listeners.delete(name) }
+  }
   global.WXWebAssembly = {
     async instantiate(file, imports) {
       assert.deepEqual(require('./wasm.cjs')(root, file), moduleBytes)
       const instance = new WebAssembly.Instance(binary, imports)
+      host = imports.maui
       wasm = instance.exports
       return { instance }
     },
@@ -78,13 +84,45 @@ async function run() {
     page.onMauiEnd({ changedTouches: [touch] })
   }
   await page.onLoad({})
+  assert.equal(listeners.size, 5)
+
+  // The host reads a UTF-16 family name and a separate byte slice from Wasm.
+  const ptr = wasm.maui_input(6)
+  new Uint16Array(wasm.memory.buffer, ptr, 4).set([77, 65, 85, 73])
+  new Uint8Array(wasm.memory.buffer, ptr + 8, 4).set([0, 1, 0, 0])
+  assert.equal(host.install_font(ptr, 4, ptr + 8, 4, 400, 0), 0)
+  wx.arrayBufferToBase64 = (buffer) => Buffer.from(buffer).toString('base64')
+  let font
+  wx.loadFontFace = (options) => { font = options }
+  assert.equal(host.install_font(ptr, 4, ptr + 8, 4, 700, 1), 1)
+  assert.equal(font.family, 'MAUI')
+  assert.equal(font.source, 'url("data:font/ttf;base64,AAEAAA==")')
+  assert.deepEqual(font.desc, { weight: '700', style: 'italic' })
+  assert.deepEqual(font.scopes, ['native', 'webview'])
+  font.success()
+  await new Promise(setImmediate)
+  delete wx.loadFontFace
+  delete wx.arrayBufferToBase64
+
+  listeners.get('AppHide')()
+  listeners.get('AppShow')()
+  listeners.get('MemoryWarning')()
+  listeners.get('ThemeChange')({ theme: 'dark' })
+  listeners.get('KeyboardHeightChange')({ height: 0 })
   if (form) {
     assert.match(label(), /NameOffDetails/)
     tap(36, 24)
-    assert.equal(page.data.keyboard, '')
-    page.onMauiEdit({ detail: { value: '中文🐬' } })
+    assert.equal(page.data.editors[0].text, '')
+    const currentTarget = { dataset: { session: page.data.editors[0].session } }
+    page.onMauiEdit({ currentTarget, detail: { value: '中文🐬' } })
     assert.match(label(), /中文🐬/)
-    page.onMauiBlur()
+    page.onMauiEdit({ currentTarget, detail: { value: '中🐬文', cursor: 3 } })
+    assert.match(label(), /中🐬文/)
+    assert.equal(page.data.editors[0].start, 3)
+    page.onMauiBlur({ currentTarget })
+    assert.deepEqual(page.data.editors, [])
+    page.onMauiEdit({ currentTarget, detail: { value: 'late' } })
+    assert.match(label(), /中🐬文/)
     tap(36, 72)
     assert.match(label(), /OnDetails/)
     tap(36, 120)
@@ -108,8 +146,13 @@ async function run() {
     page.onResize({ size: { windowWidth: 640, windowHeight: 360 } })
     tap(320, 180)
     assert.equal(label(), 'MAUI+2')
+    const button = page.data.semantics.find((node) => node.role === 'button')
+    assert(button && button.click && button.label.includes('2'))
+    page.onMauiAction({ currentTarget: { dataset: { node: button.id } } })
+    assert.equal(label(), 'MAUI+3')
   }
   page.onUnload()
+  assert.equal(listeners.size, 0)
   console.log('passed', form ? 'form / keyboard / virtual list / navigation' : 'counter / resize / touch')
 }
 run().catch((error) => {

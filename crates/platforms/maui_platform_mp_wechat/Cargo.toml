@@ -20,7 +20,7 @@ path = "src/maui_platform_mp_wechat.rs"
 default = ["runtime"]
 runtime = [
     "dep:maui", "dep:maui_scheduler", "maui/default", "maui/plugin-host", "maui_renderer_webgl/scene",
-    "dep:unicode-bidi", "dep:unicode-script", "dep:unicode-segmentation",
+    "dep:ttf-parser", "dep:unicode-bidi", "dep:unicode-script", "dep:unicode-segmentation",
     "dep:anyhow", "dep:futures", "dep:raw-window-handle", "dep:uuid", "dep:serde_json",
 ]
 
@@ -36,6 +36,9 @@ futures = { workspace = true, optional = true }
 raw-window-handle = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
+
+[target.'cfg(target_os = "wasi")'.dependencies]
+ttf-parser = { version = "0.25", default-features = false, features = ["std"], optional = true }
 
 [package.metadata.cargo-shear]
 # The platform workflow compiles these in a generated Mini Program.

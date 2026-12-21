@@ -3242,6 +3242,7 @@ dependencies = [
  "maui_scheduler",
  "raw-window-handle",
  "serde_json",
+ "ttf-parser",
  "unicode-bidi",
  "unicode-script",
  "unicode-segmentation",

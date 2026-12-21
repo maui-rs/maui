@@ -21,9 +21,12 @@ enum Signal {
     Cancel,
     Edit,
     Blur,
+    Confirm,
     Download,
     DownloadFailed,
     Clipboard,
+    Host,
+    Touch,
 }
 
 impl TryFrom<u32> for Signal {
@@ -47,6 +50,9 @@ impl TryFrom<u32> for Signal {
             15 => Self::Download,
             16 => Self::DownloadFailed,
             17 => Self::Clipboard,
+            18 => Self::Host,
+            19 => Self::Touch,
+            20 => Self::Confirm,
             _ => return Err("invalid page event"),
         })
     }
@@ -83,7 +89,7 @@ pub struct Session<P: Page> {
     input: Vec<u16>,
     download: Option<(u32, Vec<u8>)>,
     output: Vec<u16>,
-    keyboard: Option<String>,
+    keyboard: Option<Value>,
 }
 
 impl<P: Page> Default for Session<P> {
@@ -203,7 +209,10 @@ impl<P: Page> Session<P> {
             | Signal::Reject
             | Signal::Resize
             | Signal::Edit
+            | Signal::Confirm
             | Signal::DownloadFailed
+            | Signal::Host
+            | Signal::Touch
             | Signal::Clipboard => self.read()?,
             Signal::Load
             | Signal::Show
@@ -287,14 +296,37 @@ impl<P: Page> Session<P> {
                 self.state = State::Unloaded;
                 return Ok(());
             }
-            Signal::Press => self.platform.touch(TouchPhase::Started, a, b),
-            Signal::Move => self.platform.touch(TouchPhase::Moved, a, b),
-            Signal::Release => self.platform.touch(TouchPhase::Ended, a, b),
-            Signal::Cancel => self.platform.touch(TouchPhase::Cancelled, a, b),
+            Signal::Press => self.platform.touch(1, TouchPhase::Started, a, b),
+            Signal::Move => self.platform.touch(1, TouchPhase::Moved, a, b),
+            Signal::Release => self.platform.touch(1, TouchPhase::Ended, a, b),
+            Signal::Cancel => self.platform.touch(1, TouchPhase::Cancelled, a, b),
+            Signal::Host if data["type"] == "fontLoaded" => {
+                self.platform.text.fonts_changed();
+                running.app.update(|cx| {
+                    cx.text_system().fonts_changed();
+                    cx.refresh_windows();
+                });
+            }
+            Signal::Host => self.platform.host_event(&data),
+            Signal::Touch => {
+                let id = data["id"].as_u64().ok_or("invalid touch id")?;
+                let phase = match data["phase"].as_u64() {
+                    Some(9) => TouchPhase::Started,
+                    Some(10) => TouchPhase::Moved,
+                    Some(11) => TouchPhase::Ended,
+                    Some(12) => TouchPhase::Cancelled,
+                    _ => return Err("invalid touch phase"),
+                };
+                self.platform.touch(id, phase, a, b)
+            }
             Signal::Edit => self
                 .platform
-                .edit(data.as_str().ok_or("invalid editor input")?),
-            Signal::Blur => self.platform.blur(),
+                .edit(b, data.as_str().ok_or("invalid editor input")?, a),
+            Signal::Confirm => {
+                self.platform
+                    .confirm(b, data.as_str().ok_or("invalid editor input")?, a)
+            }
+            Signal::Blur => self.platform.blur(b),
         }
         self.platform.tick(matches!(
             signal,
@@ -307,15 +339,28 @@ impl<P: Page> Session<P> {
             .platform
             .clipboard
             .start(|id, text| (id, json!({"id":id, "text":text})));
+        let semantics = self
+            .platform
+            .semantics
+            .borrow_mut()
+            .changed()
+            .map(|nodes| json!(nodes));
         if calls.is_empty()
+            && semantics.is_none()
             && downloads.is_empty()
             && clipboard.is_none()
             && self.keyboard == keyboard
         {
             return Ok(());
         }
-        self.keyboard = keyboard;
-        let mut packet = json!({"keyboard":self.keyboard,"calls":calls,"downloads":downloads});
+        let mut packet = json!({"calls": calls, "downloads": downloads});
+        // Omit unchanged editors. An explicit null closes the native input.
+        if self.keyboard != keyboard {
+            packet["editor"] = keyboard.clone().unwrap_or(Value::Null);
+        }
+        if let Some(nodes) = semantics {
+            packet["semantics"] = nodes;
+        }
         let request = clipboard.map(|(id, value)| {
             packet["clipboard"] = value;
             id
@@ -332,6 +377,7 @@ impl<P: Page> Session<P> {
         if text.len() > 1_048_576 {
             return Err("MAUI update exceeds 1 MiB");
         }
+        self.keyboard = keyboard;
         self.output.extend(text.encode_utf16());
         Ok(())
     }
@@ -348,5 +394,89 @@ impl<P: Page> Session<P> {
                 -(self.output.len() as i32)
             }
         }
+    }
+}
+
+#[test]
+fn clipboard_availability_tracks_app_and_page_independently() {
+    use futures::FutureExt;
+    use maui::{
+        CapabilityStatus::*, Context, IntoElement, Render, Window, WindowCapabilities as C,
+    };
+    #[derive(Default)]
+    struct Probe;
+    impl Page for Probe {}
+    impl Render for Probe {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            maui::div()
+        }
+    }
+    let mut s = Session::<Probe>::default();
+    for (kind, data, expected, visible, active) in [
+        (1, json!({"scale":1}), Pending, true, true),
+        (
+            18,
+            json!({"type":"settings","clipboard":true,"locale":"az_Arab"}),
+            Available,
+            true,
+            true,
+        ),
+        (
+            18,
+            json!({"type":"active","value":false}),
+            Inactive,
+            true,
+            false,
+        ),
+        (3, Value::Null, Inactive, false, false),
+        (
+            18,
+            json!({"type":"active","value":true}),
+            Inactive,
+            false,
+            false,
+        ),
+        (2, Value::Null, Available, true, true),
+        (
+            18,
+            json!({"type":"settings","clipboard":false}),
+            Unsupported,
+            true,
+            true,
+        ),
+    ] {
+        let bytes = data.to_string().encode_utf16().collect::<Vec<_>>();
+        s.input(bytes.len()).unwrap().copy_from_slice(&bytes);
+        s.dispatch(kind, 360, 640).unwrap();
+        s.dispatch(5, 0, 0).unwrap();
+        let State::Ready(state) = &s.state else {
+            panic!("no page")
+        };
+        state.app.update(|cx| {
+            cx.windows()[0]
+                .update(cx, |_, w, cx| {
+                    assert_eq!(w.capability_status(C::CLIPBOARD), expected);
+                    assert_eq!(
+                        w.capability_status(C::LOCALE | C::LAYOUT_DIRECTION),
+                        match expected {
+                            Inactive | Available => Available,
+                            other => other,
+                        }
+                    );
+                    assert_eq!(w.capability_status(C::REDUCE_MOTION), Unsupported);
+                    assert_eq!(
+                        w.system_preferences().right_to_left,
+                        matches!(expected, Inactive | Available)
+                    );
+                    assert_eq!((w.is_visible(), w.is_window_active()), (visible, active));
+                    if expected == Inactive {
+                        assert!(matches!(
+                            cx.read_from_clipboard_async().now_or_never(),
+                            Some(Err(maui::ClipboardError::Unavailable))
+                        ));
+                    }
+                })
+                .unwrap()
+        });
     }
 }

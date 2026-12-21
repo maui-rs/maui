@@ -5,5 +5,16 @@
 <canvas wx:else type="webgl" id="maui-canvas" class="maui-surface" disable-scroll="{{true}}"
   bind:touchstart="onMauiStart" bind:touchmove="onMauiMove"
   bind:touchend="onMauiEnd" bind:touchcancel="onMauiCancel" bind:error="onMauiCanvasError" />
-<input wx:if="{{keyboard !== null}}" class="maui-ime" focus="{{true}}" value="{{keyboard}}"
-  maxlength="-1" bindinput="onMauiEdit" bindblur="onMauiBlur" />
+<block wx:for="{{editors}}" wx:for-item="editor" wx:key="session">
+  <textarea wx:if="{{editor.multiline}}" data-session="{{editor.session}}" class="maui-ime" focus="{{true}}" value="{{editor.text}}"
+    adjust-position="{{false}}" disable-default-padding="{{true}}" confirm-type="{{editor.newline ? 'return' : editor.action}}"
+    cursor="{{editor.end}}" selection-start="{{editor.start}}" selection-end="{{editor.end}}"
+    maxlength="-1" bindinput="onMauiEdit" bindblur="onMauiBlur" bindconfirm="onMauiConfirm" />
+  <input wx:else data-session="{{editor.session}}" class="maui-ime" focus="{{true}}" value="{{editor.text}}"
+    adjust-position="{{false}}" password="{{editor.password}}" type="{{editor.kind}}" confirm-type="{{editor.action}}"
+    cursor="{{editor.end}}" selection-start="{{editor.start}}" selection-end="{{editor.end}}"
+    maxlength="-1" bindinput="onMauiEdit" bindblur="onMauiBlur" bindconfirm="onMauiConfirm" />
+</block>
+<view wx:for="{{semantics}}" wx:key="id" aria-role="{{item.role}}" aria-label="{{item.label}} {{item.value}}"
+  data-node="{{item.id}}" bindtap="onMauiAction"
+  style="position:fixed;pointer-events:none;left:{{item.x}}px;top:{{item.y}}px;width:{{item.width}}px;height:{{item.height}}px"/>

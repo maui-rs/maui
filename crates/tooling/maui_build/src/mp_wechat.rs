@@ -97,7 +97,11 @@ fn prepare_wasm(bytes: &[u8]) -> Result<Vec<u8>> {
                     let supported = match import.module {
                         "maui" => matches!(
                             import.name,
-                            "measure" | "register_font" | "register_cluster"
+                            "measure"
+                                | "register_font"
+                                | "register_cluster"
+                                | "install_font"
+                                | "measure_vertical"
                         ),
                         "wasi_snapshot_preview1" => matches!(
                             import.name,

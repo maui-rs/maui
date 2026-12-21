@@ -56,10 +56,14 @@ pub(crate) struct PagePlatform {
     pub(crate) drawing: RefCell<Frame>,
     editor: RefCell<Option<PlatformInputHandler>>,
     keyboard: Cell<bool>,
+    editor_id: Cell<Option<FocusId>>,
+    generation: Cell<u32>,
+    page_visible: Cell<bool>,
+    settings_received: Cell<bool>,
     this: std::rc::Weak<PagePlatform>,
     atlas: Arc<Atlas>,
     display: Rc<Display>,
-    text: Arc<super::text::CanvasText>,
+    pub(crate) text: Arc<super::text::CanvasText>,
     executor: ForegroundExecutor,
     handle: Cell<Option<AnyWindowHandle>>,
     active: Cell<bool>,
@@ -69,6 +73,17 @@ pub(crate) struct PagePlatform {
     resize: Callback<dyn FnMut(Size<Pixels>, f32)>,
     focus: Callback<dyn FnMut(bool)>,
     visibility: Callback<dyn FnMut(WindowVisibility)>,
+    pub(crate) semantics: RefCell<HostSemantics>,
+    app_active: Cell<Option<bool>>,
+    preferences: RefCell<SystemPreferences>,
+    dark: Cell<bool>,
+    capabilities: Cell<WindowCapabilities>,
+    insets: RefCell<WindowInsets>,
+    inset_change: Callback<dyn FnMut(WindowInsets)>,
+    theme_change: Callback<dyn FnMut()>,
+    scale_change: Callback<dyn FnMut()>,
+    pressure: Callback<dyn FnMut()>,
+    config: RefCell<TextInputConfiguration>,
     lifecycle: Callback<dyn FnMut(AppLifecyclePhase)>,
     exit: Callback<dyn FnMut() -> bool>,
 }
@@ -114,6 +129,10 @@ impl PagePlatform {
             atlas,
             editor: Default::default(),
             keyboard: Cell::new(false),
+            editor_id: Default::default(),
+            generation: Cell::new(1),
+            page_visible: Cell::new(true),
+            settings_received: Cell::new(false),
             text: Arc::new(super::text::CanvasText::default()),
             display: Rc::new(Display(Cell::new(Metrics {
                 pixels: size(DevicePixels(1), DevicePixels(1)),
@@ -129,6 +148,17 @@ impl PagePlatform {
             resize: Default::default(),
             focus: Default::default(),
             visibility: Default::default(),
+            semantics: Default::default(),
+            app_active: Default::default(),
+            preferences: Default::default(),
+            dark: Default::default(),
+            capabilities: Default::default(),
+            insets: Default::default(),
+            inset_change: Default::default(),
+            theme_change: Default::default(),
+            scale_change: Default::default(),
+            pressure: Default::default(),
+            config: Default::default(),
             lifecycle: Default::default(),
             exit: Default::default(),
         })
@@ -156,7 +186,7 @@ impl PagePlatform {
     }
 
     pub(crate) fn visible(&self, visible: bool) {
-        if self.active.replace(visible) != visible {
+        if self.page_visible.replace(visible) != visible {
             if let Some(f) = self.visibility.borrow_mut().as_mut() {
                 f(if visible {
                     WindowVisibility::Visible
@@ -164,17 +194,141 @@ impl PagePlatform {
                     WindowVisibility::Hidden
                 });
             }
-            if let Some(f) = self.focus.borrow_mut().as_mut() {
-                f(visible)
-            }
-            self.dirty.set(visible);
+            self.update_activity();
         }
     }
 
-    pub(crate) fn touch(&self, phase: TouchPhase, x: u32, y: u32) {
-        if let Some(f) = self.input.borrow_mut().as_mut() {
+    fn update_activity(&self) {
+        let active = self.page_visible.get() && self.app_active.get() != Some(false);
+        if self.active.replace(active) == active {
+            return;
+        }
+        if !active {
+            self.clipboard.cancel_all();
+            self.dismiss_editor();
+        }
+        self.dirty.set(active);
+        if let Some(f) = self.focus.borrow_mut().as_mut() {
+            f(active)
+        }
+    }
+
+    pub(crate) fn host_event(&self, event: &super::Value) {
+        use WindowCapabilities as Caps;
+        let flag = |name: &str| event[name].as_bool().unwrap_or_default();
+        let number = |name: &str| event[name].as_f64().unwrap_or_default() as f32;
+        match event["type"].as_str() {
+            Some("semantics") if self.active.get() => {
+                if let Some(id) = event["id"].as_str() {
+                    let name = event["action"].as_str().unwrap_or(if flag("focus") {
+                        "focus"
+                    } else {
+                        "click"
+                    });
+                    let range =
+                        event["start"]
+                            .as_u64()
+                            .zip(event["end"].as_u64())
+                            .and_then(|(a, b)| {
+                                Some([usize::try_from(a).ok()?, usize::try_from(b).ok()?])
+                            });
+                    self.semantics
+                        .borrow()
+                        .dispatch(id, name, event["text"].as_str(), range);
+                }
+            }
+            Some("memory") => {
+                if let Some(f) = self.pressure.borrow_mut().as_mut() {
+                    f()
+                }
+            }
+            Some("active") => {
+                let active = flag("value");
+                if self.app_active.replace(Some(active)) == Some(active) {
+                    return;
+                }
+                self.update_activity();
+                use AppLifecyclePhase::*;
+                if let Some(f) = self.lifecycle.borrow_mut().as_mut() {
+                    for phase in if active {
+                        [Foreground, Active]
+                    } else {
+                        [Inactive, Background]
+                    } {
+                        f(phase)
+                    }
+                }
+            }
+            Some("settings") => {
+                let mut caps = Caps::empty();
+                for (name, cap) in [
+                    ("theme", Caps::SYSTEM_THEME),
+                    ("lifecycle", Caps::APP_LIFECYCLE),
+                    ("memory", Caps::MEMORY_WARNING),
+                    ("insets", Caps::INSETS),
+                    ("clipboard", Caps::CLIPBOARD),
+                ] {
+                    caps.set(cap, flag(name))
+                }
+                let mut prefs =
+                    SystemPreferences::from_locale(event["locale"].as_str().map(str::to_owned));
+                let scale = number("scale");
+                if scale.is_finite() && scale > 0. {
+                    caps |= Caps::TEXT_SCALE;
+                    prefs.text_scale = scale.clamp(0.5, 4.);
+                }
+                if let Some(rtl) = event["rtl"].as_bool() {
+                    caps |= Caps::LAYOUT_DIRECTION;
+                    prefs.right_to_left = rtl;
+                }
+                let caps_changed = self.capabilities.replace(caps) != caps;
+                let initialized = !self.settings_received.replace(true);
+                let previous = self.preferences.replace(prefs.clone());
+                if previous.text_scale != prefs.text_scale
+                    && let Some(f) = self.scale_change.borrow_mut().as_mut()
+                {
+                    f()
+                }
+                if self.dark.replace(flag("dark")) != flag("dark")
+                    || previous != prefs
+                    || caps_changed
+                    || initialized
+                {
+                    self.dirty.set(true);
+                    if let Some(f) = self.theme_change.borrow_mut().as_mut() {
+                        f()
+                    }
+                }
+                let edge = |k: &str| px(number(k).max(0.));
+                let insets = WindowInsets {
+                    safe_area: Edges {
+                        top: edge("top"),
+                        bottom: edge("bottom"),
+                        left: edge("left"),
+                        right: edge("right"),
+                    },
+                    ime: Edges {
+                        bottom: edge("ime"),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                };
+                if self.insets.replace(insets.clone()) != insets
+                    && let Some(f) = self.inset_change.borrow_mut().as_mut()
+                {
+                    f(insets)
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub(crate) fn touch(&self, id: u64, phase: TouchPhase, x: u32, y: u32) {
+        if self.active.get()
+            && let Some(f) = self.input.borrow_mut().as_mut()
+        {
             f(PlatformInput::Touch(TouchEvent {
-                id: TouchId(1),
+                id: TouchId(id),
                 phase,
                 position: point(px(x as f32 / 64.), px(y as f32 / 64.)),
                 ..Default::default()
@@ -182,19 +336,79 @@ impl PagePlatform {
         }
     }
 
-    pub(crate) fn edit(&self, text: &str) {
-        if let Some(mut handler) = self.editor.take() {
-            handler.replace_text_in_range(Some(0..u32::MAX as usize), text);
-            self.editor.replace(Some(handler));
+    fn next_editor(&self) {
+        self.generation
+            .set(self.generation.get().wrapping_add(1).max(1));
+    }
+
+    fn dismiss_editor(&self) {
+        if self.keyboard.replace(false) {
+            self.next_editor()
         }
     }
 
-    pub(crate) fn keyboard_text(&self) -> Option<String> {
+    fn accepts(&self, session: u32) -> bool {
+        self.active.get() && self.keyboard.get() && self.generation.get() == session
+    }
+
+    pub(crate) fn edit(&self, session: u32, text: &str, cursor: u32) {
+        self.apply_edit(session, text, cursor);
+    }
+
+    fn apply_edit(&self, session: u32, text: &str, cursor: u32) -> bool {
+        if !self.accepts(session) {
+            return false;
+        }
+        if let Some(mut handler) = self.editor.take() {
+            let cursor = if cursor == 0 {
+                text.encode_utf16().count()
+            } else {
+                cursor as usize - 1
+            };
+            let applied = HostEdit {
+                text: text.to_owned(),
+                start: cursor,
+                end: cursor,
+                mark: None,
+            }
+            .apply(&mut handler);
+            self.editor.replace(Some(handler));
+            return applied;
+        }
+        false
+    }
+
+    pub(crate) fn keyboard_text(&self) -> Option<super::Value> {
         if !self.keyboard.get() {
             return None;
         }
         let mut handler = self.editor.take()?;
-        let value = handler.text_for_range(0..u32::MAX as usize, &mut None);
+        let value = HostEdit::read(&mut handler).map(|edit| {
+            let config = self.config.borrow();
+            let kind = match config.purpose {
+                TextInputPurpose::Number | TextInputPurpose::Phone => "number",
+                TextInputPurpose::Decimal => "digit",
+                _ => "text",
+            };
+            let action = match config.input_action {
+                TextInputAction::Search => "search",
+                TextInputAction::Send => "send",
+                TextInputAction::Next => "next",
+                TextInputAction::Go => "go",
+                _ => "done",
+            };
+            super::json!({
+                "session":self.generation.get(),
+                "text": edit.text,
+                "start": edit.start,
+                "end": edit.end,
+                "password": config.purpose == TextInputPurpose::Password,
+                "kind": kind,
+                "action": action,
+                "multiline": config.multiline && config.purpose != TextInputPurpose::Password,
+                "newline": config.multiline && matches!(config.input_action, TextInputAction::Enter | TextInputAction::Unspecified),
+            })
+        });
         self.editor.replace(Some(handler));
         value
     }
@@ -202,8 +416,21 @@ impl PagePlatform {
     pub(crate) fn opened(&self) -> bool {
         self.handle.get().is_some()
     }
-    pub(crate) fn blur(&self) {
-        self.keyboard.set(false)
+    pub(crate) fn blur(&self, session: u32) {
+        if self.accepts(session) {
+            self.dismiss_editor();
+        }
+    }
+
+    pub(crate) fn confirm(&self, session: u32, text: &str, cursor: u32) {
+        if !self.apply_edit(session, text, cursor) || !self.accepts(session) {
+            return;
+        }
+        if let Some(input) = self.input.borrow_mut().as_mut() {
+            for event in PlatformInput::key_press("enter", Modifiers::default()) {
+                input(event);
+            }
+        }
     }
 
     pub(crate) fn pump(&self) {
@@ -309,7 +536,11 @@ impl Platform for PagePlatform {
         )))
     }
     fn window_appearance(&self) -> WindowAppearance {
-        WindowAppearance::Light
+        if self.dark.get() {
+            WindowAppearance::Dark
+        } else {
+            WindowAppearance::Light
+        }
     }
     fn on_open_urls(&self, _: Box<dyn FnMut(Vec<String>)>) {}
     fn register_url_scheme(&self, _: &str) -> Task<Result<()>> {
@@ -334,6 +565,15 @@ impl Platform for PagePlatform {
         self.exit.replace(Some(f));
     }
     fn on_reopen(&self, _: Box<dyn FnMut()>) {}
+    fn on_memory_warning(&self, f: Box<dyn FnMut()>) {
+        self.pressure.replace(Some(f));
+    }
+    fn text_scale_factor(&self) -> f32 {
+        self.preferences.borrow().text_scale
+    }
+    fn on_text_scale_factor_change(&self, f: Box<dyn FnMut()>) {
+        self.scale_change.replace(Some(f));
+    }
     fn on_app_lifecycle(&self, f: Box<dyn FnMut(AppLifecyclePhase)>) {
         self.lifecycle.replace(Some(f));
     }
@@ -410,6 +650,39 @@ impl HasDisplayHandle for PageWindow {
 }
 
 impl PlatformWindow for PageWindow {
+    fn a11y_init(&self, c: A11yCallbacks) {
+        self.0.semantics.borrow_mut().init(c, true);
+    }
+    fn a11y_tree_update(&self, t: accesskit::TreeUpdate) {
+        self.0.semantics.borrow_mut().update(t, self.scale_factor());
+    }
+    fn pending_capabilities(&self) -> WindowCapabilities {
+        use WindowCapabilities as C;
+        if self.0.settings_received.get() {
+            C::empty()
+        } else {
+            C::CLIPBOARD
+                | C::APP_LIFECYCLE
+                | C::INSETS
+                | C::SYSTEM_THEME
+                | C::TEXT_SCALE
+                | C::LOCALE
+                | C::LAYOUT_DIRECTION
+                | C::MEMORY_WARNING
+        }
+    }
+    fn inactive_capabilities(&self) -> WindowCapabilities {
+        if self.0.active.get() {
+            WindowCapabilities::empty()
+        } else {
+            WindowCapabilities::CLIPBOARD
+        }
+    }
+    fn capabilities(&self) -> maui::WindowCapabilities {
+        use maui::WindowCapabilities as Caps;
+        Caps::ACCESSIBILITY | Caps::TEXT_ENTRY | Caps::SOFT_KEYBOARD | self.0.capabilities.get()
+    }
+
     fn bounds(&self) -> Bounds<Pixels> {
         self.0.display.bounds()
     }
@@ -442,6 +715,9 @@ impl PlatformWindow for PageWindow {
         Default::default()
     }
     fn set_input_handler(&mut self, h: PlatformInputHandler) {
+        if self.0.editor_id.replace(h.focus_id()) != h.focus_id() {
+            self.0.next_editor();
+        }
         self.0.editor.replace(Some(h));
     }
     fn take_input_handler(&mut self) -> Option<PlatformInputHandler> {
@@ -461,7 +737,7 @@ impl PlatformWindow for PageWindow {
         self.0.active.get()
     }
     fn visibility(&self) -> WindowVisibility {
-        if self.is_active() {
+        if self.0.page_visible.get() {
             WindowVisibility::Visible
         } else {
             WindowVisibility::Hidden
@@ -502,7 +778,26 @@ impl PlatformWindow for PageWindow {
     fn on_should_close(&self, _: Box<dyn FnMut() -> bool>) {}
     fn on_hit_test_window_control(&self, _: Box<dyn FnMut() -> Option<WindowControlArea>>) {}
     fn on_close(&self, _: Box<dyn FnOnce()>) {}
-    fn on_appearance_changed(&self, _: Box<dyn FnMut()>) {}
+    fn on_appearance_changed(&self, f: Box<dyn FnMut()>) {
+        self.0.theme_change.replace(Some(f));
+    }
+    fn insets(&self) -> WindowInsets {
+        self.0.insets.borrow().clone()
+    }
+    fn on_insets_changed(&self, f: Box<dyn FnMut(WindowInsets)>) {
+        self.0.inset_change.replace(Some(f));
+    }
+    fn system_preferences(&self) -> SystemPreferences {
+        self.0.preferences.borrow().clone()
+    }
+    fn set_text_input_configuration(&mut self, config: TextInputConfiguration) {
+        // Changing the native editor invalidates callbacks from the old control.
+        let mode = (config.multiline, config.purpose);
+        let previous = self.0.config.replace(config);
+        if self.0.keyboard.get() && mode != (previous.multiline, previous.purpose) {
+            self.0.next_editor();
+        }
+    }
     fn draw(&self, scene: &Scene) {
         self.0.drawing.borrow_mut().encode(scene);
     }
@@ -517,11 +812,21 @@ impl PlatformWindow for PageWindow {
     fn schedule_frame(&self) {
         self.0.dirty.set(true)
     }
+    fn text_input_state_changed(&self, change: TextInputStateChange) {
+        match change {
+            TextInputStateChange::FocusGained => self.show_soft_keyboard(),
+            TextInputStateChange::FocusLost => {
+                self.0.editor_id.set(None);
+                self.hide_soft_keyboard();
+            }
+            _ => {}
+        }
+    }
     fn show_soft_keyboard(&self) {
-        self.0.keyboard.set(true)
+        self.0.keyboard.set(self.0.active.get())
     }
     fn hide_soft_keyboard(&self) {
-        self.0.keyboard.set(false)
+        self.0.dismiss_editor()
     }
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
         self.0.atlas.clone()

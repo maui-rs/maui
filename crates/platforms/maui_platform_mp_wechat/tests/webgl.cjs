@@ -76,7 +76,17 @@ async function exercise() {
   const loading = page.onLoad({})
   page.onReady()
   await loading
-  check(!patches.length && uploads > 0, 'did not use WebGL ' + JSON.stringify(patches))
+  // Only accessibility peers cross setData. Pixels stay on the GPU.
+  function checkCanvas(count) {
+    check(uploads > 0 && !page.data.canvas2d && !page.data.mauiError, 'did not use WebGL')
+    check(patches.every((p) => Object.keys(p).length === 1 && Array.isArray(p.semantics)),
+      'unexpected canvas update ' + JSON.stringify(patches))
+    if (!graphics) {
+      const button = page.data.semantics.find((node) => node.role === 'button')
+      check(button && button.label === 'MAUI + ' + count, 'stale button semantics')
+    }
+  }
+  checkCanvas(0)
   const first = uploads
   check(canvas.width === 640 && canvas.height === 960, 'pixel ratio')
   const pixels = new Uint8Array(canvas.width * canvas.height * 4)
@@ -153,7 +163,8 @@ async function exercise() {
   tap(1, 1)
   check(uploads === first, 'miss or drag triggered an action')
   tap(160, 240)
-  check(uploads === first + 1 && !patches.length, 'missing new glyph after tap')
+  check(uploads === first + 1, 'missing new glyph after tap')
+  checkCanvas(1)
   metrics = { windowWidth: 480, windowHeight: 320, pixelRatio: 2 }
   page.onResize({ size: metrics })
   check(canvas.width === 960 && canvas.height === 640 && uploads === first + 1, 'resize and atlas reuse')
