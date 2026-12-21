@@ -1,24 +1,58 @@
-//! Single-line controlled field. The platform speaks UTF-16 while shaped
-//! lines and the local selection use UTF-8 byte boundaries.
+//! Controlled text fields backed by the window's input, focus and layout systems.
+
+mod layout;
 use crate::{
     App, Bounds, ClipboardItem, Context, CursorStyle, ElementInputHandler, EntityInputHandler,
-    FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Point, ShapedLine, TextAlign,
-    UTF16Selection, Window, canvas, div, fill, point, prelude::*, px, rgb, rgba, size,
+    FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Point, TextInputAction,
+    TextInputConfiguration, UTF16Selection, Window, canvas, div, fill, point, prelude::*, px, rgb,
+    rgba, size,
 };
+use layout::EditorLayout;
 use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
 
 type Edit = Box<dyn Fn(String, &mut App)>;
+type Submit = Box<dyn Fn(&str, &mut Window, &mut App)>;
 
+type Snapshot = (String, usize, usize);
 struct Field {
+    configuration: crate::TextInputConfiguration,
+    undo: std::collections::VecDeque<Snapshot>,
+    redo: Vec<Snapshot>,
+    dragging: bool,
+    handle_drag: bool,
+    menu: Option<Point<Pixels>>,
+
     text: String,
     focus: FocusHandle,
     anchor: usize,
     cursor: usize,
     marked: Option<Range<usize>>,
-    layout: Option<(Point<Pixels>, ShapedLine)>,
+    layout: Option<EditorLayout>,
+    preferred_x: Option<Pixels>,
+    scroll: Point<Pixels>,
+    reveal: bool,
+    read_only: bool,
+    submit: Option<Submit>,
+    blur_subscription: Option<crate::Subscription>,
     edit: Edit,
     clipboard_revision: u64,
+}
+
+fn normalize(text: &str, multiline: bool) -> std::borrow::Cow<'_, str> {
+    use std::borrow::Cow;
+    if text.contains('\r') {
+        let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+        Cow::Owned(if multiline {
+            normalized
+        } else {
+            normalized.replace('\n', " ")
+        })
+    } else if !multiline && text.contains('\n') {
+        Cow::Owned(text.replace('\n', " "))
+    } else {
+        Cow::Borrowed(text)
+    }
 }
 
 fn byte_at(text: &str, units: usize) -> usize {
@@ -33,6 +67,58 @@ fn byte_at(text: &str, units: usize) -> usize {
 }
 
 impl Field {
+    fn obscured(&self) -> bool {
+        self.configuration.purpose == crate::TextInputPurpose::Password
+    }
+    fn display_text(&self) -> String {
+        if self.obscured() {
+            "•".repeat(self.text.chars().count())
+        } else {
+            self.text.clone()
+        }
+    }
+    fn display_index(&self, offset: usize) -> usize {
+        if self.obscured() {
+            self.text[..offset].chars().count() * "•".len()
+        } else {
+            offset
+        }
+    }
+    fn snapshot(&self) -> Snapshot {
+        (self.text.clone(), self.anchor, self.cursor)
+    }
+    fn restore(&mut self, redo: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let next = if redo {
+            self.redo.pop()
+        } else {
+            self.undo.pop_back()
+        };
+        if let Some(next) = next {
+            if redo {
+                self.undo.push_back(self.snapshot());
+            } else {
+                self.redo.push(self.snapshot());
+            }
+            (self.text, self.anchor, self.cursor) = next;
+            self.layout = None;
+            self.preferred_x = None;
+            self.reveal = true;
+            self.clipboard_revision += 1;
+            (self.edit)(self.text.clone(), cx);
+            window.notify_text_input_changed(&self.focus);
+            cx.notify();
+        }
+    }
+    fn drag_to(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(index) = self.index_at(position)
+            && index != self.cursor
+        {
+            self.cursor = index;
+            self.preferred_x = None;
+            self.selection_changed(window, cx);
+        }
+    }
+
     fn selection(&self) -> Range<usize> {
         self.anchor.min(self.cursor)..self.anchor.max(self.cursor)
     }
@@ -44,24 +130,70 @@ impl Field {
         byte_at(&self.text, units.start)..byte_at(&self.text, units.end.max(units.start))
     }
     fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.command(&e.keystroke, false, window, cx)
+    }
+    fn command(
+        &mut self,
+        k: &crate::Keystroke,
+        from_menu: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.menu.take().is_some() {
+            cx.notify();
+        }
         if self.marked.is_some() {
             return;
         }
-        let k = &e.keystroke;
+        if !matches!(k.key.as_str(), "up" | "down") {
+            self.preferred_x = None;
+        }
         let command = (k.modifiers.platform || k.modifiers.control) && !k.modifiers.alt;
         let selected = self.selection();
-        if command && matches!(k.key.as_str(), "c" | "x" | "v") && cx.uses_native_clipboard_events()
+        if (command && matches!(k.key.as_str(), "c" | "x") && self.obscured())
+            || self.read_only
+                && (matches!(k.key.as_str(), "backspace" | "delete")
+                    || command && matches!(k.key.as_str(), "x" | "v" | "z" | "y"))
+        {
+            cx.stop_propagation();
+            window.prevent_default();
+            return;
+        }
+        if command && matches!(k.key.as_str(), "z" | "y") {
+            self.restore(k.modifiers.shift || k.key == "y", window, cx);
+            cx.stop_propagation();
+            window.prevent_default();
+            return;
+        }
+        if command
+            && !from_menu
+            && !self.read_only
+            && matches!(k.key.as_str(), "c" | "x" | "v")
+            && cx.uses_native_clipboard_events()
         {
             // Let the browser deliver its ClipboardEvent during this gesture.
             return;
         }
+        let by_word = k.modifiers.control || k.modifiers.alt;
         let left = || {
+            if by_word {
+                return self.text[..self.cursor]
+                    .unicode_word_indices()
+                    .next_back()
+                    .map_or(0, |(i, _)| i);
+            }
             self.text[..self.cursor]
                 .grapheme_indices(true)
                 .next_back()
                 .map_or(0, |(i, _)| i)
         };
         let right = || {
+            if by_word {
+                return self.text[self.cursor..]
+                    .unicode_word_indices()
+                    .next()
+                    .map_or(self.text.len(), |(i, word)| self.cursor + i + word.len());
+            }
             self.cursor
                 + self.text[self.cursor..]
                     .graphemes(true)
@@ -70,14 +202,19 @@ impl Field {
         };
         match k.key.as_str() {
             "backspace" | "delete" => {
-                if selected.is_empty() {
-                    self.anchor = if k.key == "backspace" {
-                        left()
-                    } else {
-                        right()
-                    };
+                let bytes = if !selected.is_empty() {
+                    selected
+                } else if k.key == "backspace" {
+                    left()..self.cursor
+                } else {
+                    self.cursor..right()
+                };
+                if !bytes.is_empty() {
+                    self.replace_text_in_range(Some(self.units(bytes)), "", window, cx);
                 }
-                self.replace_text_in_range(None, "", window, cx);
+                window.prevent_default();
+                cx.stop_propagation();
+                return;
             }
             "a" if command => {
                 self.anchor = 0;
@@ -114,14 +251,35 @@ impl Field {
                 cx.stop_propagation();
                 return;
             }
+            "up" | "down" if self.configuration.multiline => {
+                if let Some(layout) = &self.layout {
+                    self.cursor =
+                        layout.vertical(self.cursor, &mut self.preferred_x, k.key == "down");
+                    if !k.modifiers.shift {
+                        self.anchor = self.cursor;
+                    }
+                }
+            }
             "left" | "right" | "home" | "end" => {
+                let end = matches!(k.key.as_str(), "end" | "right");
                 self.cursor = match k.key.as_str() {
-                    "home" => 0,
-                    "end" => self.text.len(),
-                    "left" if !k.modifiers.shift && !selected.is_empty() => selected.start,
-                    "right" if !k.modifiers.shift && !selected.is_empty() => selected.end,
-                    "left" => left(),
-                    _ => right(),
+                    "left" | "right"
+                        if !k.modifiers.platform && !k.modifiers.shift && !selected.is_empty() =>
+                    {
+                        if end {
+                            selected.end
+                        } else {
+                            selected.start
+                        }
+                    }
+                    "left" if !k.modifiers.platform => left(),
+                    "right" if !k.modifiers.platform => right(),
+                    _ if self.configuration.multiline && !by_word => self
+                        .layout
+                        .as_ref()
+                        .map_or(self.cursor, |layout| layout.row_edge(self.cursor, end)),
+                    _ if end => self.text.len(),
+                    _ => 0,
                 };
                 if !k.modifiers.shift {
                     self.anchor = self.cursor;
@@ -129,10 +287,9 @@ impl Field {
             }
             _ => return,
         }
-        self.clipboard_revision += 1;
-        window.notify_text_selection_changed(&self.focus);
+        self.selection_changed(window, cx);
+        window.prevent_default();
         cx.stop_propagation();
-        cx.notify();
     }
 
     // A delayed permission prompt may outlive the selection or even the field.
@@ -170,13 +327,72 @@ impl Field {
     }
 
     fn index_at(&self, position: Point<Pixels>) -> Option<usize> {
-        let (origin, line) = self.layout.as_ref()?;
-        (line.text.as_ref() == self.text.as_str())
-            .then(|| line.closest_index_for_x(position.x - origin.x))
+        if self.text.is_empty() {
+            return Some(0);
+        }
+        let index = self.layout.as_ref()?.index_at(position);
+        if self.obscured() {
+            return Some(
+                self.text
+                    .char_indices()
+                    .nth(index / "•".len())
+                    .map_or(self.text.len(), |(i, _)| i),
+            );
+        }
+        Some(index)
+    }
+
+    fn selection_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.reveal = true;
+        self.clipboard_revision += 1;
+        window.notify_text_selection_changed(&self.focus);
+        cx.notify();
     }
 }
 
 impl EntityInputHandler for Field {
+    fn accepts_text_input(&self, _: &mut Window, _: &mut Context<Self>) -> bool {
+        !self.read_only
+    }
+
+    fn perform_input_action(
+        &mut self,
+        action: TextInputAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.read_only || self.marked.is_some() {
+            return false;
+        }
+        match action {
+            TextInputAction::Next | TextInputAction::Previous => return false,
+            TextInputAction::Unspecified | TextInputAction::Enter
+                if self.configuration.multiline =>
+            {
+                self.replace_text_in_range(None, "\n", window, cx);
+            }
+            _ => {
+                if let Some(submit) = &self.submit {
+                    submit(&self.text, window, cx);
+                }
+                if self.focus.is_focused(window)
+                    && matches!(action, TextInputAction::Done | TextInputAction::Unspecified)
+                {
+                    window.dismiss_virtual_keyboard();
+                }
+            }
+        }
+        true
+    }
+
+    fn text_input_configuration(
+        &mut self,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> crate::TextInputConfiguration {
+        self.configuration.clone()
+    }
+
     fn text_for_range(
         &mut self,
         units: Range<usize>,
@@ -216,11 +432,13 @@ impl EntityInputHandler for Field {
         cx: &mut Context<Self>,
     ) {
         let range = self.bytes(range);
-        self.clipboard_revision += 1;
+        if self.anchor == range.start && self.cursor == range.end {
+            return;
+        }
         self.anchor = range.start;
         self.cursor = range.end;
-        window.notify_text_selection_changed(&self.focus);
-        cx.notify();
+        self.preferred_x = None;
+        self.selection_changed(window, cx);
     }
     fn marked_text_range(&self, _: &mut Window, _: &mut Context<Self>) -> Option<Range<usize>> {
         self.marked.clone().map(|range| self.units(range))
@@ -238,8 +456,10 @@ impl EntityInputHandler for Field {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.replace_and_mark_text_in_range(range, text, None, window, cx);
-        self.marked = None;
+        if !self.read_only {
+            self.replace_and_mark_text_in_range(range, text, None, window, cx);
+            self.marked = None;
+        }
     }
     fn replace_and_mark_text_in_range(
         &mut self,
@@ -249,14 +469,39 @@ impl EntityInputHandler for Field {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.read_only {
+            return;
+        }
+        self.reveal = true;
+        self.preferred_x = None;
+        let composing = self.marked.is_some();
         let range = range
             .map(|r| self.bytes(r))
             .or_else(|| self.marked.take())
             .unwrap_or_else(|| self.selection());
         let start = range.start;
-        let text = text.replace(['\n', '\r'], " ");
+        let text = normalize(text, self.configuration.multiline);
         self.clipboard_revision += 1;
-        self.text.replace_range(range, &text);
+        let changed = self.text[range.clone()] != text;
+        if !composing && changed {
+            self.redo.clear();
+            if self.obscured() || self.text.len() > 1_048_576 {
+                self.undo.clear();
+            } else {
+                self.undo.push_back(self.snapshot());
+                let mut bytes = self.undo.iter().map(|s| s.0.len()).sum::<usize>();
+                while self.undo.len() > 64 || bytes > 1_048_576 {
+                    if let Some(old) = self.undo.pop_front() {
+                        bytes -= old.0.len()
+                    } else {
+                        break;
+                    }
+                }
+            }
+        }
+        if changed {
+            self.text.replace_range(range, &text);
+        }
         self.marked = (!text.is_empty()).then_some(start..start + text.len());
         self.anchor = start
             + selection
@@ -264,34 +509,37 @@ impl EntityInputHandler for Field {
                 .map_or(text.len(), |r| byte_at(&text, r.start));
         self.cursor = start + selection.map_or(text.len(), |r| byte_at(&text, r.end));
         self.layout = None;
-        (self.edit)(self.text.clone(), cx);
+        if changed {
+            (self.edit)(self.text.clone(), cx);
+        }
         window.notify_text_input_changed(&self.focus);
         cx.notify();
     }
     fn bounds_for_range(
         &mut self,
         units: Range<usize>,
-        bounds: Bounds<Pixels>,
+        _: Bounds<Pixels>,
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
-        let (origin, line) = self.layout.as_ref()?;
-        let range = self.bytes(units);
-        let (a, b) = (line.x_for_index(range.start), line.x_for_index(range.end));
-        Some(Bounds::from_corners(
-            point(origin.x + a.min(b), bounds.top()),
-            point(origin.x + a.max(b), bounds.bottom()),
-        ))
+        let layout = self.layout.as_ref()?;
+        let r = self.bytes(units);
+        Some(layout.first_rect(self.display_index(r.start)..self.display_index(r.end)))
     }
+
     fn selection_bounds_for_range(
         &mut self,
-        range: Range<usize>,
-        bounds: Bounds<Pixels>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
+        units: Range<usize>,
+        _: Bounds<Pixels>,
+        _: &mut Window,
+        _: &mut Context<Self>,
     ) -> Vec<Bounds<Pixels>> {
-        self.bounds_for_range(range, bounds, window, cx)
-            .into_iter()
+        let Some(layout) = &self.layout else {
+            return Vec::new();
+        };
+        let r = self.bytes(units);
+        layout
+            .rects(self.display_index(r.start)..self.display_index(r.end))
             .collect()
     }
     fn character_index_for_point(
@@ -305,8 +553,87 @@ impl EntityInputHandler for Field {
     }
 }
 
-/// A controlled single-line editor. Give each editor a stable element ID.
-/// The host sends edits through the same input handler on every platform.
+/// A controlled editor with a stable element ID. The edit callback should
+/// update the value supplied by the next render.
+#[derive(crate::IntoElement)]
+pub struct TextField {
+    id: crate::ElementId,
+    value: String,
+    placeholder: String,
+    configuration: TextInputConfiguration,
+    focus: Option<FocusHandle>,
+    read_only: bool,
+    disabled: bool,
+    edit: Edit,
+    submit: Option<Submit>,
+}
+
+impl TextField {
+    /// Create a single-line field. Size it using its parent container.
+    pub fn new(
+        id: impl Into<crate::ElementId>,
+        value: String,
+        edit: impl Fn(String, &mut App) + 'static,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            value,
+            edit: Box::new(edit),
+            placeholder: String::new(),
+            configuration: Default::default(),
+            focus: None,
+            submit: None,
+            read_only: false,
+            disabled: false,
+        }
+    }
+
+    /// Text displayed when the value is empty.
+    pub fn placeholder(mut self, text: impl Into<String>) -> Self {
+        self.placeholder = text.into();
+        self
+    }
+
+    /// Replace all input settings, including multiline behavior.
+    pub fn configuration(mut self, configuration: TextInputConfiguration) -> Self {
+        self.configuration = configuration;
+        self
+    }
+
+    /// Wrap long lines and insert line breaks on Enter. Passwords stay single-line.
+    pub fn multiline(mut self, multiline: bool) -> Self {
+        self.configuration.multiline = multiline;
+        self
+    }
+
+    /// Use an application-owned handle for programmatic focus and tab order.
+    pub fn track_focus(mut self, handle: &FocusHandle) -> Self {
+        self.focus = Some(handle.clone());
+        self
+    }
+
+    /// Allow selection and copying without editing or opening a keyboard.
+    /// Read-only fields are skipped during form navigation.
+    pub fn read_only(mut self, read_only: bool) -> Self {
+        self.read_only = read_only;
+        self
+    }
+
+    /// Exclude the field from focus, pointer, accessibility and editing actions.
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Handle confirmation, including Done, Search, Go and Send. Navigation
+    /// and inserting a line break do not call this callback.
+    pub fn on_submit(mut self, submit: impl Fn(&str, &mut Window, &mut App) + 'static) -> Self {
+        self.submit = Some(Box::new(submit));
+        self
+    }
+}
+
+/// A controlled single-line editor. Use [`TextField`] for submit callbacks and explicit focus.
 pub fn input(
     id: impl Into<crate::ElementId>,
     value: String,
@@ -315,13 +642,37 @@ pub fn input(
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
-    let id = id.into();
-    let editor = window.use_keyed_state(id.clone(), cx, |window, cx: &mut Context<Field>| {
-        let focus = cx.focus_handle();
-        cx.on_blur(&focus, window, |field, _, _| field.clipboard_revision += 1)
-            .detach();
-        Field {
+    TextField::new(id, value, edit)
+        .placeholder(placeholder)
+        .render(window, cx)
+}
+
+/// A controlled field with keyboard, editing and confirmation preferences.
+pub fn input_with_configuration(
+    id: impl Into<crate::ElementId>,
+    value: String,
+    placeholder: String,
+    configuration: TextInputConfiguration,
+    edit: impl Fn(String, &mut App) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement {
+    TextField::new(id, value, edit)
+        .placeholder(placeholder)
+        .configuration(configuration)
+        .render(window, cx)
+}
+
+impl Field {
+    fn new(focus: FocusHandle) -> Self {
+        Self {
             text: String::new(),
+            configuration: Default::default(),
+            undo: Default::default(),
+            redo: Vec::new(),
+            dragging: false,
+            handle_drag: false,
+            menu: None,
             cursor: 0,
             anchor: 0,
             marked: None,
@@ -329,224 +680,407 @@ pub fn input(
             layout: None,
             edit: Box::new(|_, _| {}),
             clipboard_revision: 0,
+            preferred_x: None,
+            reveal: true,
+            scroll: Point::default(),
+            read_only: false,
+            submit: None,
+            blur_subscription: None,
         }
-    });
-    let focus = editor.update(cx, |field, _| {
-        field.edit = Box::new(edit);
-        if field.text != value {
-            field.clipboard_revision += 1;
-            field.cursor = value.len();
-            field.anchor = value.len();
-            field.marked = None;
-            field.layout = None;
-            field.text = value;
-            window.notify_text_input_changed(&field.focus);
+    }
+
+    fn end_session(&mut self) {
+        self.clipboard_revision += 1;
+        self.marked = None;
+        self.preferred_x = None;
+        self.menu = None;
+        self.dragging = false;
+        self.handle_drag = false;
+    }
+}
+
+impl RenderOnce for TextField {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Self {
+            id,
+            value,
+            placeholder,
+            mut configuration,
+            focus: requested_focus,
+            disabled,
+            read_only,
+            edit,
+            submit,
+        } = self;
+        if configuration.purpose == crate::TextInputPurpose::Password {
+            configuration.autocorrect = false;
+            configuration.suggestions = false;
+            configuration.multiline = false;
+            configuration.autocapitalize = crate::Autocapitalize::None;
         }
-        field.focus.clone()
-    });
-    div()
-        .id(id)
-        .size_full()
-        .overflow_hidden()
-        .track_focus(&focus)
-        .cursor(CursorStyle::IBeam)
-        .role(accesskit::Role::TextInput)
-        .aria_label(placeholder.clone())
-        .aria_value(editor.read(cx).text.clone())
-        .on_key_down(window.listener_for(&editor, Field::key))
-        .on_mouse_down(
-            MouseButton::Left,
-            window.listener_for(&editor, |field, e: &MouseDownEvent, window, cx| {
-                window.focus(&field.focus, cx);
-                window.request_virtual_keyboard();
-                field.clipboard_revision += 1;
-                field.cursor = field.index_at(e.position).unwrap_or(field.text.len());
-                if !e.modifiers.shift {
-                    field.anchor = field.cursor;
-                }
-                window.notify_text_selection_changed(&field.focus);
-                cx.notify();
-            }),
-        )
-        .child(
-            canvas(
-                |_, _, _| (),
-                move |bounds, _, window, cx| {
-                    window.handle_input(
-                        &focus,
-                        ElementInputHandler::new(bounds, editor.clone()),
-                        cx,
-                    );
-                    let field = editor.read(cx);
-                    let style = window.text_style();
-                    let shown = if field.text.is_empty() {
-                        &placeholder
-                    } else {
-                        &field.text
-                    };
-                    let mut run = style.to_run(shown.len());
-                    if field.text.is_empty() {
-                        run.color = rgb(0x888888).into();
-                    }
-                    let font = style.font_size.to_pixels(window.rem_size());
-                    let line =
-                        window
-                            .text_system()
-                            .shape_line(shown.clone().into(), font, &[run], None);
-                    let caret = line.x_for_index(field.cursor);
-                    let offset = (caret - bounds.size.width + px(2.)).max(px(0.));
-                    let origin = bounds.origin - point(offset, px(0.));
-                    if focus.is_focused(window) {
-                        let start = line.x_for_index(field.anchor);
-                        window.paint_quad(fill(
-                            Bounds::new(
-                                point(origin.x + start.min(caret), origin.y),
-                                size((start - caret).abs().max(px(1.)), bounds.size.height),
-                            ),
-                            if start == caret {
-                                rgba(0x165de8ff)
-                            } else {
-                                rgba(0x165de844)
-                            },
-                        ));
-                    }
-                    if let Err(err) = line.paint(
-                        origin,
-                        bounds.size.height,
-                        TextAlign::Left,
-                        None,
-                        window,
-                        cx,
-                    ) {
-                        log::error!("Could not draw input text: {err}");
-                    }
-                    editor.update(cx, |field, _| field.layout = Some((origin, line)));
-                },
+        let value = if value.contains('\r') || (!configuration.multiline && value.contains('\n')) {
+            normalize(&value, configuration.multiline).into_owned()
+        } else {
+            value
+        };
+        let editor = window.use_keyed_state(id.clone(), cx, |_, cx| {
+            Field::new(
+                requested_focus
+                    .clone()
+                    .unwrap_or_else(|| cx.focus_handle().tab_stop(true)),
             )
-            .size_full(),
-        )
+        });
+        let focus = editor.update(cx, |field, cx| {
+            if let Some(handle) = requested_focus {
+                if handle.id != field.focus.id {
+                    field.end_session();
+                    field.blur_subscription = None;
+                }
+                field.focus = handle;
+            }
+            if field.blur_subscription.is_none() {
+                field.blur_subscription = Some(cx.on_blur(&field.focus, window, |field, _, cx| {
+                    field.end_session();
+                    cx.notify();
+                }));
+            }
+            field.edit = edit;
+            field.submit = submit;
+            let readonly = read_only || disabled;
+            if field.text != value
+                || field.configuration.purpose != configuration.purpose
+                || field.configuration.multiline != configuration.multiline
+                || field.read_only != readonly
+            {
+                field.end_session();
+                field.undo.clear();
+                field.redo.clear();
+                field.layout = None;
+                field.reveal = true;
+                if field.text != value {
+                    field.cursor = value.len();
+                    field.anchor = value.len();
+                    field.text = value;
+                }
+                window.notify_text_input_changed(&field.focus);
+            }
+            field.read_only = readonly;
+            field.configuration = configuration;
+            field.focus.clone()
+        });
+        if disabled && focus.is_focused(window) {
+            window.blur(cx);
+        }
+        let menu = editor
+            .read(cx)
+            .menu
+            .filter(|_| focus.is_focused(window))
+            .map(|at| {
+                let zh = window
+                    .system_preferences()
+                    .locale
+                    .is_some_and(|s| s.starts_with("zh"));
+                let field = editor.read(cx);
+                let clipboard = window.capability_status(crate::WindowCapabilities::CLIPBOARD)
+                    == crate::CapabilityStatus::Available;
+                let copy = clipboard && !field.obscured() && !field.selection().is_empty();
+                let actions = [
+                    ("a", "Select all", "全选", !field.text.is_empty()),
+                    ("c", "Copy", "复制", copy),
+                    ("x", "Cut", "剪切", copy && !field.read_only),
+                    ("v", "Paste", "粘贴", clipboard && !field.read_only),
+                ];
+                let mut menu = div()
+                    .flex()
+                    .rounded(px(8.))
+                    .bg(rgb(0x232323))
+                    .text_color(rgb(0xffffff))
+                    .text_size(px(14.));
+                for (key, en, cn, available) in actions {
+                    if !available {
+                        continue;
+                    }
+                    let label = if zh { cn } else { en };
+                    let action = div()
+                        .id(key)
+                        .role(accesskit::Role::Button)
+                        .aria_label(label)
+                        .child(label)
+                        .px(px(10.))
+                        .py(px(12.))
+                        .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                            window.prevent_default();
+                            cx.stop_propagation();
+                        })
+                        .on_click(window.listener_for(&editor, move |field, _, window, cx| {
+                            let stroke = crate::Keystroke {
+                                key: key.to_owned(),
+                                key_char: None,
+                                modifiers: crate::Modifiers {
+                                    control: true,
+                                    ..Default::default()
+                                },
+                            };
+                            field.command(&stroke, true, window, cx);
+                            cx.stop_propagation();
+                        }));
+                    menu = menu.child(action);
+                }
+                crate::deferred(
+                    crate::anchored()
+                        .position(at)
+                        .anchor(crate::Anchor::BottomLeft)
+                        .snap_to_window()
+                        .child(menu),
+                )
+                .priority(1)
+            });
+        let selection_target = editor.clone();
+        let value_target = editor.clone();
+        let run = window
+            .is_a11y_active()
+            .then(|| {
+                let field = editor.read(cx);
+                (!field.obscured()).then(|| {
+                    (
+                        field.text.clone(),
+                        field.text[..field.anchor].chars().count(),
+                        field.text[..field.cursor].chars().count(),
+                    )
+                })
+            })
+            .flatten();
+        div()
+            .id(id)
+            .size_full()
+            .overflow_hidden()
+            .when(!disabled, |el| {
+                el.track_focus(&focus).cursor(CursorStyle::IBeam)
+            })
+            .when(read_only, |mut el| {
+                el.interactivity().skip_tab_stop = true;
+                el
+            })
+            .aria_disabled(disabled)
+            .role(if editor.read(cx).obscured() {
+                accesskit::Role::PasswordInput
+            } else if editor.read(cx).configuration.multiline {
+                accesskit::Role::MultilineTextInput
+            } else {
+                accesskit::Role::TextInput
+            })
+            .aria_label(placeholder.clone())
+            .aria_value(editor.read(cx).display_text())
+            .a11y_synthetic_children(move |tree| {
+                let Some((text, anchor, cursor)) = run else {
+                    return;
+                };
+                let id = tree.synthetic_node_id("text");
+                let mut node = accesskit::Node::new(accesskit::Role::TextRun);
+                node.set_character_lengths(
+                    text.chars()
+                        .map(|ch| ch.len_utf8() as u8)
+                        .collect::<Vec<_>>(),
+                );
+                node.set_value(text);
+                let position = |character_index| accesskit::TextPosition {
+                    node: id,
+                    character_index,
+                };
+                if tree.push_child(id, node) {
+                    tree.parent_node()
+                        .set_text_selection(accesskit::TextSelection {
+                            anchor: position(anchor),
+                            focus: position(cursor),
+                        });
+                }
+            })
+            .when(!disabled && !read_only, |el| {
+                el.on_a11y_action(accesskit::Action::SetValue, move |data, window, cx| {
+                    if let Some(accesskit::ActionData::Value(value)) = data {
+                        value_target.update(cx, |field, cx| {
+                            window.focus(&field.focus, cx);
+                            let all = 0..field.text.encode_utf16().count();
+                            field.replace_text_in_range(Some(all), value, window, cx);
+                        })
+                    }
+                })
+            })
+            .when(!disabled && !editor.read(cx).obscured(), |el| {
+                el.on_a11y_action(
+                    accesskit::Action::SetTextSelection,
+                    move |data, window, cx| {
+                        if let Some(accesskit::ActionData::SetTextSelection(range)) = data {
+                            selection_target.update(cx, |field, cx| {
+                                if field.obscured() {
+                                    return;
+                                }
+                                let offset = |index| {
+                                    field
+                                        .text
+                                        .char_indices()
+                                        .nth(index)
+                                        .map_or(field.text.len(), |(byte, _)| byte)
+                                };
+                                field.anchor = offset(range.anchor.character_index);
+                                field.cursor = offset(range.focus.character_index);
+                                window.focus(&field.focus, cx);
+                                field.preferred_x = None;
+                                field.selection_changed(window, cx);
+                            })
+                        }
+                    },
+                )
+            })
+            .children(menu)
+            .on_scroll(window.listener_for(&editor, Field::scroll_by))
+            .when(!disabled, |el| {
+                el.on_key_down(window.listener_for(&editor, Field::key))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        window.listener_for(&editor, |field, e: &MouseDownEvent, window, cx| {
+                            window.focus(&field.focus, cx);
+                            field.dragging = true;
+                            field.menu = None;
+                            if !field.read_only {
+                                window.request_virtual_keyboard();
+                            }
+                            field.preferred_x = None;
+                            field.reveal = true;
+                            field.clipboard_revision += 1;
+                            field.cursor = field.index_at(e.position).unwrap_or(field.text.len());
+                            if !e.modifiers.shift {
+                                field.anchor = field.cursor;
+                            }
+                            window.notify_text_selection_changed(&field.focus);
+                            cx.notify();
+                        }),
+                    )
+                    .on_mouse_move(window.listener_for(
+                        &editor,
+                        |field, e: &crate::MouseMoveEvent, window, cx| {
+                            if field.dragging && e.dragging() {
+                                field.drag_to(e.position, window, cx);
+                            }
+                        },
+                    ))
+                    .on_mouse_up(
+                        MouseButton::Left,
+                        window.listener_for(&editor, |field, _, _, _| field.dragging = false),
+                    )
+                    .on_mouse_up_out(
+                        MouseButton::Left,
+                        window.listener_for(&editor, |field, _, _, _| field.dragging = false),
+                    )
+            })
+            .child(
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, _, window, cx| {
+                        if !disabled && !read_only {
+                            window.handle_input(
+                                &focus,
+                                ElementInputHandler::new(bounds, editor.clone()),
+                                cx,
+                            );
+                        }
+                        editor.update(cx, |field, cx| {
+                            field.paint(bounds, &placeholder, window, cx)
+                        });
+                        let current = editor.clone();
+                        if disabled {
+                            return;
+                        }
+                        window.on_mouse_event(
+                            move |event: &crate::LongPressEvent, phase, window, cx| {
+                                if !phase.bubble() || !bounds.contains(&event.start_position) {
+                                    return;
+                                }
+                                current.update(cx, |field, cx| {
+                                    if event.phase == crate::TouchPhase::Started {
+                                        window.focus(&field.focus, cx);
+                                        if !field.read_only {
+                                            window.request_virtual_keyboard();
+                                        }
+                                        let i = field.index_at(event.position).unwrap_or(0);
+                                        let word = field
+                                            .text
+                                            .split_word_bound_indices()
+                                            .find(|(start, s)| *start <= i && i < start + s.len());
+                                        let (start, len) = word
+                                            .map(|(start, s)| (start, s.len()))
+                                            .unwrap_or((0, field.text.len()));
+                                        field.anchor = start;
+                                        field.cursor = start + len;
+                                        field.menu =
+                                            Some(point(event.position.x, bounds.top() - px(6.)));
+                                        field.clipboard_revision += 1;
+                                        window.notify_text_selection_changed(&field.focus);
+                                        window.prevent_default();
+                                        cx.notify();
+                                    } else if event.phase == crate::TouchPhase::Moved {
+                                        field.drag_to(event.position, window, cx);
+                                    }
+                                });
+                            },
+                        );
+                        let field = editor.read(cx);
+                        if focus.is_focused(window)
+                            && (!field.selection().is_empty() || field.handle_drag)
+                            && window.last_input_was_touch()
+                        {
+                            let Some(layout) = &field.layout else { return };
+                            let a = layout.handle(field.display_index(field.anchor));
+                            let b = layout.handle(field.display_index(field.cursor));
+                            for position in [a, b] {
+                                window.paint_quad(fill(
+                                    Bounds::new(
+                                        position - point(px(4.), px(4.)),
+                                        size(px(8.), px(8.)),
+                                    ),
+                                    rgb(0x165de8),
+                                ));
+                            }
+                            let current = editor.clone();
+                            window.on_mouse_event(
+                                move |event: &crate::TouchDragEvent, phase, window, cx| {
+                                    if !phase.bubble() {
+                                        return;
+                                    }
+                                    current.update(cx, |field, cx| {
+                                        if event.phase == crate::TouchPhase::Started {
+                                            let p = event.start_position;
+                                            let distance = |q: Point<Pixels>| {
+                                                (p.x - q.x).abs().max((p.y - q.y).abs())
+                                            };
+                                            let (da, db) = (distance(a), distance(b));
+                                            field.handle_drag =
+                                                bounds.contains(&p) && da.min(db) < px(14.);
+                                            if field.handle_drag {
+                                                if da < db {
+                                                    std::mem::swap(
+                                                        &mut field.anchor,
+                                                        &mut field.cursor,
+                                                    );
+                                                }
+                                                window.prevent_default();
+                                            }
+                                        } else if field.handle_drag {
+                                            field.drag_to(event.position, window, cx);
+                                            if event.phase != crate::TouchPhase::Moved {
+                                                field.handle_drag = false;
+                                            }
+                                        }
+                                    });
+                                },
+                            );
+                        }
+                    },
+                )
+                .size_full(),
+            )
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{Modifiers, TestAppContext};
-
-    #[derive(Default)]
-    struct Form {
-        name: String,
-        selected: bool,
-    }
-    impl Render for Form {
-        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            let view = cx.entity().downgrade();
-            let editor = input(
-                "name",
-                self.name.clone(),
-                "Name".into(),
-                move |name, cx| {
-                    let _ = view.update(cx, |form, cx| {
-                        form.name = name;
-                        cx.notify();
-                    });
-                },
-                window,
-                cx,
-            );
-            div()
-                .size_full()
-                .flex()
-                .flex_col()
-                .child(div().w(px(240.)).h(px(48.)).child(editor))
-                .child(
-                    div()
-                        .id("toggle")
-                        .w(px(60.))
-                        .h(px(44.))
-                        .on_click(cx.listener(|form, _, _, cx| {
-                            form.selected = !form.selected;
-                            cx.notify()
-                        })),
-                )
-        }
-    }
-    #[maui::test]
-    fn clipboard_shortcuts_edit_the_selection_once(cx: &mut TestAppContext) {
-        let (root, cx) = cx.add_window_view(|_, _| Form::default());
-        cx.run_until_parked();
-        cx.simulate_click(point(px(20.), px(22.)), Modifiers::none());
-        cx.simulate_input("中文🦀");
-        cx.simulate_keystrokes("ctrl-a ctrl-c");
-        cx.update(|_, cx| {
-            assert_eq!(root.read(cx).name, "中文🦀");
-            assert_eq!(
-                cx.read_from_clipboard().unwrap().text().as_deref(),
-                Some("中文🦀")
-            );
-        });
-        cx.simulate_keystrokes("ctrl-x");
-        cx.update(|_, cx| assert!(root.read(cx).name.is_empty()));
-        cx.simulate_keystrokes("ctrl-v");
-        cx.update(|_, cx| assert_eq!(root.read(cx).name, "中文🦀"));
-    }
-
-    #[maui::test]
-    fn clipboard_edits_require_success_and_the_original_selection(cx: &mut TestAppContext) {
-        let (_root, cx) = cx.add_window_view(|_, _| Form::default());
-        cx.run_until_parked();
-        cx.simulate_click(point(px(20.), px(22.)), Modifiers::none());
-        let field = cx.update(|window, cx| {
-            let focus = window.focused(cx).unwrap();
-            cx.new(|_| Field {
-                text: "hello".into(),
-                focus,
-                anchor: 0,
-                cursor: 5,
-                edit: Box::new(|_, _| {}),
-                marked: None,
-                layout: None,
-                clipboard_revision: 0,
-            })
-        });
-        for (result, move_cursor, expected) in [
-            (
-                Err(crate::ClipboardError::Denied("user".into())),
-                false,
-                "hello",
-            ),
-            (Ok(Some(String::new())), true, "hello"),
-            (Ok(Some("🦀".into())), false, "hello🦀"),
-        ] {
-            let (tx, rx) = futures::channel::oneshot::channel();
-            cx.update(|window, cx| {
-                field.update(cx, |field, cx| {
-                    field.clipboard_edit(async move { rx.await.unwrap() }, window, cx);
-                    if move_cursor {
-                        field.set_selected_text_range(5..5, window, cx);
-                    }
-                })
-            });
-            tx.send(result).unwrap();
-            cx.run_until_parked();
-            cx.update(|_, cx| assert_eq!(field.read(cx).text, expected));
-        }
-    }
-
-    #[maui::test]
-    fn form_preserves_text_focus_and_routes_taps(cx: &mut TestAppContext) {
-        let (root, cx) = cx.add_window_view(|_, _| Form::default());
-        cx.run_until_parked();
-        cx.simulate_click(point(px(20.), px(22.)), Modifiers::none());
-        cx.simulate_input("中文");
-        cx.simulate_input("🦀");
-        cx.simulate_keystrokes("backspace");
-        cx.simulate_input("👍");
-        cx.simulate_click(point(px(20.), px(64.)), Modifiers::none());
-        cx.run_until_parked();
-        cx.update(|_, cx| {
-            let form = root.read(cx);
-            assert_eq!(form.name, "中文👍");
-            assert!(form.selected);
-        });
-    }
-}
+mod tests;

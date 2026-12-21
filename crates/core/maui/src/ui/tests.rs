@@ -1,0 +1,413 @@
+use super::*;
+use crate::{Modifiers, TestAppContext};
+
+#[derive(Default)]
+struct Form {
+    name: String,
+    selected: bool,
+}
+impl Render for Form {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = cx.entity().downgrade();
+        let editor = input(
+            "name",
+            self.name.clone(),
+            "Name".into(),
+            move |name, cx| {
+                let _ = view.update(cx, |form, cx| {
+                    form.name = name;
+                    cx.notify();
+                });
+            },
+            window,
+            cx,
+        );
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(div().w(px(240.)).h(px(48.)).child(editor))
+            .child(
+                div()
+                    .id("toggle")
+                    .w(px(60.))
+                    .h(px(44.))
+                    .on_click(cx.listener(|form, _, _, cx| {
+                        form.selected = !form.selected;
+                        cx.notify()
+                    })),
+            )
+    }
+}
+#[maui::test]
+fn native_composition_undo_and_mid_string_edits(cx: &mut TestAppContext) {
+    use crate::HostEdit;
+    let (root, cx) = cx.add_window_view(|_, _| Form::default());
+    cx.run_until_parked();
+    cx.simulate_click(point(px(20.), px(22.)), Modifiers::none());
+    cx.simulate_input("🦀");
+    let mut handler = cx.update(|w, _| w.platform_window.take_input_handler().unwrap());
+    let apply = |h: &mut crate::PlatformInputHandler, text: &str, cursor, mark| {
+        HostEdit {
+            text: text.into(),
+            start: cursor,
+            end: cursor,
+            mark,
+        }
+        .apply(h)
+    };
+    assert!(!apply(&mut handler, "🦀", 1, None));
+    assert!(apply(&mut handler, "ni🦀", 2, Some([0, 2])));
+    assert!(apply(&mut handler, "你好🦀", 2, Some([0, 2])));
+    assert!(apply(&mut handler, "你🦀", 1, None));
+    assert_eq!(handler.selected_text_range(false).unwrap().range, 1..1);
+    assert!(handler.marked_text_range().is_none());
+    cx.update(|w, cx| {
+        w.platform_window.set_input_handler(handler);
+        assert_eq!(root.read(cx).name, "你🦀");
+    });
+    cx.simulate_keystrokes("ctrl-z");
+    cx.update(|_, cx| assert_eq!(root.read(cx).name, "🦀"));
+}
+
+#[maui::test]
+fn undo_redo_preserves_multibyte_selections(cx: &mut TestAppContext) {
+    let (root, cx) = cx.add_window_view(|_, _| Form::default());
+    cx.run_until_parked();
+    cx.simulate_click(point(px(20.), px(22.)), Modifiers::none());
+    cx.simulate_input("中文🦀");
+    cx.simulate_keystrokes("ctrl-a");
+    cx.simulate_input("新");
+    cx.simulate_keystrokes("ctrl-z");
+    cx.update(|_, cx| assert_eq!(root.read(cx).name, "中文🦀"));
+    cx.simulate_keystrokes("ctrl-shift-z");
+    cx.update(|_, cx| assert_eq!(root.read(cx).name, "新"));
+}
+#[maui::test]
+fn clipboard_shortcuts_edit_the_selection_once(cx: &mut TestAppContext) {
+    let (root, cx) = cx.add_window_view(|_, _| Form::default());
+    cx.run_until_parked();
+    cx.simulate_click(point(px(20.), px(22.)), Modifiers::none());
+    cx.simulate_input("中文🦀");
+    cx.simulate_keystrokes("ctrl-a ctrl-c");
+    cx.update(|_, cx| {
+        assert_eq!(root.read(cx).name, "中文🦀");
+        assert_eq!(
+            cx.read_from_clipboard().unwrap().text().as_deref(),
+            Some("中文🦀")
+        );
+    });
+    cx.simulate_keystrokes("ctrl-x");
+    cx.update(|_, cx| assert!(root.read(cx).name.is_empty()));
+    cx.simulate_keystrokes("ctrl-v");
+    cx.update(|_, cx| assert_eq!(root.read(cx).name, "中文🦀"));
+}
+
+#[maui::test]
+fn clipboard_edits_require_success_and_the_original_selection(cx: &mut TestAppContext) {
+    let (_root, cx) = cx.add_window_view(|_, _| Form::default());
+    cx.run_until_parked();
+    cx.simulate_click(point(px(20.), px(22.)), Modifiers::none());
+    let field = cx.update(|window, cx| {
+        let focus = window.focused(cx).unwrap();
+        cx.new(|_| Field {
+            text: "hello".into(),
+            cursor: 5,
+            ..Field::new(focus)
+        })
+    });
+    for (result, move_cursor, expected) in [
+        (
+            Err(crate::ClipboardError::Denied("user".into())),
+            false,
+            "hello",
+        ),
+        (Ok(Some(String::new())), true, "hello"),
+        (Ok(Some("🦀".into())), false, "hello🦀"),
+    ] {
+        let (tx, rx) = futures::channel::oneshot::channel();
+        cx.update(|window, cx| {
+            field.update(cx, |field, cx| {
+                field.clipboard_edit(async move { rx.await.unwrap() }, window, cx);
+                if move_cursor {
+                    field.set_selected_text_range(5..5, window, cx);
+                }
+            })
+        });
+        tx.send(result).unwrap();
+        cx.run_until_parked();
+        cx.update(|_, cx| assert_eq!(field.read(cx).text, expected));
+    }
+}
+
+#[maui::test]
+fn form_preserves_text_focus_and_routes_taps(cx: &mut TestAppContext) {
+    let (root, cx) = cx.add_window_view(|_, _| Form::default());
+    cx.run_until_parked();
+    cx.simulate_click(point(px(20.), px(22.)), Modifiers::none());
+    cx.simulate_input("中文");
+    cx.simulate_input("🦀");
+    cx.simulate_keystrokes("backspace");
+    cx.simulate_input("👍");
+    cx.simulate_click(point(px(20.), px(64.)), Modifiers::none());
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let form = root.read(cx);
+        assert_eq!(form.name, "中文👍");
+        assert!(form.selected);
+    });
+}
+
+struct Editors {
+    values: [String; 4],
+    handles: [FocusHandle; 4],
+    submit: Vec<String>,
+    intercept: bool,
+    disable_first: bool,
+}
+
+impl Editors {
+    fn new(_: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self {
+            values: Default::default(),
+            handles: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
+            submit: Vec::new(),
+            intercept: false,
+            disable_first: false,
+        }
+    }
+}
+
+impl Render for Editors {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut form = div().flex().flex_col().size_full().on_key_down(cx.listener(
+            |this, key: &KeyDownEvent, window, _| {
+                if this.intercept && matches!(key.keystroke.key.as_str(), "enter" | "tab") {
+                    window.prevent_default();
+                }
+            },
+        ));
+        for (i, action) in [
+            TextInputAction::Next,
+            TextInputAction::Done,
+            TextInputAction::Done,
+            TextInputAction::Send,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let owner = cx.entity().downgrade();
+            let submit = owner.clone();
+            let field = TextField::new(("editor", i), self.values[i].clone(), move |value, cx| {
+                let _ = owner.update(cx, |form, cx| {
+                    form.values[i] = value;
+                    cx.notify();
+                });
+            })
+            .configuration(TextInputConfiguration {
+                input_action: action,
+                ..Default::default()
+            })
+            .multiline(i == 3)
+            .track_focus(&self.handles[i])
+            .disabled(i == 1 || (i == 0 && self.disable_first))
+            .read_only(i == 2)
+            .on_submit(move |value, _, cx| {
+                let _ = submit.update(cx, |form, _| form.submit.push(value.to_owned()));
+            });
+            form = form.child(div().w(px(170.)).h(px(64.)).child(field));
+        }
+        form
+    }
+}
+
+#[maui::test]
+fn tab_enter_and_shift_tab_respect_focus_order_and_prevention(cx: &mut TestAppContext) {
+    let (root, cx) = cx.add_window_view(Editors::new);
+    cx.run_until_parked();
+    cx.simulate_keystrokes("tab");
+    cx.update(|w, cx| assert!(root.read(cx).handles[0].is_focused(w)));
+    cx.simulate_keystrokes("enter");
+    cx.update(|w, cx| assert!(root.read(cx).handles[3].is_focused(w)));
+    cx.simulate_keystrokes("shift-tab");
+    cx.update(|w, cx| {
+        assert!(root.read(cx).handles[0].is_focused(w));
+        root.update(cx, |form, _| form.intercept = true);
+    });
+    cx.simulate_keystrokes("enter tab");
+    cx.update(|w, cx| assert!(root.read(cx).handles[0].is_focused(w)));
+}
+
+#[maui::test]
+fn multiline_input_moves_between_visual_rows_and_submits_once(cx: &mut TestAppContext) {
+    let (root, cx) = cx.add_window_view(Editors::new);
+    cx.run_until_parked();
+    cx.update(|w, cx| root.read(cx).handles[3].clone().focus(w, cx));
+    cx.run_until_parked();
+    cx.simulate_input("你好🦀");
+    cx.simulate_keystrokes("shift-enter");
+    cx.simulate_input("abc");
+    cx.simulate_keystrokes("home up");
+    cx.simulate_input("A");
+    cx.simulate_keystrokes("down end enter");
+    cx.update(|_, cx| {
+        assert_eq!(root.read(cx).values[3], "A你好🦀\nabc");
+        assert_eq!(root.read(cx).submit, ["A你好🦀\nabc"]);
+    });
+}
+
+#[maui::test]
+fn ime_owns_confirmation_and_does_not_survive_blur(cx: &mut TestAppContext) {
+    let (root, cx) = cx.add_window_view(Editors::new);
+    cx.run_until_parked();
+    cx.simulate_keystrokes("tab");
+    let mut handler = cx.update(|w, _| w.platform_window.take_input_handler().unwrap());
+    handler.replace_and_mark_text_in_range(None, "ni", Some(2..2));
+    cx.update(|w, _| w.platform_window.set_input_handler(handler));
+    cx.simulate_keystrokes("enter tab");
+    cx.update(|w, cx| {
+        assert!(root.read(cx).handles[0].is_focused(w));
+        root.read(cx).handles[3].clone().focus(w, cx);
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("shift-tab");
+    let mut handler = cx.update(|w, _| w.platform_window.take_input_handler().unwrap());
+    assert_eq!(handler.marked_text_range(), None);
+    handler.replace_text_in_range(None, "好");
+    cx.update(|w, cx| {
+        w.platform_window.set_input_handler(handler);
+        assert_eq!(root.read(cx).values[0], "ni好");
+    });
+}
+
+#[maui::test]
+fn grapheme_delete_undo_and_pasted_crlf(cx: &mut TestAppContext) {
+    let (root, cx) = cx.add_window_view(|_, _| Form::default());
+    cx.run_until_parked();
+    cx.simulate_click(point(px(20.), px(22.)), Modifiers::none());
+    cx.update(|_, cx| cx.write_to_clipboard(ClipboardItem::new_string("a\r\nb👨‍👩‍👧".into())));
+    cx.simulate_keystrokes("ctrl-v");
+    cx.simulate_keystrokes("backspace");
+    cx.update(|_, cx| assert_eq!(root.read(cx).name, "a b"));
+    cx.simulate_keystrokes("ctrl-z");
+    cx.simulate_input("!");
+    cx.update(|_, cx| assert_eq!(root.read(cx).name, "a b👨‍👩‍👧!"));
+}
+
+#[maui::test]
+fn partial_commit_and_new_preedit_share_one_undo_step(cx: &mut TestAppContext) {
+    use crate::HostEdit;
+    let (root, cx) = cx.add_window_view(Editors::new);
+    cx.run_until_parked();
+    cx.simulate_keystrokes("tab");
+    let mut handler = cx.update(|w, _| w.platform_window.take_input_handler().unwrap());
+    let snapshot = |text: &str, mark| HostEdit {
+        text: text.to_owned(),
+        start: text.encode_utf16().count(),
+        end: text.encode_utf16().count(),
+        mark,
+    };
+    assert!(snapshot("ni", Some([0, 2])).apply(&mut handler));
+    assert!(snapshot("你hao", Some([1, 4])).apply(&mut handler));
+    assert_eq!(handler.marked_text_range(), Some(1..4));
+    assert!(snapshot("你好", None).apply(&mut handler));
+    cx.update(|w, cx| {
+        w.platform_window.set_input_handler(handler);
+        assert_eq!(root.read(cx).values[0], "你好");
+    });
+    cx.simulate_keystrokes("ctrl-z");
+    cx.update(|_, cx| assert_eq!(root.read(cx).values[0], ""));
+}
+
+#[maui::test]
+fn late_native_edits_cannot_write_to_a_detached_field(cx: &mut TestAppContext) {
+    let (root, cx) = cx.add_window_view(Editors::new);
+    cx.run_until_parked();
+    cx.simulate_keystrokes("tab");
+    let mut old = cx.update(|w, cx| {
+        let old = w.platform_window.take_input_handler().unwrap();
+        root.read(cx).handles[3].clone().focus(w, cx);
+        old
+    });
+    old.replace_text_in_range(None, "late");
+    old.replace_and_mark_text_in_range(None, "old", None);
+    old.paste(ClipboardItem::new_string("paste".into()));
+    cx.update(|_, cx| assert!(root.read(cx).values.iter().all(String::is_empty)));
+}
+
+#[maui::test]
+fn wrapped_and_empty_lines_expose_distinct_candidate_and_selection_rects(cx: &mut TestAppContext) {
+    let (root, cx) = cx.add_window_view(Editors::new);
+    cx.run_until_parked();
+    cx.update(|w, cx| root.read(cx).handles[3].clone().focus(w, cx));
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        cx.write_to_clipboard(ClipboardItem::new_string(
+            "abcdefgh ".repeat(6) + "\r\n\r\n🦀\n",
+        ));
+    });
+    cx.simulate_keystrokes("ctrl-v");
+    cx.run_until_parked();
+    let mut handler = cx.update(|w, _| w.platform_window.take_input_handler().unwrap());
+    let end = handler.text_length_utf16().unwrap();
+    assert_eq!(end, 59);
+    let rects = handler.selection_bounds_for_range(0..end);
+    assert!(rects.len() >= 5, "{rects:?}");
+    assert!(rects.windows(2).all(|pair| pair[0].top() < pair[1].top()));
+    let last = handler.bounds_for_range(end..end).unwrap();
+    let empty = handler.bounds_for_range(55..55).unwrap();
+    assert!(empty.top() < last.top());
+    assert_eq!(handler.character_index_for_point(last.center()), Some(end));
+    cx.update(|w, cx| {
+        w.platform_window.set_input_handler(handler);
+        assert!(root.read(cx).values[3].ends_with("\n\n🦀\n"));
+    });
+}
+
+#[maui::test]
+fn read_only_and_disabled_fields_do_not_open_the_keyboard(cx: &mut TestAppContext) {
+    let (root, cx) = cx.add_window_view(Editors::new);
+    cx.run_until_parked();
+    cx.simulate_click(point(px(5.), px(80.)), Modifiers::none());
+    cx.update(|w, cx| assert!(!root.read(cx).handles[1].is_focused(w)));
+    cx.simulate_click(point(px(5.), px(140.)), Modifiers::none());
+    cx.update(|w, cx| {
+        assert!(root.read(cx).handles[2].is_focused(w));
+        assert!(w.platform_window.take_input_handler().is_none());
+    });
+    cx.simulate_keystrokes("tab");
+    cx.update(|w, cx| assert!(root.read(cx).handles[3].is_focused(w)));
+}
+
+#[maui::test]
+fn disabling_a_focused_field_releases_the_editor_and_preserves_text(cx: &mut TestAppContext) {
+    let (root, cx) = cx.add_window_view(Editors::new);
+    cx.run_until_parked();
+    cx.simulate_keystrokes("tab");
+    cx.simulate_input("已输入");
+    cx.update(|_, cx| {
+        root.update(cx, |form, cx| {
+            form.disable_first = true;
+            form.values[2] = "只读".to_owned();
+            cx.notify();
+        })
+    });
+    cx.run_until_parked();
+    cx.update(|w, cx| {
+        assert!(!root.read(cx).handles[0].is_focused(w));
+        assert!(w.platform_window.take_input_handler().is_none());
+        root.read(cx).handles[2].clone().focus(w, cx);
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("ctrl-a ctrl-c ctrl-x backspace ctrl-v");
+    cx.update(|_, cx| {
+        assert_eq!(
+            cx.read_from_clipboard().unwrap().text().as_deref(),
+            Some("只读")
+        );
+        assert_eq!(root.read(cx).values[2], "只读");
+        assert_eq!(root.read(cx).values[0], "已输入");
+    });
+    cx.simulate_keystrokes("shift-tab");
+    cx.update(|w, cx| assert!(root.read(cx).handles[3].is_focused(w)));
+}
