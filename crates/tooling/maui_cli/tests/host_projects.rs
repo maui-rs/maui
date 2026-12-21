@@ -41,7 +41,7 @@ fn editable_hosts_share_a_single_rust_registration() {
     assert!(get("src/main.rs").contains("first_app::launch"));
     let lib = get("src/lib.rs");
     assert_eq!(lib.matches("maui_services()").count(), 1);
-    assert!(lib.contains("mobile_entry!(launch)") && !lib.contains("main.rs"));
+    assert!(lib.contains("mobile_entry!(launch, configure)") && !lib.contains("main.rs"));
     for path in [
         "ios/Info.plist",
         "ios/Entitlements.plist",

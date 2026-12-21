@@ -4,7 +4,7 @@ fn main() {
         _ => {
             #[cfg(target_family = "wasm")]
             maui_platform::web_init();
-            maui_platform::application()
+            __IDENT__::configure(maui_platform::application())
                 .with_quit_mode(maui::QuitMode::LastWindowClosed)
                 .run(__IDENT__::launch);
         }
