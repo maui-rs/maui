@@ -1,11 +1,11 @@
 use crate::{
     BgraImage, DefaultImageDecoder, ImageCacheError, ImageDecodeLimits, ImageDecoder, ImageFormat,
-    ImageFrame, RenderImage, size,
+    ImageFrame, RenderImage,
 };
 use anyhow::{Context as _, Result};
 use image::codecs::{gif::GifDecoder, webp::WebPDecoder};
 use image::error::UnsupportedErrorKind;
-use image::{DynamicImage, Frame, Rgba, RgbaImage};
+use image::{DynamicImage, Rgba, RgbaImage};
 use smallvec::SmallVec;
 use std::io::Cursor;
 use std::sync::LazyLock;
@@ -28,26 +28,6 @@ impl ImageFrame {
             image: BgraImage::from_rgba(buffer)?,
             delay,
         })
-    }
-}
-
-impl RenderImage {
-    /// Create an image from `image` frames whose channels are already in BGRA order.
-    pub fn new(data: impl Into<SmallVec<[Frame; 1]>>) -> Self {
-        Self::from_frames(data.into().into_iter().map(|frame| {
-            let delay = frame.delay().into();
-            let buffer = frame.into_buffer();
-            let (width, height) = buffer.dimensions();
-            let mut pixels = buffer.into_raw();
-            pixels.truncate(width as usize * height as usize * 4);
-            ImageFrame {
-                image: BgraImage {
-                    size: size(width.into(), height.into()),
-                    pixels,
-                },
-                delay,
-            }
-        }))
     }
 }
 
@@ -345,13 +325,6 @@ mod tests {
             panic!("expected a decoder-independent cache error");
         };
         assert!(error.is::<image::ImageError>());
-    }
-
-    #[test]
-    fn legacy_frames_are_already_bgra() {
-        let buffer = RgbaImage::from_pixel(1, 1, Rgba([1, 2, 3, 255]));
-        let image = RenderImage::new([Frame::new(buffer)]);
-        assert_eq!(image.as_bytes(0).unwrap(), [1, 2, 3, 255]);
     }
 
     #[test]
