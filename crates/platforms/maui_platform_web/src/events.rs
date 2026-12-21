@@ -713,6 +713,11 @@ impl WebWindowInner {
                 return;
             }
 
+            // Let the IME handle candidate navigation, deletion and
+            // confirmation without also firing application shortcuts.
+            if this.composition_owner.get().is_some() || event.is_composing() {
+                return;
+            }
             let is_held = event.repeat();
             let key_char = compute_key_char(&event, &key, &modifiers);
 
@@ -725,6 +730,7 @@ impl WebWindowInner {
                 && !modifiers.platform
                 && !modifiers.control
                 && !modifiers.alt
+                && !(key == "enter" && modifiers.shift)
                 && (key_char.is_some() || matches!(key.as_str(), "backspace" | "delete" | "enter"))
             {
                 return;
@@ -743,16 +749,11 @@ impl WebWindowInner {
             }));
 
             if let Some(result) = result {
-                if !result.propagate {
+                if !result.propagate || result.default_prevented {
                     event.prevent_default();
                     this.schedule_ime_mirror_sync();
                     return;
                 }
-            }
-
-            if this.is_composing.get() || event.is_composing() {
-                event.prevent_default();
-                return;
             }
 
             if keystroke_inserts_text(&modifiers, this.is_mac)
@@ -836,7 +837,7 @@ impl WebWindowInner {
 
             // Composition text is delivered through the composition events;
             // the mirror is reconciled once on compositionend.
-            if this.is_composing.get() || event.is_composing() {
+            if this.composition_owner.get().is_some() || event.is_composing() {
                 return;
             }
 
@@ -937,7 +938,7 @@ impl WebWindowInner {
             document.as_ref(),
             "selectionchange",
             move |_event: JsValue| {
-                if this.is_composing.get() || !this.ime_mirror.is_focused() {
+                if this.composition_owner.get().is_some() || !this.ime_mirror.is_focused() {
                     return;
                 }
                 // An in-flight edit owns the selection; its import adopts it.
@@ -1004,14 +1005,13 @@ impl WebWindowInner {
 
             // During composition the composition{update,end} handlers own
             // the text.
-            if this.is_composing.get() || event.is_composing() {
+            if this.composition_owner.get().is_some() || event.is_composing() {
                 return;
             }
 
             match event.input_type().as_str() {
-                // Enter means "submit", not "insert a newline into the
-                // mirror": run it through the keybinding path instead of
-                // letting it mutate the element.
+                // Let the focused editor decide between a line break,
+                // navigation and submission. Never edit the mirror twice.
                 "insertLineBreak" | "insertParagraph" => {
                     event.prevent_default();
                     this.dispatch_synthetic_keystroke("enter", Modifiers::default());
@@ -1030,7 +1030,14 @@ impl WebWindowInner {
         let this = Rc::clone(self);
         self.listen_input(kind, move |event: JsValue| {
             let event: web_sys::ClipboardEvent = event.unchecked_into();
-            if event.default_prevented() || !event.cancelable() || this.is_composing.get() {
+            if this.ime_mirror.secure.get() {
+                event.prevent_default();
+                return;
+            }
+            if event.default_prevented()
+                || !event.cancelable()
+                || this.composition_owner.get().is_some()
+            {
                 return;
             }
             let Some(data) = event.clipboard_data() else {
@@ -1087,7 +1094,10 @@ impl WebWindowInner {
         let this = Rc::clone(self);
         self.listen_input("paste", move |event: JsValue| {
             let event: web_sys::ClipboardEvent = event.unchecked_into();
-            if event.default_prevented() || !event.cancelable() || this.is_composing.get() {
+            if event.default_prevented()
+                || !event.cancelable()
+                || this.composition_owner.get().is_some()
+            {
                 return;
             }
             let Some(clipboard_data) = event.clipboard_data() else {
@@ -1165,7 +1175,7 @@ impl WebWindowInner {
                 let Some(this) = this.upgrade() else { return };
                 if entries.is_empty()
                     || this.paste_revision.get() != revision
-                    || this.is_composing.get()
+                    || this.composition_owner.get().is_some()
                 {
                     return;
                 }
@@ -1184,7 +1194,13 @@ impl WebWindowInner {
     fn register_composition_start(self: &Rc<Self>) -> EventListenerHandle {
         let this = Rc::clone(self);
         self.listen_input("compositionstart", move |_event: JsValue| {
-            this.is_composing.set(true);
+            let owner = this
+                .state
+                .borrow()
+                .input_handler
+                .as_ref()
+                .and_then(|h| h.focus_id());
+            this.composition_owner.set(owner);
         })
     }
 
@@ -1193,9 +1209,13 @@ impl WebWindowInner {
         self.listen_input("compositionupdate", move |event: JsValue| {
             let event: web_sys::CompositionEvent = event.unchecked_into();
             let data = event.data().unwrap_or_default();
-            this.is_composing.set(true);
+            let Some(owner) = this.composition_owner.get() else {
+                return;
+            };
             this.with_input_handler(|handler| {
-                handler.replace_and_mark_text_in_range(None, &data, None);
+                if handler.focus_id() == Some(owner) {
+                    handler.replace_and_mark_text_in_range(None, &data, None);
+                }
             });
         })
     }
@@ -1205,8 +1225,14 @@ impl WebWindowInner {
         self.listen_input("compositionend", move |event: JsValue| {
             let event: web_sys::CompositionEvent = event.unchecked_into();
             let data = event.data().unwrap_or_default();
-            this.is_composing.set(false);
+            let Some(owner) = this.composition_owner.take() else {
+                this.schedule_ime_mirror_sync();
+                return;
+            };
             this.with_input_handler(|handler| {
+                if handler.focus_id() != Some(owner) {
+                    return;
+                }
                 // Only commit the final text when a marked range still
                 // exists. When a caret move ended the composition, the
                 // editor has already unmarked (keeping the composed text as

@@ -215,6 +215,23 @@ try {
     await insert("ش");
     await delay(200);
     assert.equal(await evaluate("canvasCalls.length"), 0, "Unsupported scripts should stay native");
+
+    // Keep candidate keystrokes in the IME, then discard callbacks after
+    // compositionend. The hidden textarea can already serve another field.
+    await call("Input.imeSetComposition", { text: "ni", selectionStart: 2, selectionEnd: 2 });
+    assert.ok(await evaluate(`
+        document.querySelector("textarea").dispatchEvent(new KeyboardEvent("keydown", {
+            key: "ArrowLeft", isComposing: true, bubbles: true, cancelable: true,
+        }))
+    `), "The IME should receive candidate navigation keys");
+    await insert("你");
+    assert.equal(await readText(), "ش你");
+    await evaluate(`
+        document.querySelector("textarea").dispatchEvent(new CompositionEvent("compositionupdate", {
+            data: "late", bubbles: true,
+        }))
+    `);
+    assert.equal(await readText(), "ش你", "A completed composition cannot edit the next selection");
     assert.deepEqual(errors, [], "Browser reported errors");
     console.log(`Canvas fallback checks passed. Screenshot and browser log: ${output}`);
 } finally {

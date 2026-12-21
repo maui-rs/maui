@@ -66,7 +66,9 @@ pub(crate) struct WebWindowInner {
     pub(crate) pressed_button: Cell<Option<MouseButton>>,
     pub(crate) last_physical_size: Cell<(u32, u32)>,
     pub(crate) notify_scale: Cell<bool>,
-    pub(crate) is_composing: Cell<bool>,
+    // A single DOM textarea serves every field. Only its original editor
+    // can consume updates from a composition started before a focus change.
+    pub(crate) composition_owner: Cell<Option<maui::FocusId>>,
     // An asynchronous image paste is valid only for the original selection.
     pub(crate) paste_revision: Cell<u64>,
     /// Set while the hidden input is refocused to show or hide the keyboard.
@@ -222,7 +224,7 @@ impl WebWindow {
             pressed_button: Cell::new(None),
             last_physical_size: Cell::new((0, 0)),
             notify_scale: Cell::new(false),
-            is_composing: Cell::new(false),
+            composition_owner: Cell::new(None),
             paste_revision: Cell::new(0),
             suppress_focus_status_events: Cell::new(false),
             gesture_start_visual_viewport_height: Cell::new(0.0),
@@ -775,6 +777,12 @@ impl PlatformWindow for WebWindow {
     }
 
     fn set_input_handler(&mut self, input_handler: PlatformInputHandler) {
+        if let Some(owner) = self.inner.composition_owner.get()
+            && input_handler.focus_id() != Some(owner)
+        {
+            self.inner.composition_owner.set(None);
+            ImeMirror::schedule_sync(&self.inner);
+        }
         self.inner.state.borrow_mut().input_handler = Some(input_handler);
     }
 
@@ -843,6 +851,9 @@ impl PlatformWindow for WebWindow {
 
     fn text_input_state_changed(&self, change: TextInputStateChange) {
         self.inner.invalidate_paste();
+        if matches!(change, TextInputStateChange::FocusLost) {
+            self.inner.composition_owner.set(None);
+        }
         // React to editability transitions, not each frame: manually dismissing
         // the keyboard must remain effective until another editing gesture.
         // On desktop, the DOM input remains the keyboard event receiver even

@@ -54,6 +54,8 @@ const MIN_EDGE_CHARS: usize = 64;
 /// module; other code interacts through read accessors, focus and
 /// virtual-keyboard control, and [`ImeMirror::schedule_sync`].
 pub(crate) struct ImeMirror {
+    pub(crate) secure: Cell<bool>,
+    mode: Cell<&'static str>,
     element: web_sys::HtmlTextAreaElement,
     /// The mirror text most recently synced to (or observed in) the hidden
     /// element. `input` events diff the element's new value against this to
@@ -123,6 +125,8 @@ impl ImeMirror {
         }
 
         let this = Self {
+            secure: Cell::new(false),
+            mode: Cell::new("text"),
             element,
             text: RefCell::new(String::new()),
             selection: Cell::new((0, 0)),
@@ -143,6 +147,13 @@ impl ImeMirror {
     /// can restart the IME's input connection.
     pub(crate) fn apply_configuration(&self, configuration: &TextInputConfiguration) {
         let element: &web_sys::Element = self.element.as_ref();
+        self.secure
+            .set(configuration.purpose == maui::TextInputPurpose::Password);
+        self.mode.set(configuration.purpose.input_mode());
+        if self.virtual_keyboard_enabled() {
+            self.set_virtual_keyboard_enabled(true)
+        }
+
         self.element.set_spellcheck(configuration.suggestions);
         let on_off = |enabled: bool| if enabled { "on" } else { "off" };
         element
@@ -219,7 +230,7 @@ impl ImeMirror {
     pub(crate) fn set_virtual_keyboard_enabled(&self, enabled: bool) {
         if let Err(error) = self
             .element
-            .set_attribute("inputmode", if enabled { "text" } else { "none" })
+            .set_attribute("inputmode", if enabled { self.mode.get() } else { "none" })
         {
             log::warn!("Failed to configure input mode: {error:?}");
         }
@@ -330,7 +341,7 @@ impl ImeMirror {
         /// edit inside the window) or the selection drifted too close to
         /// the window's edge to give the IME context.
         fn sync(window: &WebWindowInner) {
-            if window.is_composing.get() {
+            if window.composition_owner.get().is_some() {
                 return;
             }
             let mirror = &window.ime_mirror;
