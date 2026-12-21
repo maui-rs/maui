@@ -52,6 +52,17 @@ pub enum NodeKind {
     Column,
     Text,
     Button,
+    Row,
+    Scroll,
+    Image,
+    Input,
+    List,
+}
+
+impl NodeKind {
+    pub fn is_container(self) -> bool {
+        matches!(self, Self::Column | Self::Row | Self::Scroll | Self::List)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -66,6 +77,9 @@ pub enum Operation<'a> {
     SetText(&'a str),
     BindActivate(NonZeroU32),
     UnbindActivate,
+    BindChange(NonZeroU32),
+    UnbindChange,
+    SetListener(u8, Option<NonZeroU32>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -128,6 +142,11 @@ impl<'a> Batch<'a> {
                 (1, 1, 0) => Operation::Create(NodeKind::Column),
                 (1, 2, 0) => Operation::Create(NodeKind::Text),
                 (1, 3, 0) => Operation::Create(NodeKind::Button),
+                (1, 4, 0) => Operation::Create(NodeKind::Row),
+                (1, 5, 0) => Operation::Create(NodeKind::Scroll),
+                (1, 6, 0) => Operation::Create(NodeKind::Image),
+                (1, 7, 0) => Operation::Create(NodeKind::Input),
+                (1, 8, 0) => Operation::Create(NodeKind::List),
                 (2, 0, 0) => Operation::RemoveSubtree,
                 (3, _, 0) => Operation::AppendChild(NodeId::new(a)?),
                 (5, 0, 0) => Operation::SetRoot,
@@ -146,6 +165,12 @@ impl<'a> Batch<'a> {
                 }
                 (30, 1, _) => Operation::BindActivate(NonZeroU32::new(b).ok_or(InvalidId)?),
                 (31, 1, 0) => Operation::UnbindActivate,
+                (30, 4, _) => Operation::BindChange(NonZeroU32::new(b).ok_or(InvalidId)?),
+                (31, 4, 0) => Operation::UnbindChange,
+                (30, 5..=8, _) => {
+                    Operation::SetListener(a as u8, Some(NonZeroU32::new(b).ok_or(InvalidId)?))
+                }
+                (31, 5..=8, 0) => Operation::SetListener(a as u8, None),
                 _ => return Err(InvalidCommand),
             };
             Ok(Command { node, operation })

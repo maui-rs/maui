@@ -119,8 +119,12 @@ fn rendered_button_delivers_the_bound_event(cx: &mut maui::TestAppContext) {
     impl Render for Rendered {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl maui::IntoElement {
             let binding = self.1.clone();
-            self.0
-                .element(move |event| binding.set(event.binding.get()))
+            self.0.element(maui_bridge::ViewHandlers {
+                activate: Rc::new(move |event| binding.set(event.binding.get())),
+                edit: Rc::new(|_, _, _, _| false),
+                interact: Rc::new(|_, _| {}),
+                read: Rc::new(|_| {}),
+            })
         }
     }
     let binding = Rc::new(Cell::new(0));
@@ -129,4 +133,72 @@ fn rendered_button_delivers_the_bound_event(cx: &mut maui::TestAppContext) {
     cx.run_until_parked();
     cx.simulate_click(point(px(30.), px(20.)), Modifiers::none());
     assert_eq!(binding.get(), 8);
+}
+
+#[test]
+fn input_changes_are_atomic_and_obey_the_displayed_binding() {
+    let mut s = Scene::new(WindowId(1.try_into().unwrap()));
+    submit(
+        &mut s,
+        &[
+            (1, 1, 4, 0),
+            (5, 1, 0, 0),
+            (1, 2, 5, 0),
+            (3, 1, 2, 0),
+            (1, 3, 6, 0),
+            (3, 2, 3, 0),
+            (1, 4, 7, 0),
+            (3, 2, 4, 0),
+            (20, 4, 0, 1),
+            (30, 4, 4, 9),
+        ],
+        "a",
+    )
+    .unwrap();
+    let id = NodeId::new(4).unwrap();
+    let binding = 9.try_into().unwrap();
+    assert_eq!(
+        s.edit(id, binding, "a", "中文🦀".into()).unwrap().revision,
+        2
+    );
+    assert_eq!(s.text(id), Ok("中文🦀"));
+    assert_eq!(
+        s.edit(id, binding, "a", "old".into()),
+        Err(SceneError::RevisionConflict)
+    );
+    assert!(submit(&mut s, &[(30, 3, 4, 1)], "").is_err());
+    assert_eq!(submit(&mut s, &[(31, 4, 4, 0)], ""), Ok(3));
+    assert_eq!(
+        s.edit(id, binding, "中文🦀", "old".into()),
+        Err(SceneError::Unbound)
+    );
+}
+
+#[test]
+fn list_listeners_are_independent_and_transactional() {
+    let mut s = Scene::new(WindowId(1.try_into().unwrap()));
+    let root = NodeId::new(1).unwrap();
+    assert_eq!(
+        submit(
+            &mut s,
+            &[
+                (1, 1, 8, 0),
+                (5, 1, 0, 0),
+                (1, 2, 3, 0),
+                (3, 1, 2, 0),
+                (30, 1, 5, 11),
+                (30, 1, 6, 12),
+                (30, 1, 8, 14)
+            ],
+            ""
+        ),
+        Ok(1)
+    );
+    assert_eq!(s.listener(root, 5).unwrap().binding.get(), 11);
+    assert_eq!(s.listener(root, 8).unwrap().binding.get(), 14);
+    assert!(submit(&mut s, &[(31, 1, 5, 0), (3, 1, 1, 0)], "").is_err());
+    assert!(s.listener(root, 5).is_some());
+    assert_eq!(submit(&mut s, &[(31, 1, 5, 0)], ""), Ok(2));
+    assert_eq!(s.listener(root, 5), None);
+    assert_eq!(s.listener(root, 6).unwrap().binding.get(), 12);
 }

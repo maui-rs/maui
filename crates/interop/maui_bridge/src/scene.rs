@@ -40,6 +40,7 @@ struct Node {
     background: Option<u32>,
     text: SharedString,
     binding: Option<NonZeroU32>,
+    listeners: [Option<NonZeroU32>; 4],
 }
 
 #[derive(Clone)]
@@ -87,10 +88,24 @@ impl Scene {
 
     pub fn text(&self, id: NodeId) -> Result<&str, SceneError> {
         let node = self.node(id)?;
-        if node.kind == NodeKind::Column {
+        if node.kind.is_container() {
             return Err(SceneError::WrongKind);
         }
         Ok(&node.text)
+    }
+
+    pub fn listener(&self, id: NodeId, kind: u8) -> Option<Activation> {
+        let binding = (*self
+            .node(id)
+            .ok()?
+            .listeners
+            .get(kind.checked_sub(5)? as usize)?)?;
+        Some(Activation {
+            node: id,
+            binding,
+            revision: self.revision,
+            request: self.request?,
+        })
     }
 
     pub fn activation(&self, id: NodeId) -> Result<Activation, SceneError> {
@@ -103,6 +118,49 @@ impl Scene {
             binding: node.binding.ok_or(SceneError::Unbound)?,
             revision: self.revision,
             request: self.request.ok_or(SceneError::Unbound)?,
+        })
+    }
+
+    /// Commit an edit only while the displayed input and binding still match.
+    pub fn edit(
+        &mut self,
+        id: NodeId,
+        binding: NonZeroU32,
+        previous: &str,
+        text: String,
+    ) -> Result<Activation, SceneError> {
+        let Some(Slot::Live(node)) = self.slots.get_mut(&id.slot()) else {
+            return Err(SceneError::InvalidNode);
+        };
+        if node.id != id {
+            return Err(SceneError::InvalidNode);
+        }
+        if node.kind != NodeKind::Input {
+            return Err(SceneError::WrongKind);
+        }
+        if node.binding != Some(binding) {
+            return Err(SceneError::Unbound);
+        }
+        if &*node.text != previous {
+            return Err(SceneError::RevisionConflict);
+        }
+        let remaining = self.text_bytes - node.text.len();
+        if text.len() > MAX_TEXT_BYTES - remaining {
+            return Err(SceneError::Limit);
+        }
+        let revision = self
+            .revision
+            .checked_add(1)
+            .ok_or(SceneError::RevisionConflict)?;
+        let request = self.request.ok_or(SceneError::Unbound)?;
+        self.text_bytes = remaining + text.len();
+        node.text = text.into();
+        self.revision = revision;
+        Ok(Activation {
+            node: id,
+            binding,
+            revision,
+            request,
         })
     }
 
@@ -228,6 +286,7 @@ impl Edit<'_> {
                         background: None,
                         text: SharedString::default(),
                         binding: None,
+                        listeners: [None; 4],
                     }),
                 );
                 self.live += 1;
@@ -241,7 +300,7 @@ impl Edit<'_> {
                 self.structural = true;
             }
             Operation::AppendChild(child) => {
-                if self.read(id)?.kind != NodeKind::Column {
+                if !self.read(id)?.kind.is_container() {
                     return Err(WrongKind);
                 }
                 if self.read(child)?.parent.is_some() {
@@ -286,7 +345,7 @@ impl Edit<'_> {
             Operation::SetBackground(color) => self.write(id)?.background = Some(color),
             Operation::SetText(text) => {
                 let node = self.read(id)?;
-                if node.kind == NodeKind::Column {
+                if node.kind.is_container() {
                     return Err(WrongKind);
                 }
                 self.text_bytes -= node.text.len();
@@ -298,6 +357,25 @@ impl Edit<'_> {
                 self.text_bytes += text.len();
                 self.copied += text.len();
                 self.write(id)?.text = text.into();
+            }
+            Operation::SetListener(kind, binding) => {
+                let index = kind.checked_sub(5).ok_or(WrongKind)?;
+                *self
+                    .write(id)?
+                    .listeners
+                    .get_mut(index as usize)
+                    .ok_or(WrongKind)? = binding;
+            }
+            Operation::BindChange(_) | Operation::UnbindChange => {
+                let node = self.write(id)?;
+                if node.kind != NodeKind::Input {
+                    return Err(WrongKind);
+                }
+                node.binding = if let Operation::BindChange(binding) = operation {
+                    Some(binding)
+                } else {
+                    None
+                };
             }
             Operation::BindActivate(_) | Operation::UnbindActivate => {
                 let node = self.write(id)?;
@@ -344,21 +422,67 @@ impl Edit<'_> {
 }
 
 #[cfg(feature = "view")]
+pub enum Interaction<'a> {
+    Focus(bool),
+    KeyDown(&'a maui::KeyDownEvent),
+    KeyUp(&'a maui::KeyUpEvent),
+    Pinch(&'a maui::PinchEvent),
+}
+
+#[cfg(feature = "view")]
+impl Interaction<'_> {
+    pub fn kind(&self) -> u8 {
+        match self {
+            Self::Focus(_) => 5,
+            Self::KeyDown(_) => 6,
+            Self::KeyUp(_) => 7,
+            Self::Pinch(_) => 8,
+        }
+    }
+}
+
+#[cfg(feature = "view")]
+#[derive(Clone)]
+pub struct ViewHandlers {
+    pub activate: std::rc::Rc<dyn Fn(Activation)>,
+    pub edit: ChangeHandler,
+    pub interact: std::rc::Rc<dyn Fn(Activation, Interaction<'_>)>,
+    /// Reacquire the scene only while materializing visible list rows.
+    pub read: std::rc::Rc<dyn Fn(&mut dyn FnMut(&Scene))>,
+}
+
+#[cfg(feature = "view")]
 impl Scene {
-    /// Build MAUI elements from the last committed revision. The activation
-    /// callback receives the binding from the exact frame that was clicked.
-    pub fn element(&self, activate: impl Fn(Activation) + Clone + 'static) -> maui::AnyElement {
+    /// Build elements from the last committed revision.
+    pub fn element(&self, host: ViewHandlers) -> maui::AnyElement {
         use maui::IntoElement;
         self.root
-            .map(|root| self.render_node(root, &activate))
+            .map(|root| self.render_node(root, &host))
             .unwrap_or_else(|| maui::div().into_any_element())
     }
 
-    fn render_node(
-        &self,
-        id: NodeId,
-        activate: &(impl Fn(Activation) + Clone + 'static),
-    ) -> maui::AnyElement {
+    fn render_node(&self, id: NodeId, host: &ViewHandlers) -> maui::AnyElement {
+        use maui::IntoElement;
+        let content = self.render_content(id, host);
+        if let Ok(node) = self.node(id)
+            && node.listeners.iter().any(Option::is_some)
+        {
+            let listeners = std::array::from_fn(|i| self.listener(id, i as u8 + 5));
+            InteractionTarget {
+                id,
+                content,
+                listeners,
+                send: host.interact.clone(),
+                width: node.width,
+                height: node.height,
+            }
+            .into_any_element()
+        } else {
+            content
+        }
+    }
+
+    fn render_content(&self, id: NodeId, host: &ViewHandlers) -> maui::AnyElement {
         use maui::{
             InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
             div, px, rgba,
@@ -377,15 +501,68 @@ impl Scene {
             el = el.bg(rgba(color));
         }
         match node.kind {
-            NodeKind::Column => el
-                .flex()
-                .flex_col()
-                .children(
+            NodeKind::List => {
+                let children = node.children.clone();
+                let host = host.clone();
+                let revision = self.revision;
+                let list = maui::uniform_list(
+                    ("virtual-list", id.get() as usize),
+                    children.len(),
+                    move |range, window, _| {
+                        let mut rows = Vec::with_capacity(range.len());
+                        (host.read)(&mut |scene| {
+                            if scene.revision != revision {
+                                window.refresh();
+                                return;
+                            }
+                            rows.extend(
+                                range.clone().map(|i| scene.render_node(children[i], &host)),
+                            );
+                        });
+                        // The source can be replaced between layout and prepaint.
+                        rows.resize_with(range.len(), || div().into_any_element());
+                        rows
+                    },
+                )
+                .size_full();
+                el.child(list).into_any_element()
+            }
+            NodeKind::Column | NodeKind::Row | NodeKind::Scroll => {
+                let container = if node.kind == NodeKind::Row {
+                    el.flex().flex_row()
+                } else {
+                    el.flex().flex_col()
+                };
+                let container = container.children(
                     node.children
                         .iter()
-                        .map(|child| self.render_node(*child, activate)),
-                )
+                        .map(|child| self.render_node(*child, host)),
+                );
+                if node.kind == NodeKind::Scroll {
+                    container
+                        .id(("scroll", id.get() as usize))
+                        .overflow_y_scroll()
+                        .into_any_element()
+                } else {
+                    container.into_any_element()
+                }
+            }
+            NodeKind::Image => el
+                .child(maui::img(node.text.clone()).size_full())
                 .into_any_element(),
+            NodeKind::Input => {
+                if let Some(binding) = node.binding {
+                    el.child(InputField {
+                        id,
+                        binding,
+                        text: node.text.to_string(),
+                        edit: host.edit.clone(),
+                    })
+                    .into_any_element()
+                } else {
+                    el.child(node.text.clone()).into_any_element()
+                }
+            }
             NodeKind::Text => el.child(node.text.clone()).into_any_element(),
             NodeKind::Button => {
                 let button = el
@@ -393,10 +570,14 @@ impl Scene {
                     .items_center()
                     .justify_center()
                     .child(node.text.clone())
-                    .id(("maui_button", id.get() as usize));
+                    .id(("maui_button", id.get() as usize))
+                    .role(maui::Role::Button)
+                    .aria_label(node.text.clone());
                 if let Ok(event) = self.activation(id) {
-                    let send = activate.clone();
+                    let send = host.activate.clone();
                     button
+                        .focusable()
+                        .tab_stop(true)
                         .cursor_pointer()
                         .on_click(move |_, _, _| send(event))
                         .into_any_element()
@@ -405,5 +586,89 @@ impl Scene {
                 }
             }
         }
+    }
+}
+
+#[cfg(feature = "view")]
+type ChangeHandler = std::rc::Rc<dyn Fn(NodeId, NonZeroU32, &str, String) -> bool>;
+
+#[cfg(feature = "view")]
+#[derive(maui::IntoElement)]
+struct InputField {
+    id: NodeId,
+    binding: NonZeroU32,
+    text: String,
+    edit: ChangeHandler,
+}
+
+#[cfg(feature = "view")]
+impl maui::RenderOnce for InputField {
+    fn render(self, window: &mut maui::Window, cx: &mut maui::App) -> impl maui::IntoElement {
+        let previous = std::cell::RefCell::new(self.text.clone());
+        maui::ui::input(
+            ("input", self.id.get() as usize),
+            self.text,
+            String::new(),
+            move |text, _| {
+                let ok = (self.edit)(self.id, self.binding, &previous.borrow(), text.clone());
+                if ok {
+                    previous.replace(text);
+                }
+            },
+            window,
+            cx,
+        )
+    }
+}
+
+#[cfg(feature = "view")]
+#[derive(maui::IntoElement)]
+struct InteractionTarget {
+    id: NodeId,
+    content: maui::AnyElement,
+    width: Option<f32>,
+    height: Option<f32>,
+    listeners: [Option<Activation>; 4],
+    send: std::rc::Rc<dyn Fn(Activation, Interaction<'_>)>,
+}
+
+#[cfg(feature = "view")]
+impl maui::RenderOnce for InteractionTarget {
+    fn render(self, window: &mut maui::Window, cx: &mut maui::App) -> impl maui::IntoElement {
+        use maui::{div, prelude::*};
+        let id = self.id.get() as usize;
+        let mut wrapper = div().id(("listener", id)).child(self.content);
+        if let Some(width) = self.width {
+            wrapper = wrapper.w(maui::px(width));
+        }
+        if let Some(height) = self.height {
+            wrapper = wrapper.h(maui::px(height));
+        }
+        let [focus, down, up, pinch] = self.listeners;
+        if let Some(event) = focus {
+            let send = self.send.clone();
+            let state = window.use_keyed_state(("focus", id), cx, |_, cx| {
+                (cx.focus_handle(), std::cell::Cell::new(false))
+            });
+            let (handle, last) = state.read(cx);
+            let focused = handle.contains_focused(window, cx);
+            if last.replace(focused) != focused {
+                send(event, Interaction::Focus(focused))
+            }
+            wrapper = wrapper.track_focus(handle);
+        }
+        if let Some(listener) = down {
+            let send = self.send.clone();
+            wrapper = wrapper.on_key_down(move |e, _, _| send(listener, Interaction::KeyDown(e)));
+        }
+        if let Some(listener) = up {
+            let send = self.send.clone();
+            wrapper = wrapper.on_key_up(move |e, _, _| send(listener, Interaction::KeyUp(e)));
+        }
+        if let Some(listener) = pinch {
+            let send = self.send;
+            wrapper = wrapper.on_pinch(move |e, _, _| send(listener, Interaction::Pinch(e)));
+        }
+        wrapper
     }
 }
