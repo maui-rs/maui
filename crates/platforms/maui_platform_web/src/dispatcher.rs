@@ -1,9 +1,15 @@
+use crate::events::EventListenerHandle;
+use futures::task::AtomicWaker;
 use maui::{
     PlatformDispatcher, Priority, PriorityQueueReceiver, PriorityQueueSender, RunnableVariant,
+    ThreadPriority,
 };
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::future::poll_fn;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::Poll;
 use std::time::Duration;
 use wasm_bindgen::prelude::*;
 use web_time::Instant;
@@ -35,6 +41,8 @@ fn wait_async_supported() -> bool {
 }
 
 enum MainThreadItem {
+    #[cfg(feature = "multithreaded")]
+    Spawn(String, maui::WorkerJob),
     Runnable(RunnableVariant),
     Delayed {
         runnable: RunnableVariant,
@@ -44,16 +52,20 @@ enum MainThreadItem {
         runnable: RunnableVariant,
         timeout: Option<Duration>,
     },
-    RealtimeFunction(Box<dyn FnOnce() + Send>),
-    #[cfg(feature = "multithreaded")]
-    Spawn(String, maui::WorkerJob),
+}
+
+thread_local! {
+    // Dispatchers can be dropped on workers, but DOM handles belong to the window thread.
+    static LIFECYCLE_LISTENERS: RefCell<HashMap<*const MainThreadMailbox, [EventListenerHandle; 2]>> =
+        RefCell::new(HashMap::new());
 }
 
 struct MainThreadMailbox {
     sender: PriorityQueueSender<MainThreadItem>,
     receiver: std::sync::Mutex<PriorityQueueReceiver<MainThreadItem>>,
-    signal: AtomicI32,
-    closed: AtomicBool,
+    waker: AtomicWaker,
+    suspended: AtomicBool,
+    waker_running: AtomicBool,
 }
 
 impl MainThreadMailbox {
@@ -62,8 +74,9 @@ impl MainThreadMailbox {
         Self {
             sender,
             receiver: std::sync::Mutex::new(receiver),
-            signal: AtomicI32::new(0),
-            closed: AtomicBool::new(false),
+            waker: AtomicWaker::new(),
+            suspended: AtomicBool::new(false),
+            waker_running: AtomicBool::new(false),
         }
     }
 
@@ -72,13 +85,7 @@ impl MainThreadMailbox {
             log::error!("MainThreadMailbox::send failed: receiver disconnected");
         }
 
-        self.notify();
-    }
-
-    fn notify(&self) {
-        let view = self.signal_view();
-        js_sys::Atomics::store(&view, 0, 1).ok();
-        js_sys::Atomics::notify(&view, 0).ok();
+        self.waker.wake();
     }
 
     fn drain(&self, window: &web_sys::Window) {
@@ -97,58 +104,65 @@ impl MainThreadMailbox {
         }
     }
 
-    fn signal_view(&self) -> js_sys::Int32Array {
-        let byte_offset = self.signal.as_ptr() as u32;
-        let memory = js_sys::WebAssembly::Memory::from(wasm_bindgen::memory());
-        js_sys::Int32Array::new_with_byte_offset_and_length(&memory.buffer(), byte_offset, 1)
-    }
-
-    fn run_waker_loop(self: &Arc<Self>, window: web_sys::Window) {
-        if !shared_memory_supported() {
-            log::warn!("SharedArrayBuffer not available; main thread mailbox waker loop disabled");
-            return;
-        }
-
-        let mailbox = Arc::clone(self);
-        wasm_bindgen_futures::spawn_local(async move {
-            let view = mailbox.signal_view();
-            loop {
-                js_sys::Atomics::store(&view, 0, 0).expect("Atomics.store failed");
-
-                // Items posted between the previous drain and the store above
-                // set the signal we just cleared, so their notify is lost.
-                // Drain again after re-arming to avoid missing them.
-                mailbox.drain(&window);
-                if mailbox.closed.load(Ordering::Acquire) {
-                    break;
-                }
-
-                let result = match js_sys::Atomics::wait_async(&view, 0, 0) {
-                    Ok(result) => result,
-                    Err(error) => {
-                        log::error!("Atomics.waitAsync failed: {error:?}");
-                        break;
-                    }
-                };
-
-                let is_async = js_sys::Reflect::get(&result, &JsValue::from_str("async"))
-                    .ok()
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(false);
-
-                // `async: false` means the signal changed between the store and
-                // the wait ("not-equal"): work has already arrived, so skip
-                // waiting and drain immediately.
-                if is_async {
-                    let promise: js_sys::Promise =
-                        js_sys::Reflect::get(&result, &JsValue::from_str("value"))
-                            .expect("waitAsync result missing 'value'")
-                            .unchecked_into();
-
-                    let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
-                }
+    fn listen(self: &Arc<Self>, window: &web_sys::Window) {
+        let mailbox = Arc::downgrade(self);
+        let on_hide = EventListenerHandle::add(window, "pagehide", move |_| {
+            if let Some(mailbox) = mailbox.upgrade() {
+                mailbox.suspended.store(true, Ordering::Relaxed);
+                mailbox.waker.wake();
             }
         });
+
+        let mailbox = Arc::downgrade(self);
+        let target = window.clone();
+        let on_show = EventListenerHandle::add(window, "pageshow", move |_| {
+            let Some(mailbox) = mailbox.upgrade() else {
+                // A worker dropped the last dispatcher while the page was suspended.
+                Self::remove_listeners(mailbox.as_ptr());
+                return;
+            };
+            mailbox.suspended.store(false, Ordering::Relaxed);
+            mailbox.start_waker_loop(target.clone());
+        });
+        LIFECYCLE_LISTENERS.with_borrow_mut(|listeners| {
+            listeners.insert(Arc::as_ptr(self), [on_hide, on_show]);
+        });
+
+        self.start_waker_loop(window.clone());
+    }
+
+    fn remove_listeners(mailbox: *const Self) {
+        LIFECYCLE_LISTENERS.with_borrow_mut(|listeners| listeners.remove(&mailbox));
+    }
+
+    fn start_waker_loop(self: &Arc<Self>, window: web_sys::Window) {
+        if self.waker_running.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        let mailbox = Arc::downgrade(self);
+        // The threaded executor parks on waitAsync. Wake that wait directly:
+        // navigation can discard the document before a second promise resolves.
+        wasm_bindgen_futures::spawn_local(poll_fn(move |cx| {
+            let Some(mailbox) = mailbox.upgrade() else {
+                Self::remove_listeners(mailbox.as_ptr());
+                return Poll::Ready(());
+            };
+            if mailbox.suspended.load(Ordering::Relaxed) {
+                mailbox.waker_running.store(false, Ordering::Relaxed);
+                return Poll::Ready(());
+            }
+            // A post before registration is picked up by the drain; a later post wakes us.
+            mailbox.waker.register(cx.waker());
+            mailbox.drain(&window);
+            Poll::Pending
+        }));
+    }
+}
+
+impl Drop for MainThreadMailbox {
+    fn drop(&mut self) {
+        self.waker.wake();
+        Self::remove_listeners(self);
     }
 }
 
@@ -157,18 +171,6 @@ pub struct WebDispatcher {
     background_sender: PriorityQueueSender<RunnableVariant>,
     main_thread_mailbox: Arc<MainThreadMailbox>,
     supports_threads: Arc<AtomicBool>,
-    mailbox_active: bool,
-}
-
-impl Drop for WebDispatcher {
-    fn drop(&mut self) {
-        if self.mailbox_active {
-            self.main_thread_mailbox
-                .closed
-                .store(true, Ordering::Release);
-            self.main_thread_mailbox.notify();
-        }
-    }
 }
 
 impl WebDispatcher {
@@ -205,14 +207,14 @@ impl WebDispatcher {
                     let window =
                         web_sys::window().expect("worker launch always runs on the browser thread");
                     while let Ok(Some(task)) = receiver.spin_try_pop() {
-                        schedule_runnable(&window, task, Priority::default());
+                        schedule_runnable(&window, task);
                     }
                 },
             );
         }
 
         if mailbox_active {
-            main_thread_mailbox.run_waker_loop(browser_window);
+            main_thread_mailbox.listen(&browser_window);
         } else if cfg!(feature = "multithreaded") && allow_threads {
             log::warn!(
                 "Required WebAssembly threading APIs are unavailable; falling back to single-threaded dispatcher"
@@ -223,7 +225,6 @@ impl WebDispatcher {
             main_thread_id: std::thread::current().id(),
             background_sender,
             main_thread_mailbox,
-            mailbox_active,
             supports_threads,
         }
     }
@@ -255,8 +256,13 @@ impl PlatformDispatcher for WebDispatcher {
         }
     }
 
+    #[cfg(not(feature = "multithreaded"))]
+    fn spawn_worker(&self, _name: String, _priority: ThreadPriority, job: maui::WorkerJob) {
+        job(maui::WorkerMode::Cooperative);
+    }
+
     #[cfg(feature = "multithreaded")]
-    fn spawn_worker(&self, name: String, job: maui::WorkerJob) {
+    fn spawn_worker(&self, name: String, _priority: ThreadPriority, job: maui::WorkerJob) {
         if !self.supports_threads.load(Ordering::Acquire) {
             job(maui::WorkerMode::Cooperative);
         } else if self.on_main_thread() {
@@ -269,7 +275,7 @@ impl PlatformDispatcher for WebDispatcher {
 
     fn dispatch_on_main_thread(&self, runnable: RunnableVariant, priority: Priority) {
         if self.on_main_thread() {
-            schedule_runnable(&browser_window(), runnable, priority);
+            schedule_runnable(&browser_window(), runnable);
         } else {
             self.main_thread_mailbox
                 .post(priority, MainThreadItem::Runnable(runnable));
@@ -291,18 +297,6 @@ impl PlatformDispatcher for WebDispatcher {
         } else {
             self.main_thread_mailbox
                 .post(Priority::High, MainThreadItem::Delayed { runnable, millis });
-        }
-    }
-
-    fn spawn_realtime(&self, function: Box<dyn FnOnce() + Send>) {
-        if self.on_main_thread() {
-            let callback = Closure::once_into_js(move || {
-                function();
-            });
-            browser_window().queue_microtask(callback.unchecked_ref());
-        } else {
-            self.main_thread_mailbox
-                .post(Priority::High, MainThreadItem::RealtimeFunction(function));
         }
     }
 
@@ -342,6 +336,8 @@ fn browser_window() -> web_sys::Window {
 
 fn execute_on_main_thread(window: &web_sys::Window, item: MainThreadItem) {
     match item {
+        #[cfg(feature = "multithreaded")]
+        MainThreadItem::Spawn(name, job) => crate::worker::launch(name, job),
         MainThreadItem::Runnable(runnable) => {
             runnable.run();
         }
@@ -358,11 +354,6 @@ fn execute_on_main_thread(window: &web_sys::Window, item: MainThreadItem) {
                     millis,
                 )
                 .ok();
-        }
-        #[cfg(feature = "multithreaded")]
-        MainThreadItem::Spawn(name, job) => crate::worker::launch(name, job),
-        MainThreadItem::RealtimeFunction(function) => {
-            function();
         }
     }
 }
@@ -391,7 +382,7 @@ fn schedule_idle_runnable(
         // Safari: run idle work as ordinary macrotasks. With no metered
         // deadline, `idle_time_remaining` stays `None` and idle tasks bound
         // their own slices.
-        schedule_runnable(window, runnable, Priority::Low);
+        schedule_runnable(window, runnable);
         return;
     }
     let callback = Closure::once_into_js(move |deadline: web_sys::IdleDeadline| {
@@ -425,21 +416,13 @@ fn idle_callback_supported(window: &web_sys::Window) -> bool {
     })
 }
 
-fn schedule_runnable(window: &web_sys::Window, runnable: RunnableVariant, priority: Priority) {
+fn schedule_runnable(window: &web_sys::Window, runnable: RunnableVariant) {
     let callback = Closure::once_into_js(move || {
         runnable.run();
     });
     let callback: &js_sys::Function = callback.unchecked_ref();
 
-    match priority {
-        Priority::RealtimeAudio => {
-            window.queue_microtask(callback);
-        }
-        _ => {
-            // TODO-Wasm: this ought to enqueue so we can dequeue with proper priority
-            window
-                .set_timeout_with_callback_and_timeout_and_arguments_0(callback, 0)
-                .ok();
-        }
-    }
+    window
+        .set_timeout_with_callback_and_timeout_and_arguments_0(callback, 0)
+        .ok();
 }
