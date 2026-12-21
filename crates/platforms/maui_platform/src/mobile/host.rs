@@ -8,7 +8,7 @@ pub mod android;
 #[derive(Default)]
 pub(super) struct WindowHost {
     pub initialized: Cell<bool>,
-    pub title: RefCell<Option<String>>,
+    pub title: state::WindowTitle,
     pub back_origin: Cell<Option<Point<Pixels>>>,
     pub cursor: Cell<CursorStyle>,
     pub window_action: Cell<Option<&'static str>>,
@@ -93,7 +93,7 @@ fn send_state() -> Option<String> {
     Some(serde_json::json!({
         "cursor":format!("{:?}",host.cursor.get()),
         "operation":host.window_action.take(),
-        "title":host.title.take(),
+        "title":host.title.take_update(),
         "size":host.requested_size.take(),
         "semantics":semantics.changed(),
         "show":host.show_requested.replace(false),
@@ -207,7 +207,7 @@ pub(crate) fn receive(message: &str) {
                 if let Some(f) = p.appearance.borrow_mut().as_mut() {
                     f()
                 }
-                p.dirty.set(true);
+                FrameChanges::request(&p.changes, false);
             }
             host.invalidate()
         }
