@@ -13536,6 +13536,55 @@ mod tests {
     }
 
     #[maui::test]
+    fn repeated_cached_siblings_paint_once_per_mount(cx: &mut TestAppContext) {
+        let renders = Rc::new(Cell::new(0));
+        let leaf = cx.update(|cx| {
+            fn_view(cx, {
+                let renders = renders.clone();
+                move |_, _| {
+                    renders.set(renders.get() + 1);
+                    div().size_full().bg(crate::red()).into_any_element()
+                }
+            })
+        });
+        let window = cx.add_window({
+            let leaf = leaf.clone();
+            move |_, _| {
+                FnView(Box::new(move |_, _| {
+                    div()
+                        .flex()
+                        .child(div().opacity(0.5).child(cached_box(&leaf, 40.)))
+                        .child(div().opacity(0.2).child(cached_box(&leaf, 40.)))
+                        .into_any_element()
+                }))
+            }
+        });
+
+        for frame in 0..4 {
+            if frame == 2 {
+                cx.update(|cx| leaf.update(cx, |_, cx| cx.notify()));
+            } else {
+                window.update(cx, |_, _, cx| cx.notify()).unwrap();
+            }
+            cx.update_window(window.into(), |_, window, cx| {
+                window.draw(cx).clear(cx);
+                let mut quads = window.rendered_frame.scene.quads.iter().collect::<Vec<_>>();
+                quads.sort_by_key(|q| q.bounds.origin.x);
+                assert_eq!(quads.len(), 2, "frame {frame}");
+                assert!(quads[0].bounds.origin.x < quads[1].bounds.origin.x);
+                assert_eq!(quads[0].background.solid.a, 0.5);
+                assert_eq!(quads[1].background.solid.a, 0.2);
+            })
+            .unwrap();
+            assert_eq!(
+                renders.get(),
+                if frame < 2 { 2 } else { 4 },
+                "frame {frame}"
+            );
+        }
+    }
+
+    #[maui::test]
     fn removing_duplicate_view_mount_preserves_cached_invalidation(cx: &mut TestAppContext) {
         let color = Rc::new(Cell::new(crate::blue()));
         let show_second = Rc::new(Cell::new(true));
