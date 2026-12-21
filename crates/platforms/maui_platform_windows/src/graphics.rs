@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::rc::Rc;
 
 use anyhow::Result;
 use maui::{DevicePixels, GpuSpecs, PlatformAtlas, Scene, Size, WindowBackgroundAppearance};
@@ -104,12 +104,12 @@ impl GraphicsRenderer {
         &mut self,
         _scene: &Scene,
         _background: WindowBackgroundAppearance,
-    ) -> Result<()> {
+    ) -> Result<maui::DrawOutcome> {
         match *self {
             #[cfg(feature = "d3d11")]
             Self::D3D11(ref mut renderer) => renderer.draw(_scene, _background),
             #[cfg(test)]
-            Self::Unrendered => Ok(()),
+            Self::Unrendered => Ok(maui::DrawOutcome::Presented),
         }
     }
 
@@ -127,12 +127,12 @@ impl GraphicsRenderer {
         }
     }
 
-    pub(crate) fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
+    pub(crate) fn sprite_atlas(&self) -> Rc<dyn PlatformAtlas> {
         match *self {
             #[cfg(feature = "d3d11")]
             Self::D3D11(ref renderer) => renderer.sprite_atlas(),
             #[cfg(test)]
-            Self::Unrendered => Arc::new(maui::HeadlessAtlas::default()),
+            Self::Unrendered => Rc::new(maui::HeadlessAtlas::default()),
         }
     }
 
