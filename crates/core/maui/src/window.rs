@@ -827,6 +827,30 @@ impl ElementIdStack {
         self.hashes.last().copied().unwrap_or(PathHash::EMPTY)
     }
 
+    pub(crate) fn push_for_layout(&mut self, id: ElementId, records: &mut FrameRecords) {
+        self.push(id);
+        // Unkeyed parents add nothing to the path. Only disambiguate subsequent
+        // mounts of the same view, leaving unrelated and explicitly keyed paths alone.
+        if let Some(ElementId::View(entity)) = self.ids.last() {
+            let index = records.next_view_index(self.hash());
+            if index != 0 {
+                let instance = ElementId::ViewInstance(*entity, index);
+                self.pop();
+                self.push(instance);
+            }
+        }
+    }
+
+    /// Reuse the instance selected during layout even if paint order changes.
+    pub(crate) fn push_resolved(&mut self, id: &GlobalElementId) {
+        self.push(
+            id.last()
+                .expect("an element path includes its own ID")
+                .clone(),
+        );
+        debug_assert_eq!(&**id, &**self);
+    }
+
     pub(crate) fn global_id(&self) -> GlobalElementId {
         GlobalElementId::with_hash(&self.ids, self.hash())
     }
@@ -8899,8 +8923,10 @@ impl HasDisplayHandle for Window {
 /// as other internal representations.
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub enum ElementId {
-    /// The ID of a View element
+    /// The first occurrence of a view under an element path.
     View(EntityId),
+    /// A subsequent occurrence of the same view under that path, in layout order.
+    ViewInstance(EntityId, usize),
     /// An integer ID.
     Integer(u64),
     /// A string based ID.
@@ -8932,6 +8958,7 @@ impl Display for ElementId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ElementId::View(entity_id) => write!(f, "view-{}", entity_id)?,
+            ElementId::ViewInstance(id, index) => write!(f, "view-{id}-{index}")?,
             ElementId::Integer(ix) => write!(f, "{}", ix)?,
             ElementId::Name(name) => write!(f, "{}", name)?,
             ElementId::FocusHandle(_) => write!(f, "FocusHandle")?,
@@ -13533,6 +13560,55 @@ mod tests {
             );
         })
         .unwrap();
+    }
+
+    #[maui::test]
+    fn repeated_cached_siblings_paint_once_per_mount(cx: &mut TestAppContext) {
+        let renders = Rc::new(Cell::new(0));
+        let leaf = cx.update(|cx| {
+            fn_view(cx, {
+                let renders = renders.clone();
+                move |_, _| {
+                    renders.set(renders.get() + 1);
+                    div().size_full().bg(crate::red()).into_any_element()
+                }
+            })
+        });
+        let window = cx.add_window({
+            let leaf = leaf.clone();
+            move |_, _| {
+                FnView(Box::new(move |_, _| {
+                    div()
+                        .flex()
+                        .child(div().opacity(0.5).child(cached_box(&leaf, 40.)))
+                        .child(div().opacity(0.2).child(cached_box(&leaf, 40.)))
+                        .into_any_element()
+                }))
+            }
+        });
+
+        for frame in 0..4 {
+            if frame == 2 {
+                cx.update(|cx| leaf.update(cx, |_, cx| cx.notify()));
+            } else {
+                window.update(cx, |_, _, cx| cx.notify()).unwrap();
+            }
+            cx.update_window(window.into(), |_, window, cx| {
+                window.draw(cx).clear(cx);
+                let mut quads = window.rendered_frame.scene.quads.iter().collect::<Vec<_>>();
+                quads.sort_by_key(|q| q.bounds.origin.x);
+                assert_eq!(quads.len(), 2, "frame {frame}");
+                assert!(quads[0].bounds.origin.x < quads[1].bounds.origin.x);
+                assert_eq!(quads[0].background.solid.a, 0.5);
+                assert_eq!(quads[1].background.solid.a, 0.2);
+            })
+            .unwrap();
+            assert_eq!(
+                renders.get(),
+                if frame < 2 { 2 } else { 4 },
+                "frame {frame}"
+            );
+        }
     }
 
     #[maui::test]
