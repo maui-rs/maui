@@ -235,6 +235,45 @@ impl Settings {
     }
 }
 
+fn asset_code(manifest: &toml::Table, root: &Path) -> Result<String> {
+    let mut code = String::from("maui::EmbeddedAssets(&[\n");
+    if let Some(items) = manifest
+        .get("package")
+        .and_then(|p| p.get("metadata"))
+        .and_then(|m| m.get("maui"))
+        .and_then(|m| m.get("assets"))
+    {
+        let mut names = std::collections::BTreeSet::new();
+        for entry in items
+            .as_array()
+            .context("maui.assets must be an array of file paths")?
+        {
+            let name = entry.as_str().context("expected an asset path")?;
+            ensure!(
+                !name.contains(['\\', ':', '\r', '\n'])
+                    && name
+                        .split('/')
+                        .all(|s| !s.is_empty() && s != "." && s != ".."),
+                "expected a package-relative asset path, got {name:?}"
+            );
+            let path = root.join(name);
+            ensure!(
+                path.is_file() && path.canonicalize()?.starts_with(root.canonicalize()?),
+                "invalid or missing asset {name:?}"
+            );
+            ensure!(names.insert(name), "duplicate asset {name:?}");
+        }
+        for name in names {
+            println!("cargo:rerun-if-changed={name}");
+            code.push_str(&format!(
+                "({name:?},include_bytes!(concat!(env!(\"CARGO_MANIFEST_DIR\"),\"/\",{name:?}))),\n"
+            ));
+        }
+    }
+    code.push_str("])");
+    Ok(code)
+}
+
 /// Generate the application window defaults, executable resources and plugin registrar.
 pub fn generate_app() -> Result<()> {
     let root =
@@ -247,6 +286,7 @@ pub fn generate_app() -> Result<()> {
         &env::var("CARGO_CFG_TARGET_ARCH")?,
     )?;
     let settings = Settings::parse(&manifest, platform, &root)?;
+    fs::write(out.join("maui_assets.rs"), asset_code(&manifest, &root)?)?;
     fs::write(out.join("maui_window.rs"), settings.window_code(platform))?;
     if let Some(icon) = settings.icon
         && platform == Platform::Windows
@@ -260,6 +300,21 @@ pub fn generate_app() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn assets_require_explicit_package_files() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        for (name, valid) in [
+            ("Cargo.toml", true),
+            ("../Cargo.toml", false),
+            ("src", false),
+            ("/missing", false),
+        ] {
+            let manifest = format!("package.metadata.maui.assets = [{name:?}]")
+                .parse()
+                .unwrap();
+            assert_eq!(asset_code(&manifest, root).is_ok(), valid);
+        }
+    }
 
     #[test]
     fn shared_and_target_settings_are_merged_before_codegen() {

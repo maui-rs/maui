@@ -94,6 +94,38 @@ pub trait AssetSource: 'static + Send + Sync {
     fn list(&self, path: &str) -> Result<Vec<SharedString>>;
 }
 
+/// Files embedded at compile time, addressed by their package-relative paths.
+pub struct EmbeddedAssets(pub &'static [(&'static str, &'static [u8])]);
+
+impl AssetSource for EmbeddedAssets {
+    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        Ok(self
+            .0
+            .iter()
+            .find(|(name, _)| *name == path)
+            .map(|(_, data)| Cow::Borrowed(*data)))
+    }
+    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
+        let path = path.trim_end_matches('/');
+        Ok(self
+            .0
+            .iter()
+            .filter(|(name, _)| {
+                path.is_empty() || name.strip_prefix(path).is_some_and(|s| s.starts_with('/'))
+            })
+            .map(|(name, _)| SharedString::from(*name))
+            .collect())
+    }
+}
+
+#[test]
+fn embedded_assets_respect_directory_boundaries() {
+    let assets = EmbeddedAssets(&[("icons/a.svg", b"svg"), ("icons2/b.png", b"png")]);
+    assert_eq!(assets.list("icons/").unwrap().len(), 1);
+    assert_eq!(&*assets.load("icons/a.svg").unwrap().unwrap(), b"svg");
+    assert!(assets.load("missing").unwrap().is_none());
+}
+
 impl AssetSource for () {
     fn load(&self, _path: &str) -> Result<Option<Cow<'static, [u8]>>> {
         Ok(None)
