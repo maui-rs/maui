@@ -2,6 +2,10 @@ mod ui;
 
 include!(concat!(env!("OUT_DIR"), "/maui_plugins.rs"));
 
+pub fn configure(app: maui::Application) -> maui::Application {
+    app.with_assets(include!(concat!(env!("OUT_DIR"), "/maui_assets.rs")))
+}
+
 cfg_select! {
     all(target_arch = "wasm32", target_os = "wasi", target_env = "p1") => {
         #[path = "../platforms/mp-wechat/wasm/lib.rs"]
@@ -23,6 +27,6 @@ cfg_select! {
         }
 
         #[cfg(any(target_os = "android", target_env = "ohos"))]
-        maui_platform::mobile_entry!(launch);
+        maui_platform::mobile_entry!(launch, configure);
     }
 }
