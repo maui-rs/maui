@@ -48,8 +48,8 @@ maui_platform_apple.workspace = true
 maui_renderer_metal.workspace = true
 log.workspace = true
 objc2.workspace = true
-objc2-foundation = { workspace = true, features = ["NSThread", "NSOperation", "NSUserActivity", "block2"] }
-objc2-ui-kit.workspace = true
+objc2-foundation = { workspace = true, features = ["NSLocale", "NSThread", "NSOperation", "NSUserActivity", "block2"] }
+objc2-ui-kit = { workspace = true, features = ["UIKey", "UIKeyConstants", "UIPress", "UIPressesEvent", "UIAccessibility", "UIAccessibilityConstants", "UIAccessibilityElement", "UIFontMetrics"] }
 objc2-quartz-core = { workspace = true, features = ["CADisplayLink", "CAMetalLayer"] }
 objc2-core-foundation = { workspace = true, default-features = true }
 parking_lot.workspace = true

@@ -234,9 +234,13 @@ impl Platform for IosPlatform {
     }
 
     fn active_window(&self) -> Option<AnyWindowHandle> {
-        // iOS typically has one active window
-        // This would need to track the current key window
-        None
+        let mut active = None;
+        self.0.application.with_windows(|window| {
+            if let Some(handle) = window.active_handle() {
+                active = Some(handle);
+            }
+        });
+        active
     }
 
     fn open_window(
@@ -255,6 +259,12 @@ impl Platform for IosPlatform {
         Ok(window)
     }
 
+    fn reduce_motion(&self) -> bool {
+        objc2_ui_kit::UIAccessibilityIsReduceMotionEnabled()
+    }
+    fn text_scale_factor(&self) -> f32 {
+        objc2_ui_kit::UIFontMetrics::defaultMetrics().scaledValueForValue(1.) as f32
+    }
     fn window_appearance(&self) -> WindowAppearance {
         unsafe {
             let Some(controller) = self.root_view_controller() else {
