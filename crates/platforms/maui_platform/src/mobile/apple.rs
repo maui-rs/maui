@@ -171,7 +171,7 @@ extern "C" fn maui_apple_activity(event: i32) {
 // SAFETY: watchOS sends a single touch in device pixels.
 #[unsafe(no_mangle)]
 extern "C" fn maui_apple_touch(action: i32, x: f32, y: f32) {
-    touch(action, 0, x, y)
+    touch(action, 0, x, y, 0)
 }
 
 #[cfg(target_os = "watchos")]
@@ -204,4 +204,11 @@ extern "C" fn maui_apple_press(key: i32, down: bool) {
         PlatformInput::KeyUp(KeyUpEvent { keystroke })
     };
     p.pending.borrow_mut().push(event);
+}
+
+// SAFETY: host.h uses byte counts and a pointer valid until the next poll.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn maui_apple_exchange(bytes: *const u8, n: usize, len: *mut usize) -> *const u8 {
+    // SAFETY: the Swift wrapper keeps Data alive for the call and copies the reply.
+    unsafe { host::exchange(bytes, n, len) }
 }

@@ -93,7 +93,9 @@ pub fn pointer(action: i32, button: i32, x: f32, y: f32, flags: u32, dx: f32, dy
     if ![x, y, dx, dy].into_iter().all(f32::is_finite) {
         return;
     }
-    let Some(p) = session() else { return };
+    let Some(p) = session().filter(|p| p.active.get()) else {
+        return;
+    };
     let state = &p.peripherals;
     let position = if action == 3 {
         state.position.get()
@@ -105,6 +107,7 @@ pub fn pointer(action: i32, button: i32, x: f32, y: f32, flags: u32, dx: f32, dy
     } else {
         state.flags(flags)
     };
+    let was_hovered = state.hovered.get();
     let event = match action {
         0 | 1 => {
             let button = match button {
@@ -155,13 +158,20 @@ pub fn pointer(action: i32, button: i32, x: f32, y: f32, flags: u32, dx: f32, dy
     };
     state.position.set(position);
     state.hovered.set(action != 3);
+    if was_hovered != state.hovered.get()
+        && let Some(f) = p.hover.borrow_mut().as_mut()
+    {
+        f(!was_hovered)
+    }
     state.modifiers.set(modifiers);
     p.pending.borrow_mut().push(event);
 }
 
 /// HarmonyOS KeyCode is stable across keyboard layouts. Use Unicode for text.
 pub fn key(down: bool, code: u32, unicode: u32, flags: u32) {
-    let Some(p) = session() else { return };
+    let Some(p) = session().filter(|p| p.active.get()) else {
+        return;
+    };
     let state = &p.peripherals;
     let held = if down {
         !state.keys.borrow_mut().insert(code)
