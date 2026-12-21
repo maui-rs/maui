@@ -966,9 +966,8 @@ mod tests {
     };
     use std::{borrow::Cow, sync::Arc};
 
-    const REGULAR: &[u8] =
-        include_bytes!("../../../core/maui/test_fonts/MauiTestFallback-Regular.ttf");
-    const BOLD: &[u8] = include_bytes!("../../../core/maui/test_fonts/MauiTestFallback-Bold.ttf");
+    const REGULAR: &[u8] = maui::test_assets::FALLBACK_REGULAR;
+    const BOLD: &[u8] = maui::test_assets::FALLBACK_BOLD;
 
     #[test]
     fn adding_a_face_refreshes_the_family_and_its_fallbacks() {
@@ -976,9 +975,7 @@ mod tests {
         fonts
             .add_fonts(vec![
                 Cow::Borrowed(REGULAR),
-                Cow::Borrowed(include_bytes!(
-                    "../../../core/maui/test_fonts/MauiTestColor.ttf"
-                )),
+                Cow::Borrowed(maui::test_assets::COLOR_FONT),
             ])
             .unwrap();
         let mut bold = font("MauiTestFallback");
@@ -1068,9 +1065,7 @@ mod tests {
         let fonts = AppleTextSystem::new();
         fonts
             .add_fonts(vec![
-                Cow::Borrowed(include_bytes!(
-                    "../../../core/maui/test_fonts/MauiTestColor.ttf"
-                )),
+                Cow::Borrowed(maui::test_assets::COLOR_FONT),
                 Cow::Borrowed(REGULAR),
                 Cow::Borrowed(BOLD),
             ])
