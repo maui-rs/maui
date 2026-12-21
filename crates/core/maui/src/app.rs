@@ -74,6 +74,13 @@ use crate::{
 };
 
 mod actions;
+#[cfg(any(
+    all(test, target_os = "macos"),
+    target_os = "windows",
+    target_os = "freebsd",
+    all(target_os = "linux", not(target_env = "ohos"))
+))]
+mod activation;
 mod async_context;
 #[cfg(feature = "bench-support")]
 mod bench_context;
