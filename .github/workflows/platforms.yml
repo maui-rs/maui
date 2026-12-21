@@ -133,7 +133,7 @@ jobs:
           cd "$RUNNER_TEMP"
           dist=gradle-9.3.1-bin.zip
           base=https://services.gradle.org/distributions
-          curl -fsSL --retry 3 "$base/$dist" -o "$dist"
+          curl -fsSL --retry 3 --retry-all-errors "$base/$dist" -o "$dist"
           digest=$(curl -fsSL --retry 3 "$base/$dist.sha256")
           echo "$digest  $dist" | sha256sum --check
           unzip -q "$dist"
@@ -152,7 +152,7 @@ jobs:
       matrix:
         include:
           - backend: x11
-            packages: xvfb xauth openbox xdotool xclip
+            packages: xvfb xauth x11-xkb-utils openbox xdotool xclip
           - backend: wayland
             packages: sway wtype wl-clipboard
     env:
@@ -200,7 +200,7 @@ jobs:
           cache-after-prepare-key-suffix: ${{ hashFiles('rust-toolchain.toml', '.github/workflows/platforms.yml') }}
           prepare: |
             set -eu
-            pkg install -y bash dbus fontconfig git-lite libX11 libxcb libxkbcommon mesa-dri openbox pkgconf rustup-init sway vulkan-loader wayland wl-clipboard wtype xclip xdotool xorg-vfbserver
+            pkg install -y bash dbus fontconfig git-lite libX11 libxcb libxkbcommon mesa-dri openbox pkgconf rustup-init setxkbmap sway vulkan-loader wayland wl-clipboard wtype xclip xdotool xorg-vfbserver
             rustup-init -y --profile minimal --default-toolchain none --no-modify-path
             "$HOME/.cargo/bin/cargo" --version
           run: |
@@ -276,11 +276,11 @@ jobs:
           tools="$RUNNER_TEMP/maui-web-tools"
           mkdir -p "$tools"
           cd "$tools"
-          curl --fail --silent --show-error --location --retry 3 --output trunk.tar.gz \
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors --output trunk.tar.gz \
             "https://github.com/trunk-rs/trunk/releases/download/v${TRUNK_VERSION}/trunk-x86_64-unknown-linux-gnu.tar.gz"
           echo "$TRUNK_SHA256  trunk.tar.gz" | sha256sum --check
           tar -xzf trunk.tar.gz
-          curl --fail --silent --show-error --location --retry 3 --output chrome.zip \
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors --output chrome.zip \
             "https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VERSION}/linux64/chrome-linux64.zip"
           echo "$CHROME_SHA256  chrome.zip" | sha256sum --check
           unzip -q chrome.zip
