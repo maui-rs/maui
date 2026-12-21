@@ -2,7 +2,7 @@
 
 English · [简体中文](https://github.com/maui-rs/maui/blob/main/tools/maui_visual_tests/fonts/noto/README-ZH.md)
 
-The visual tests use these unmodified Regular faces for consistent text fallback.
+The visual tests use unmodified Regular faces for consistent text fallback. The [Arabic and Hebrew fonts](https://github.com/maui-rs/maui/tree/main/crates/core/maui/test_fonts/noto) are shared with the text layout tests.
 
 | Scripts | Source |
 | --- | --- |

@@ -33,4 +33,5 @@ maui = { workspace = true, optional = true }
 maui_platform = { workspace = true, features = ["runtime_shaders", "x11", "wayland"], optional = true }
 
 [dev-dependencies]
+maui_protocol = { workspace = true, features = ["test-assets"] }
 maui = { workspace = true, features = ["test-support"] }

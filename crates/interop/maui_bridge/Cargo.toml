@@ -26,4 +26,5 @@ maui_foundation.workspace = true
 maui_protocol.workspace = true
 
 [dev-dependencies]
+maui_protocol = { workspace = true, features = ["test-assets"] }
 maui = { workspace = true, features = ["test-support"] }
