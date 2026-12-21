@@ -978,6 +978,22 @@ impl Drop for WindowsWindow {
 }
 
 impl PlatformWindow for WindowsWindow {
+    fn system_preferences(&self) -> maui::SystemPreferences {
+        let mut name = [0u16; 85];
+        // SAFETY: the Windows binding derives the output length from this slice.
+        let len = unsafe { windows::Win32::Globalization::GetUserDefaultLocaleName(&mut name) };
+        let locale = (len > 1).then(|| String::from_utf16_lossy(&name[..len as usize - 1]));
+        maui::SystemPreferences {
+            reduce_motion: crate::system_settings::reduce_motion(),
+            high_contrast: crate::system_settings::high_contrast(),
+            ..maui::SystemPreferences::from_locale(locale)
+        }
+    }
+    fn capabilities(&self) -> maui::WindowCapabilities {
+        use maui::WindowCapabilities as Caps;
+        Caps::DESKTOP | Caps::HIGH_CONTRAST | Caps::REDUCE_MOTION | Caps::LAUNCH_URLS
+    }
+
     fn bounds(&self) -> Bounds<Pixels> {
         self.state.bounds()
     }
