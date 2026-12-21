@@ -414,10 +414,17 @@ impl TextSystem {
     /// Layouts already in progress may complete against the previous font set.
     pub fn add_fonts(&self, fonts: Vec<Cow<'static, [u8]>>) -> Result<()> {
         self.platform_text_system.add_fonts(fonts)?;
+        self.fonts_changed();
+        Ok(())
+    }
+
+    /// Invalidate text resolution and measurement after a host finishes loading a font.
+    #[doc(hidden)]
+    pub fn fonts_changed(&self) {
         self.font_ids_by_font.write().clear();
+        self.font_metrics.write().clear();
         self.missing_glyph_reporter.reset();
         self.font_generation.fetch_add(1, Ordering::Release);
-        Ok(())
     }
 
     /// Takes the receiver for missing-glyph reports.
