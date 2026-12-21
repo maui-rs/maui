@@ -58,6 +58,80 @@ icon = "assets/android.png"
   FreeBSD install launcher icons with the package. Web builds include
   `favicon.png`. Set the Mini Program profile image in WeChat's management console.
 
+## Startup and assets {#startup}
+
+New apps use `configure` in `src/lib.rs` to register incoming URL handlers or set an image decoder before opening a window. List individual files in `Cargo.toml` to include them in the app.
+
+```toml
+[package.metadata.maui]
+assets = ["assets/logo.png", "assets/icon.svg"]
+```
+
+Paths are relative to the project root. Load bundled files with `maui::img("assets/logo.png")`. Register embedded fonts with the text system using `add_fonts`.
+
+## Window capabilities {#capabilities}
+
+```rust
+use maui::WindowCapabilities as Caps;
+
+if window.supports(Caps::BACK_INTERCEPTION) {
+    window.set_back_enabled(can_go_back);
+}
+let visible = window.fully_visible_bounds();
+let preferences = window.system_preferences();
+```
+
+Check the current window in `render`. Handle back events with `on_back_gesture` and disable interception at the root of the navigation stack. `fully_visible_bounds()` accounts for system UI and the keyboard.
+
+`supports` checks every requested flag. Use `capability_status` to decide when to offer an action.
+
+| Status        | Meaning                                                     |
+| ------------- | ----------------------------------------------------------- |
+| `Pending`     | The host has yet to report support.                         |
+| `Unsupported` | The host lacks at least one requested feature.              |
+| `Inactive`    | The current window or app state prevents use.               |
+| `Available`   | You can try the operation. Permission checks happen on use. |
+
+For example, check `Caps::REDUCE_MOTION` before interpreting `preferences.reduce_motion`. A clipboard request can still return `ClipboardError::Denied`.
+
+## Text editing and focus {#text-input}
+
+Use `ui::input` for a simple field or `ui::TextField` for multiline editing, submission and explicit focus. Give each field a stable ID and save edits back to the view.
+
+In this message field, `Enter` calls the view's `send` method and `Shift+Enter` inserts a line break.
+
+```rust
+let edit = cx.entity().downgrade();
+let submit = edit.clone();
+
+maui::ui::TextField::new("message", self.message.clone(), move |value, cx| {
+    let _ = edit.update(cx, |view, cx| {
+        view.message = value;
+        cx.notify();
+    });
+})
+.configuration(maui::TextInputConfiguration {
+    multiline: true,
+    input_action: maui::TextInputAction::Send,
+    ..Default::default()
+})
+.on_submit(move |_, window, cx| {
+    let _ = submit.update(cx, |view, cx| view.send(window, cx));
+})
+```
+
+- In a multiline field, `Enter` inserts a line break by default. `Send`, `Done`, `Search` and `Go` trigger `on_submit`. Confirming an IME candidate never submits the form in the same keystroke.
+- `Tab` and `Shift+Tab` move between controls, skipping read-only and disabled fields. Set `Next` or `Previous` for the same behavior on a software keyboard.
+- For programmatic focus, store `cx.focus_handle().tab_stop(true)` in the view, attach it with `.track_focus(&handle)` and call `handle.focus(window, cx)`. To override the default key behavior, call `window.prevent_default()` inside a key listener.
+
+`TEXT_ENTRY` covers basic editing. `TEXT_INPUT` also supports marked text. Set `TextInputConfiguration::purpose` for email, numeric or password fields. Password fields are always single-line.
+
+MAUI fits the root layout above the keyboard and scrolls the focused field into view. Use `window.set_keyboard_avoidance(false)` if your layout handles the overlap itself. `viewport_size()` still reports the full window.
+
+## Opening an existing instance {#activation}
+
+On Windows, Linux and FreeBSD, replace `.run(my_app::launch)` with `.run_single_instance("com.example.myapp", my_app::launch).expect("launch app")` to share one instance per user. Use a stable, unique ID. Register `on_open_urls` and `on_reopen` on the application before starting it. Later launches forward incoming URLs first, then call `on_reopen` so you can focus a window. Register URL schemes with the operating system separately.
+
 ## Files by platform {#files}
 
 Paths are relative to the app's `platforms/<platform>/` folder. Declare the
