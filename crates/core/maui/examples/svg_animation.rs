@@ -16,8 +16,8 @@ use std::{cell::Cell, time::Duration};
 
 use maui::{
     Animation, AnimationExt as _, App, Bounds, Context, Easing, TaskExt as _, TimedTransformation,
-    Transformation, Window, WindowBounds, WindowOptions, div, ease_out_quint, percentage,
-    prelude::*, px, rgb, size, svg,
+    Transformation, Window, WindowBounds, WindowOptions, div, ease_out_quint, prelude::*, px, rgb,
+    size, svg, turns,
 };
 use maui_platform::application;
 
@@ -105,7 +105,7 @@ impl SvgAnimationExample {
                 .with_animation(
                     ("spinner", index),
                     Animation::new(SPIN_PERIOD).repeat_synced(),
-                    |svg, delta| svg.with_transformation(Transformation::rotate(percentage(delta))),
+                    |svg, delta| svg.with_transformation(Transformation::rotate(turns(delta))),
                 )
                 .into_any_element(),
         }
