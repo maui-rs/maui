@@ -6,6 +6,7 @@
 
 mod display;
 mod display_link;
+mod drawable_request;
 mod events;
 mod keyboard;
 mod pasteboard;
@@ -44,9 +45,6 @@ pub(crate) use maui_platform_apple::{AppleActivity, AppleDispatcher, main_thread
 pub(crate) use platform::*;
 pub(crate) use window::*;
 
-#[cfg(any(test, feature = "test-support"))]
-#[doc(hidden)]
-pub use pasteboard::TestPasteboard;
 pub use platform::MacPlatform;
 
 trait BoolExt {
