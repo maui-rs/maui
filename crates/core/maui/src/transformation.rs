@@ -1,9 +1,9 @@
 use crate::{
     Bounds, Pixels, Point, Radians, ScaledPixels, Size, ease_in_out, ease_out_quint, heartbeat,
-    linear, point, px, quadratic, radians, size,
+    linear, point, px, quadratic, radians, size, turns,
 };
 use maui_foundation::canonical_float_bits;
-use std::{f32::consts::TAU, time::Duration};
+use std::time::Duration;
 
 /// A data type representing a 2 dimensional transformation that can be applied to an element.
 #[derive(Debug, Clone, Copy)]
@@ -184,9 +184,8 @@ impl Transformation {
         }
     }
 
-    /// Create a new Transformation with the specified rotation in radians.
-    pub fn rotate(rotate: impl Into<Radians>) -> Self {
-        let rotate = rotate.into();
+    /// Creates a rotation, for example `Transformation::rotate(turns(0.25))`.
+    pub fn rotate(rotate: Radians) -> Self {
         Self {
             rotate,
             ..Self::default()
@@ -225,8 +224,8 @@ impl Transformation {
     }
 
     /// Update the rotation angle of this transformation.
-    pub fn with_rotation(mut self, rotate: impl Into<Radians>) -> Self {
-        self.rotate = rotate.into();
+    pub fn with_rotation(mut self, rotate: Radians) -> Self {
+        self.rotate = rotate;
         self
     }
 
@@ -314,7 +313,7 @@ impl TimedTransformation {
     pub fn rotation(period: Duration, from: Transformation) -> Self {
         Self::new(period)
             .from(from)
-            .to(from.with_rotation(radians(from.rotate.0 + TAU)))
+            .to(from.with_rotation(from.rotate + turns(1.)))
     }
 
     pub(crate) fn initial(&self) -> Transformation {
