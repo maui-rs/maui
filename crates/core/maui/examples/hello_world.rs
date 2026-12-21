@@ -33,63 +33,28 @@ impl Render for HelloWorld {
                 div()
                     .flex()
                     .gap_2()
+                    .child(div().bg(maui::red()).styled(block_styles))
+                    .child(div().bg(maui::green()).styled(block_styles))
+                    .child(div().bg(maui::blue()).styled(block_styles))
+                    .child(div().bg(maui::yellow()).styled(block_styles))
+                    .child(div().bg(maui::black()).styled(block_styles))
                     .child(
                         div()
-                            .size_8()
-                            .bg(maui::red())
-                            .border_1()
-                            .border_dashed()
-                            .rounded_md()
-                            .border_color(maui::white()),
-                    )
-                    .child(
-                        div()
-                            .size_8()
-                            .bg(maui::green())
-                            .border_1()
-                            .border_dashed()
-                            .rounded_md()
-                            .border_color(maui::white()),
-                    )
-                    .child(
-                        div()
-                            .size_8()
-                            .bg(maui::blue())
-                            .border_1()
-                            .border_dashed()
-                            .rounded_md()
-                            .border_color(maui::white()),
-                    )
-                    .child(
-                        div()
-                            .size_8()
-                            .bg(maui::yellow())
-                            .border_1()
-                            .border_dashed()
-                            .rounded_md()
-                            .border_color(maui::white()),
-                    )
-                    .child(
-                        div()
-                            .size_8()
-                            .bg(maui::black())
-                            .border_1()
-                            .border_dashed()
-                            .rounded_md()
-                            .rounded_md()
-                            .border_color(maui::white()),
-                    )
-                    .child(
-                        div()
-                            .size_8()
                             .bg(maui::white())
-                            .border_1()
-                            .border_dashed()
-                            .rounded_md()
+                            .styled(block_styles)
                             .border_color(maui::black()),
                     ),
             )
     }
+}
+
+fn block_styles<T: Styled>(styled: T) -> T {
+    styled
+        .size_8()
+        .border_1()
+        .border_dashed()
+        .rounded_md()
+        .border_color(maui::white())
 }
 
 fn run_example() {
