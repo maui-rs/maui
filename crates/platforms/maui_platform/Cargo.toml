@@ -43,9 +43,28 @@ path = "tests/native/main.rs"
 harness = false
 
 [[test]]
+name = "macos"
+path = "tests/macos/main.rs"
+harness = false
+
+[[test]]
 name = "lifecycle"
 path = "tests/lifecycle/main.rs"
 harness = false
+
+# Cargo strips the path-only self dependency from published packages.
+# Keep the feature requirements explicit when testing an extracted crate.
+[[test]]
+name = "renderer"
+required-features = ["headless-renderer"]
+
+[[test]]
+name = "text_system"
+required-features = ["text-system"]
+
+[[test]]
+name = "system_fonts"
+required-features = ["text-system"]
 
 [[bench]]
 name = "atlas_upload"
@@ -92,6 +111,7 @@ anyhow.workspace = true
 maui.workspace = true
 
 [dev-dependencies]
+maui = { workspace = true, features = ["test-assets"] }
 maui_bench_metrics.workspace = true
 criterion.workspace = true
 # The integration tests use `current_text_system` and `current_headless_renderer`, and
@@ -99,23 +119,21 @@ criterion.workspace = true
 # share dev-dependencies and must not build with it.
 maui_platform = { path = ".", default-features = false, features = ["headless-renderer", "text-system"] }
 
-[target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux", target_os = "freebsd"))'.dev-dependencies]
+[target.'cfg(all(any(target_os = "macos", target_os = "windows", target_os = "linux", target_os = "freebsd"), not(target_env = "ohos")))'.dev-dependencies]
 async-io.workspace = true
 async-process.workspace = true
 futures.workspace = true
 maui_macros.workspace = true
 inventory.workspace = true
 libtest-mimic = "0.8.2"
-raw-window-handle.workspace = true
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 block2.workspace = true
 objc2.workspace = true
-objc2-app-kit = { workspace = true, features = ["NSGraphicsContext"] }
+raw-window-handle.workspace = true
+objc2-app-kit = { workspace = true, features = ["NSGraphicsContext", "objc2-core-graphics"] }
+objc2-core-graphics = { workspace = true, features = ["CGEvent", "CGEventTypes"] }
 objc2-foundation = { workspace = true, features = ["NSNotification", "NSOperation", "block2"] }
-
-[target.'cfg(target_os = "windows")'.dev-dependencies]
-windows = { workspace = true, features = ["Win32_UI_Input_KeyboardAndMouse"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 maui_platform_macos.workspace = true
@@ -127,6 +145,7 @@ maui_platform_ios.workspace = true
 maui_platform_windows = { workspace = true, features = ["d3d11", "windows-manifest"] }
 
 [target.'cfg(all(any(target_os = "linux", target_os = "freebsd"), not(target_env = "ohos")))'.dependencies]
+maui_renderer_wgpu = { workspace = true, optional = true }
 maui_platform_linux.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
@@ -154,9 +173,6 @@ raw-window-handle.workspace = true
 uuid.workspace = true
 serde_json.workspace = true
 futures.workspace = true
-
-[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dependencies]
-maui_renderer_wgpu = { workspace = true, optional = true }
 
 [target.'cfg(all(target_arch = "wasm32", target_os = "wasi", target_env = "p1"))'.dependencies]
 maui_platform_mp_wechat = { workspace = true, features = ["runtime"] }
