@@ -2,6 +2,12 @@
 import { UIContext } from '@kit.ArkUI'
 
 export declare class MauiSurface extends XComponentController {
+  static launch(url?: string): void
+  static setForeground(visible: boolean): void
+  static memoryWarning(): void
+  static configure(): void
+  back(): boolean
+
   appear(context: UIContext): void
   disappear(): void
   setVisible(visible: boolean): void
@@ -14,4 +20,4 @@ export declare class MauiSurface extends XComponentController {
   resetInput(): void
 }
 
-export declare function MauiCanvas(surface: MauiSurface, extent: string): void
+export declare function MauiCanvas(surface: MauiSurface): void
