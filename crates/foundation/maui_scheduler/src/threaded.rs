@@ -153,6 +153,18 @@ impl NativePool {
             idle,
         }
     }
+    /// Track synchronous tasks even when their caller stops waiting.
+    #[cfg(not(target_family = "wasm"))]
+    pub fn dispatch_blocking(&self, runnable: RunnableVariant, run: fn(RunnableVariant)) {
+        let idle = self.idle.clone();
+        idle.increment();
+        blocking::unblock(move || {
+            let _decrement = idle.decrement_on_drop();
+            run(runnable);
+        })
+        .detach();
+    }
+
     pub fn dispatch(&self, runnable: RunnableVariant, priority: Priority) {
         self.idle.increment();
         self.background_sender
