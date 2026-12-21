@@ -16,7 +16,7 @@ impl Counter {
 impl Render for Counter {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let focus = self.focus.get_or_insert_with(|| {
-            let focus = cx.focus_handle();
+            let focus = cx.focus_handle().tab_stop(true);
             window.focus(&focus, cx);
             focus
         });
@@ -29,6 +29,8 @@ impl Render for Counter {
             .child(
                 div()
                     .id("increment")
+                    .role(maui::accesskit::Role::Button)
+                    .aria_label(format!("MAUI + {}", self.count))
                     .track_focus(focus)
                     .cursor_pointer()
                     .rounded(px(12.))
