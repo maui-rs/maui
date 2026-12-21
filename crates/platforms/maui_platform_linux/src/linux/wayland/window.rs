@@ -109,7 +109,7 @@ pub(super) struct WaylandWindowState {
     children: FxHashMap<ObjectId, bool>,
     pub(super) surface: wl_surface::WlSurface,
     app_id: Option<String>,
-    appearance: WindowAppearance,
+    appearance: crate::linux::DesktopAppearance,
     kde_blur: Option<org_kde_kwin_blur::OrgKdeKwinBlur>,
     background_effects: Option<ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1>,
     viewport: Option<wp_viewport::WpViewport>,
@@ -609,7 +609,7 @@ impl WaylandWindowState {
         handle: AnyWindowHandle,
         surface: wl_surface::WlSurface,
         surface_state: WaylandSurfaceState,
-        appearance: WindowAppearance,
+        appearance: crate::linux::DesktopAppearance,
         viewport: Option<wp_viewport::WpViewport>,
         client: WaylandClientStatePtr,
         globals: Globals,
@@ -861,7 +861,7 @@ impl WaylandWindow {
         compositor_gpu: Option<CompositorGpuHint>,
         client: WaylandClientStatePtr,
         params: WindowParams,
-        appearance: WindowAppearance,
+        appearance: crate::linux::DesktopAppearance,
         parent: Option<WaylandWindowStatePtr>,
         popup_grab: Option<(u32, wl_seat::WlSeat)>,
         target_output: Option<wl_output::WlOutput>,
@@ -1653,7 +1653,7 @@ impl WaylandWindowStatePtr {
         }
     }
 
-    pub(crate) fn set_appearance(&mut self, appearance: WindowAppearance) {
+    pub(crate) fn set_appearance(&mut self, appearance: crate::linux::DesktopAppearance) {
         self.state.borrow_mut().appearance = appearance;
 
         let callback = self.callbacks.borrow_mut().appearance_changed.take();
@@ -1715,6 +1715,16 @@ impl rwh::HasDisplayHandle for WaylandWindow {
 }
 
 impl PlatformWindow for WaylandWindow {
+    fn system_preferences(&self) -> maui::SystemPreferences {
+        self.borrow().appearance.preferences()
+    }
+    fn pending_capabilities(&self) -> maui::WindowCapabilities {
+        self.borrow().appearance.pending()
+    }
+    fn capabilities(&self) -> maui::WindowCapabilities {
+        self.borrow().appearance.capabilities()
+    }
+
     fn bounds(&self) -> Bounds<Pixels> {
         self.borrow().bounds
     }
@@ -1814,7 +1824,7 @@ impl PlatformWindow for WaylandWindow {
     }
 
     fn appearance(&self) -> WindowAppearance {
-        self.borrow().appearance
+        self.borrow().appearance.theme.unwrap_or_default()
     }
 
     fn display(&self) -> Option<Rc<dyn PlatformDisplay>> {

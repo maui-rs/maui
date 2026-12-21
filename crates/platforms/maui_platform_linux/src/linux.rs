@@ -52,3 +52,14 @@ pub fn current_platform(headless: bool) -> Rc<dyn maui::Platform> {
 pub fn linux_platform(allowed_modes: WindowingModes) -> Rc<dyn maui::Platform> {
     Rc::new(LinuxPlatform::new(allowed_modes))
 }
+
+#[cfg(any(feature = "wayland", feature = "x11"))]
+fn system_preferences() -> maui::SystemPreferences {
+    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .filter_map(std::env::var_os)
+        .filter_map(|v| v.into_string().ok())
+        .find(|s| !s.is_empty())
+        .map(|s| s.split(['.', '@']).next().unwrap_or_default().to_owned());
+    maui::SystemPreferences::from_locale(locale)
+}

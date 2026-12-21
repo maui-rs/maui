@@ -2,7 +2,7 @@
 //!
 //! This module uses the [ashpd] crate
 
-use ashpd::desktop::settings::{ColorScheme, Settings};
+use ashpd::desktop::settings::{ColorScheme, Contrast, ReducedMotion, Settings};
 use calloop::channel::{Channel, Sender};
 use calloop::{EventSource, Poll, PostAction, Readiness, Token, TokenFactory};
 use futures::StreamExt;
@@ -10,17 +10,42 @@ use futures::future::BoxFuture;
 
 use maui::{BackgroundExecutor, Task, WindowAppearance};
 
-use crate::linux::SystemTextRenderingMode;
+use crate::linux::{DesktopAppearance, SystemTextRenderingMode};
+
+pub(super) enum AppearanceChange {
+    Theme(WindowAppearance),
+    Snapshot(DesktopAppearance),
+    TextScale(f32),
+    Contrast(bool),
+    Motion(bool),
+}
+
+impl AppearanceChange {
+    pub(super) fn apply(self, state: &mut DesktopAppearance) -> Option<DesktopAppearance> {
+        let before = *state;
+        match self {
+            Self::Theme(theme) => state.theme = Some(theme),
+            Self::Snapshot(initial) => {
+                *state = DesktopAppearance {
+                    received: true,
+                    ..initial
+                }
+            }
+            Self::TextScale(value) => state.text_scale = Some(value),
+            Self::Contrast(contrast) => state.contrast = Some(contrast),
+            Self::Motion(reduced) => state.reduce_motion = Some(reduced),
+        }
+        (*state != before).then_some(*state)
+    }
+}
 
 pub(super) enum Event {
-    WindowAppearance(WindowAppearance),
+    WindowAppearance(AppearanceChange),
     #[cfg_attr(feature = "x11", allow(dead_code))]
     CursorTheme(String),
     #[cfg_attr(feature = "x11", allow(dead_code))]
     CursorSize(u32),
     ButtonLayout(String),
-    #[cfg_attr(feature = "x11", allow(dead_code))]
-    TextScaleFactor(f32),
     TextRenderingMode(SystemTextRenderingMode),
 }
 
@@ -38,10 +63,14 @@ pub(super) struct XDPEventSource {
 }
 
 impl XDPEventSource {
-    pub(super) fn new(executor: &BackgroundExecutor) -> Self {
+    pub(super) fn new(executor: &BackgroundExecutor, independent_text_scale: bool) -> Self {
         let (sender, channel) = calloop::channel::channel();
         let listener = executor.spawn(async move {
-            if let Err(error) = listen(sender).await {
+            if let Err(error) = listen(sender.clone(), independent_text_scale).await {
+                // No portal is a valid desktop configuration.
+                let _ = sender.send(Event::WindowAppearance(AppearanceChange::Snapshot(
+                    DesktopAppearance::default(),
+                )));
                 log::debug!("stopped listening to desktop portal settings: {error:#}");
             }
         });
@@ -52,7 +81,7 @@ impl XDPEventSource {
     }
 }
 
-async fn listen(sender: Sender<Event>) -> anyhow::Result<()> {
+async fn listen(sender: Sender<Event>, independent_text_scale: bool) -> anyhow::Result<()> {
     let settings = Settings::new().await?;
 
     // Each listener runs until its stream or the channel closes. They're joined rather than
@@ -84,10 +113,82 @@ async fn listen(sender: Sender<Event>) -> anyhow::Result<()> {
         sender.send(Event::TextRenderingMode(mode))?;
     }
 
-    if let Ok(initial_appearance) = settings.color_scheme().await {
-        sender.send(Event::WindowAppearance(
-            window_appearance_from_color_scheme(initial_appearance),
-        ))?;
+    // Keep notifications and the initial snapshot on the same connection.
+    let contrast_stream = settings.receive_contrast_changed().await;
+    let motion_stream = settings.receive_reduced_motion_changed().await;
+    let theme_stream = settings.receive_color_scheme_changed().await;
+    // The X11 backend gets its effective scale from Xft.dpi.
+    let text_scale = if independent_text_scale {
+        if let Ok(mut changes) = settings
+            .receive_setting_changed_with_args::<f64>(GNOME_INTERFACE, "text-scaling-factor")
+            .await
+        {
+            let sender = sender.clone();
+            listeners.push(Box::pin(async move {
+                while let Some(value) = changes.next().await {
+                    if let Some(scale) = text_scale_factor(value?) {
+                        sender.send(Event::WindowAppearance(AppearanceChange::TextScale(scale)))?;
+                    }
+                }
+                anyhow::Ok(())
+            }));
+        }
+        settings
+            .read::<f64>(GNOME_INTERFACE, "text-scaling-factor")
+            .await
+            .ok()
+            .and_then(text_scale_factor)
+    } else {
+        None
+    };
+    let (contrast, motion, theme) = futures::join!(
+        settings.contrast(),
+        settings.reduced_motion(),
+        settings.color_scheme()
+    );
+    sender.send(Event::WindowAppearance(AppearanceChange::Snapshot(
+        DesktopAppearance {
+            contrast: contrast.ok().map(|value| value == Contrast::High),
+            reduce_motion: motion
+                .ok()
+                .map(|value| value == ReducedMotion::ReducedMotion),
+            theme: theme.ok().map(window_appearance_from_color_scheme),
+            text_scale,
+            ..DesktopAppearance::default()
+        },
+    )))?;
+    if let Ok(mut changes) = theme_stream {
+        let sender = sender.clone();
+        listeners.push(Box::pin(async move {
+            while let Some(scheme) = changes.next().await {
+                sender.send(Event::WindowAppearance(AppearanceChange::Theme(
+                    window_appearance_from_color_scheme(scheme),
+                )))?;
+            }
+            anyhow::Ok(())
+        }));
+    }
+    if let Ok(mut changes) = contrast_stream {
+        let sender = sender.clone();
+        listeners.push(Box::pin(async move {
+            while let Some(value) = changes.next().await {
+                sender.send(Event::WindowAppearance(AppearanceChange::Contrast(
+                    value == Contrast::High,
+                )))?;
+            }
+            anyhow::Ok(())
+        }));
+    }
+    if let Ok(mut changes) = motion_stream {
+        let sender = sender.clone();
+        listeners.push(Box::pin(async move {
+            while let Some(value) = changes.next().await {
+                sender.send(Event::WindowAppearance(AppearanceChange::Motion(
+                    value == ReducedMotion::ReducedMotion,
+                )))?;
+            }
+            anyhow::Ok(())
+        }));
     }
     if let Ok(initial_theme) = settings
         .read::<String>("org.gnome.desktop.interface", "cursor-theme")
@@ -109,15 +210,6 @@ async fn listen(sender: Sender<Event>) -> anyhow::Result<()> {
         .await
     {
         sender.send(Event::ButtonLayout(initial_layout))?;
-    }
-
-    if let Ok(initial_scale) = settings
-        .read::<f64>("org.gnome.desktop.interface", "text-scaling-factor")
-        .await
-    {
-        if let Some(scale) = text_scale_factor(initial_scale) {
-            sender.send(Event::TextScaleFactor(scale))?;
-        }
     }
 
     if let Ok(mut cursor_theme_changed) = settings
@@ -158,34 +250,6 @@ async fn listen(sender: Sender<Event>) -> anyhow::Result<()> {
             anyhow::Ok(())
         }));
     }
-
-    if let Ok(mut text_scale_changed) = settings
-        .receive_setting_changed_with_args::<f64>(
-            "org.gnome.desktop.interface",
-            "text-scaling-factor",
-        )
-        .await
-    {
-        let sender = sender.clone();
-        listeners.push(Box::pin(async move {
-            while let Some(scale) = text_scale_changed.next().await {
-                if let Some(scale) = text_scale_factor(scale?) {
-                    sender.send(Event::TextScaleFactor(scale))?;
-                }
-            }
-            anyhow::Ok(())
-        }));
-    }
-
-    let mut appearance_changed = settings.receive_color_scheme_changed().await?;
-    listeners.push(Box::pin(async move {
-        while let Some(scheme) = appearance_changed.next().await {
-            sender.send(Event::WindowAppearance(
-                window_appearance_from_color_scheme(scheme),
-            ))?;
-        }
-        anyhow::Ok(())
-    }));
 
     for result in futures::future::join_all(listeners).await {
         result?;
@@ -401,5 +465,53 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn portal_distinguishes_missing_and_disabled_preferences() {
+        use super::{AppearanceChange, DesktopAppearance, WindowAppearance};
+        use maui::WindowCapabilities as C;
+        let mut current = DesktopAppearance::default();
+        let mut unavailable = current;
+        AppearanceChange::Snapshot(DesktopAppearance::default())
+            .apply(&mut unavailable)
+            .unwrap();
+        assert!(unavailable.pending().is_empty());
+        assert!(
+            !unavailable
+                .capabilities()
+                .intersects(C::REDUCE_MOTION | C::HIGH_CONTRAST | C::SYSTEM_THEME | C::TEXT_SCALE)
+        );
+        assert!(
+            current
+                .pending()
+                .contains(C::REDUCE_MOTION | C::HIGH_CONTRAST)
+        );
+        AppearanceChange::Snapshot(DesktopAppearance {
+            contrast: Some(false),
+            ..Default::default()
+        })
+        .apply(&mut current)
+        .unwrap();
+        assert!(current.pending().is_empty());
+        assert!(current.capabilities().contains(C::HIGH_CONTRAST));
+        assert!(!current.capabilities().contains(C::REDUCE_MOTION));
+        assert!(
+            AppearanceChange::Contrast(false)
+                .apply(&mut current)
+                .is_none()
+        );
+        AppearanceChange::Motion(true).apply(&mut current).unwrap();
+        AppearanceChange::Theme(WindowAppearance::Dark)
+            .apply(&mut current)
+            .unwrap();
+        assert!(current.capabilities().contains(C::SYSTEM_THEME));
+        assert!(!current.capabilities().contains(C::TEXT_SCALE));
+        AppearanceChange::TextScale(1.0)
+            .apply(&mut current)
+            .unwrap();
+        assert!(current.capabilities().contains(C::TEXT_SCALE));
+        assert!(current.preferences().reduce_motion);
+        assert!(!current.preferences().high_contrast);
     }
 }
