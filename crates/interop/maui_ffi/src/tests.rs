@@ -6,7 +6,7 @@ fn validates_the_reference_vector_at_the_c_boundary() {
         // SAFETY: The input slice is alive throughout the call.
         unsafe { maui_validate_batch(data.as_ptr(), data.len()) }
     };
-    let mut batch = *include_bytes!("../../maui_protocol/tests/set_text.bin");
+    let mut batch = *maui_protocol::TEST_SET_TEXT;
     assert_eq!(validate(&batch), 0);
     batch[56] = 0xff;
     assert_eq!(validate(&batch), 1);

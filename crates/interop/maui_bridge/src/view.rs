@@ -79,7 +79,7 @@ mod tests {
 
     #[maui::test]
     fn commits_only_a_complete_batch(cx: &mut TestAppContext) {
-        let sample = include_bytes!("../../maui_protocol/tests/set_text.bin");
+        let sample = maui_protocol::TEST_SET_TEXT;
         let batch = Batch::parse(sample).unwrap();
         let view =
             cx.new(|_| BridgeView::new(batch.window, NodeId::new(2).unwrap(), 1, "old".into()));
