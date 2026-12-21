@@ -666,6 +666,9 @@ impl Platform for WindowsPlatform {
         resources.open(handle, options, graphics)
     }
 
+    fn reduce_motion(&self) -> bool {
+        crate::system_settings::reduce_motion()
+    }
     fn window_appearance(&self) -> WindowAppearance {
         system_appearance().log_err().unwrap_or_default()
     }

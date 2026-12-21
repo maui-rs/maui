@@ -1380,6 +1380,16 @@ impl WindowsWindowInner {
             // system settings may emit a window message which wants to take the refcell self.state, so drop it
 
             self.system_settings().update(wparam.0);
+            use windows::Win32::UI::WindowsAndMessaging::{
+                SPI_SETCLIENTAREAANIMATION, SPI_SETHIGHCONTRAST,
+            };
+            if (wparam.0 == SPI_SETCLIENTAREAANIMATION.0 as usize
+                || wparam.0 == SPI_SETHIGHCONTRAST.0 as usize)
+                && let Some(mut callback) = self.state.callbacks.appearance_changed.take()
+            {
+                callback();
+                self.state.callbacks.appearance_changed.set(Some(callback));
+            }
         } else {
             self.handle_system_theme_changed(handle, lparam)?;
         };

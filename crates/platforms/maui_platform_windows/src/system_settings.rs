@@ -86,3 +86,38 @@ impl MouseWheelSettings {
         }
     }
 }
+
+pub(crate) fn reduce_motion() -> bool {
+    let mut enabled = 1i32;
+    // SAFETY: SPI_GETCLIENTAREAANIMATION writes a single Win32 BOOL.
+    (unsafe {
+        SystemParametersInfoW(
+            windows::Win32::UI::WindowsAndMessaging::SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some(std::ptr::addr_of_mut!(enabled).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS::default(),
+        )
+        .is_ok()
+    }) && enabled == 0
+}
+
+pub(crate) fn high_contrast() -> bool {
+    use windows::Win32::UI::{
+        Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW},
+        WindowsAndMessaging::SPI_GETHIGHCONTRAST,
+    };
+    let mut settings = HIGHCONTRASTW {
+        cbSize: size_of::<HIGHCONTRASTW>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: the buffer has the size and layout required by SPI_GETHIGHCONTRAST.
+    (unsafe {
+        SystemParametersInfoW(
+            SPI_GETHIGHCONTRAST,
+            settings.cbSize,
+            Some(std::ptr::addr_of_mut!(settings).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS::default(),
+        )
+        .is_ok()
+    }) && settings.dwFlags.contains(HCF_HIGHCONTRASTON)
+}
