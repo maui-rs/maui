@@ -21,8 +21,8 @@ if (typeof WorkerGlobalScope !== 'undefined' && self.location.href === import.me
     }
 }
 
-export function startWorker(url, module, memory, name, id) {
-    return new Promise((resolve, reject) => {
+export function startWorker(url, module, memory, name, id, complete) {
+    new Promise((resolve, reject) => {
         const worker = new Worker(workerURL, { type: 'module', name })
         let ready = false
         function fail(error) {
@@ -43,5 +43,5 @@ export function startWorker(url, module, memory, name, id) {
         }
         try { worker.postMessage({ url, module, memory, id }) }
         catch (error) { worker.terminate(); fail(error) }
-    })
+    }).then(() => complete(null), error => complete(String(error)))
 }

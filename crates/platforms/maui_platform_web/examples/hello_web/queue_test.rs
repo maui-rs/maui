@@ -14,7 +14,8 @@ fn main() {
     );
 }
 
-/// Return a bit for each workload that ran off the browser thread.
+/// Bits 0 and 1 report background and session worker placement. Bit 2 reports
+/// timer completion, including when the browser blocks worker startup.
 #[wasm_bindgen]
 pub async fn executor_probe() -> u32 {
     use std::time::Duration;
@@ -41,11 +42,14 @@ pub async fn executor_probe() -> u32 {
                 .await
         });
     let timer = background.timer(Duration::from_millis(10));
-    let realtime = background.spawn_with_priority(Priority::RealtimeAudio, async move {
-        timer.await;
-        4
-    });
-    task.await + session.await + realtime.await
+    let dedicated = background
+        .dedicated()
+        .priority(maui::ThreadPriority::High)
+        .spawn(move |_| async move {
+            timer.await;
+            4
+        });
+    task.await + session.await + dedicated.await
 }
 
 /// Exercises both directions of a queue shared by the browser and real workers.

@@ -17,12 +17,12 @@ fn is_prime(n: u64) -> bool {
     if n < 4 {
         return true;
     }
-    if n % 2 == 0 || n % 3 == 0 {
+    if n.is_multiple_of(2) || n.is_multiple_of(3) {
         return false;
     }
     let mut i = 5;
     while i * i <= n {
-        if n % i == 0 || n % (i + 2) == 0 {
+        if n.is_multiple_of(i) || n.is_multiple_of(i + 2) {
             return false;
         }
         i += 6;
@@ -47,34 +47,30 @@ fn count_primes_in_range(start: u64, end: u64) -> u64 {
 const NUM_CHUNKS: u64 = 12;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Preset {
-    TenMillion,
-    FiftyMillion,
-    HundredMillion,
+enum Millions {
+    Ten,
+    Fifty,
+    Hundred,
 }
 
-impl Preset {
+impl Millions {
     fn label(self) -> &'static str {
         match self {
-            Preset::TenMillion => "10 M",
-            Preset::FiftyMillion => "50 M",
-            Preset::HundredMillion => "100 M",
+            Millions::Ten => "10 M",
+            Millions::Fifty => "50 M",
+            Millions::Hundred => "100 M",
         }
     }
 
     fn value(self) -> u64 {
         match self {
-            Preset::TenMillion => 10_000_000,
-            Preset::FiftyMillion => 50_000_000,
-            Preset::HundredMillion => 100_000_000,
+            Millions::Ten => 10_000_000,
+            Millions::Fifty => 50_000_000,
+            Millions::Hundred => 100_000_000,
         }
     }
 
-    const ALL: [Preset; 3] = [
-        Preset::TenMillion,
-        Preset::FiftyMillion,
-        Preset::HundredMillion,
-    ];
+    const ALL: [Millions; 3] = [Millions::Ten, Millions::Fifty, Millions::Hundred];
 }
 
 struct ChunkResult {
@@ -90,7 +86,7 @@ struct Run {
 }
 
 struct HelloWeb {
-    selected_preset: Preset,
+    selected_preset: Millions,
     current_run: Option<Run>,
     history: Vec<SharedString>,
     _tasks: Vec<Task<()>>,
@@ -99,7 +95,7 @@ struct HelloWeb {
 impl HelloWeb {
     fn new(_cx: &mut Context<Self>) -> Self {
         Self {
-            selected_preset: Preset::TenMillion,
+            selected_preset: Millions::Ten,
             current_run: None,
             history: Vec::new(),
             _tasks: Vec::new(),
@@ -199,7 +195,7 @@ impl Render for HelloWeb {
         let is_running = self.current_run.as_ref().is_some_and(|r| r.total.is_none());
 
         // -- Preset buttons --
-        let preset_row = Preset::ALL.iter().enumerate().fold(
+        let preset_row = Millions::ALL.iter().enumerate().fold(
             div().flex().flex_row().gap_2(),
             |row, (index, &preset)| {
                 let is_selected = preset == self.selected_preset;
@@ -429,7 +425,7 @@ fn requested_backend() -> maui_platform::WebBackendPreference {
 }
 
 thread_local! {
-    static APPLICATION: RefCell<Option<ApplicationHandle>> = RefCell::new(None);
+    static APPLICATION: RefCell<Option<ApplicationHandle>> = const { RefCell::new(None) };
 }
 
 fn main() {
