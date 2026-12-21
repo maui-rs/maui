@@ -146,10 +146,11 @@ pub use app::{
 pub use app::{HeadlessAppContext, TestApp, TestAppContext, TestAppWindow, VisualTestContext};
 pub use asset_cache::{Asset, AssetLogger, Resource, hash};
 pub use assets::{
-    AnyImageCache, AssetSource, BgraImage, DefaultImageDecoder, Image, ImageAssetLoader,
-    ImageCache, ImageCacheError, ImageCacheItem, ImageCacheProvider, ImageDecodeLimits,
-    ImageDecoder, ImageFrame, ImageId, ImageSource, ImgResourceLoader, RenderImage,
-    RenderImageParams, RetainAllImageCache, RetainAllImageCacheProvider, http_client, retain_all,
+    AnyImageCache, AssetSource, BgraImage, DefaultImageDecoder, EmbeddedAssets, Image,
+    ImageAssetLoader, ImageCache, ImageCacheError, ImageCacheItem, ImageCacheProvider,
+    ImageDecodeLimits, ImageDecoder, ImageFrame, ImageId, ImageSource, ImgResourceLoader,
+    RenderImage, RenderImageParams, RetainAllImageCache, RetainAllImageCacheProvider, http_client,
+    retain_all,
 };
 pub use atlas::{AtlasTextureId, AtlasTextureKind, AtlasTile, TileId};
 pub use color::{
