@@ -58,7 +58,9 @@ use crate::linux::{
     reveal_path_internal,
     xdg_desktop_portal::{Event as XDPEvent, XDPEventSource},
 };
-use crate::linux::{LinuxCommon, LinuxKeyboardLayout, X11Window, modifiers_from_xinput_info};
+use crate::linux::{
+    ImeInput, LinuxCommon, LinuxKeyboardLayout, X11Window, modifiers_from_xinput_info,
+};
 
 use maui::{
     AnyWindowHandle, Bounds, ClipboardItem, CursorStyle, FileDropEvent, FrameRequestSource,
@@ -92,11 +94,13 @@ impl WindowRef {
         self.window.state.borrow().handle
     }
 
-    /// Whether the X server is presenting this window. Compositing window
-    /// managers rarely report `FULLY_OBSCURED`, so under them this is the
-    /// mapped state alone.
+    /// Compositing window managers can minimize a window without unmapping
+    /// it or sending a `VisibilityNotify`.
     fn visibility(&self) -> WindowVisibility {
-        if self.is_mapped && !matches!(self.last_visibility, Visibility::FULLY_OBSCURED) {
+        if self.is_mapped
+            && !self.is_hidden_by_wm()
+            && !matches!(self.last_visibility, Visibility::FULLY_OBSCURED)
+        {
             WindowVisibility::Visible
         } else {
             WindowVisibility::Hidden
@@ -205,6 +209,7 @@ pub(crate) struct X11ClientState {
 
     pointer_device_states: BTreeMap<xinput::DeviceId, PointerDeviceState>,
 
+    supports_input_region: bool,
     pub(crate) supports_xinput_gestures: bool,
 
     pub(crate) common: Rc<RefCell<LinuxCommon>>,
@@ -328,6 +333,12 @@ impl X11Connection {
         xcb_connection.prefetch_extension_information(randr::X11_EXTENSION_NAME)?;
         xcb_connection.prefetch_extension_information(render::X11_EXTENSION_NAME)?;
         xcb_connection.prefetch_extension_information(xinput::X11_EXTENSION_NAME)?;
+
+        // Input shapes were added in SHAPE 1.1. Query once for this connection.
+        let supports_input_region = x11rb::protocol::shape::query_version(&xcb_connection)
+            .ok()
+            .and_then(|cookie| cookie.reply().ok())
+            .is_some_and(|version| (version.major_version, version.minor_version) >= (1, 1));
 
         // Announce to X server that XInput up to 2.4 is supported.
         // Version 2.4 is needed for gesture events (GesturePinchBegin/Update/End).
@@ -503,6 +514,7 @@ impl X11Connection {
 
                 pointer_device_states,
 
+                supports_input_region,
                 supports_xinput_gestures,
 
                 clipboard,
@@ -714,13 +726,7 @@ impl X11Client {
             }
 
             for x_window in windows_to_refresh {
-                let window = self
-                    .0
-                    .borrow()
-                    .windows
-                    .get(&x_window)
-                    .and_then(|window| window.is_mapped.then(|| window.window.clone()));
-                if let Some(window) = window {
+                if let Some(window) = self.get_window(x_window) {
                     window.refresh(RequestFrameOptions {
                         require_presentation: true,
                         force_render: false,
@@ -941,6 +947,9 @@ impl X11Client {
                     .property_notify(event)
                     .context("X11: Failed to handle property notify")
                     .log_err();
+                if event.atom == self.0.borrow().atoms._NET_WM_STATE {
+                    handle_visibility_changed(self.0.borrow_mut(), event.window);
+                }
             }
             Event::FocusIn(event) => {
                 let window = self.get_window(event.event)?;
@@ -970,7 +979,7 @@ impl X11Client {
                 if let Some((client, handler)) = &mut self.0.borrow_mut().xim {
                     handler.blur(client).log_err();
                 }
-                window.handle_ime_delete();
+                window.handle_ime(ImeInput::DeleteText);
             }
             Event::XkbNewKeyboardNotify(_) | Event::XkbMapNotify(_) => {
                 let mut state = self.0.borrow_mut();
@@ -1065,17 +1074,17 @@ impl X11Client {
                                 let pre_edit =
                                     state.pre_edit_text.clone().unwrap_or(String::default());
                                 drop(state);
-                                window.handle_ime_preedit(pre_edit);
+                                window.handle_ime(ImeInput::SetMarkedText(pre_edit, None));
                                 state = self.0.borrow_mut();
                             }
                             xkbc::Status::Cancelled => {
                                 let pre_edit = state.pre_edit_text.take();
                                 drop(state);
                                 if let Some(pre_edit) = pre_edit {
-                                    window.handle_ime_commit(pre_edit);
+                                    window.handle_ime(ImeInput::InsertText(pre_edit));
                                 }
                                 if let Some(current_key) = keystroke_underlying_dead_key(keysym) {
-                                    window.handle_ime_preedit(current_key);
+                                    window.handle_ime(ImeInput::SetMarkedText(current_key, None));
                                 }
                                 state = self.0.borrow_mut();
                                 compose_state.feed(keysym);
@@ -1130,14 +1139,14 @@ impl X11Client {
                 if state.composing && state.xim.is_some() {
                     drop(state);
                     self.reset_ime();
-                    window.handle_ime_unmark();
+                    window.handle_ime(ImeInput::UnmarkText);
                     state = self.0.borrow_mut();
                 } else if let Some(text) = state.pre_edit_text.take() {
                     if let Some(compose_state) = state.compose_state.as_mut() {
                         compose_state.reset();
                     }
                     drop(state);
-                    window.handle_ime_commit(text);
+                    window.handle_ime(ImeInput::CommitOnPointerPress(text));
                     state = self.0.borrow_mut();
                 }
                 match button_or_scroll_from_event_detail(event.detail) {
@@ -1443,7 +1452,7 @@ impl X11Client {
                 let focused = state.keyboard_focused_window;
                 drop(guard);
                 if composing && let Some(window) = focused.and_then(|id| self.get_window(id)) {
-                    window.handle_ime_unmark();
+                    window.handle_ime(ImeInput::UnmarkText);
                 }
                 false
             }
@@ -1458,7 +1467,7 @@ impl X11Client {
         let mut state = self.0.borrow_mut();
         state.composing = false;
         drop(state);
-        window.handle_ime_commit(text);
+        window.handle_ime(ImeInput::InsertText(text));
         Some(())
     }
 
@@ -1469,7 +1478,7 @@ impl X11Client {
         };
 
         self.0.borrow_mut().composing = !text.is_empty();
-        window.handle_ime_preedit(text);
+        window.handle_ime(ImeInput::SetMarkedText(text, None));
         self.update_xim_spot(&window);
         Some(())
     }
@@ -1569,6 +1578,7 @@ impl X11Client {
         let scale_factor = state.scale_factor;
         let appearance = state.common.borrow().appearance;
         let compositor_gpu = state.compositor_gpu.take();
+        let supports_input_region = state.supports_input_region;
         let supports_xinput_gestures = state.supports_xinput_gestures;
         let is_bgr = state
             .resource_database
@@ -1590,6 +1600,7 @@ impl X11Client {
             scale_factor,
             appearance,
             parent_window,
+            supports_input_region,
             supports_xinput_gestures,
             is_bgr,
         )?;
@@ -1693,8 +1704,8 @@ impl X11Client {
         let state = self.0.borrow_mut();
         state
             .clipboard
-            .set_text(
-                std::borrow::Cow::Owned(item.text().unwrap_or_default()),
+            .set(
+                &item,
                 clipboard::ClipboardKind::Primary,
                 clipboard::WaitConfig::None,
             )
@@ -1709,8 +1720,8 @@ impl X11Client {
         let mut state = self.0.borrow_mut();
         state
             .clipboard
-            .set_text(
-                std::borrow::Cow::Owned(item.text().unwrap_or_default()),
+            .set(
+                &item,
                 clipboard::ClipboardKind::Clipboard,
                 clipboard::WaitConfig::None,
             )
@@ -2088,7 +2099,7 @@ pub(crate) fn mode_refresh_rate(mode: &randr::ModeInfo) -> Duration {
     Duration::from_micros(micros)
 }
 
-/// Applies a mapped/obscured change to the refresh loop and reports the
+/// Applies a visibility change to the refresh loop and reports the
 /// resulting visibility to the window. Consumes the client borrow because the
 /// visibility callback re-enters MAUI.
 fn handle_visibility_changed(mut state: RefMut<'_, X11ClientState>, x_window: xproto::Window) {
