@@ -1046,11 +1046,9 @@ struct LeakDetector {
     entity_handles: FxHashMap<EntityId, EntityLeakData>,
 }
 
-/// A snapshot of the set of alive entities at a point in time.
+/// A snapshot of live entities from [`crate::App::leak_detector_snapshot`].
 ///
-/// Created by [`LeakDetector::snapshot`]. Can later be passed to
-/// [`LeakDetector::assert_no_new_leaks`] to verify that no new entity
-/// handles remain between the snapshot and the current state.
+/// Pass this to [`crate::App::assert_no_new_leaks`] to check for new entity handles.
 #[cfg(any(test, feature = "test-support", maui_leak_detection))]
 #[derive(Default)]
 pub struct LeakDetectorSnapshot {
@@ -1273,10 +1271,6 @@ impl fmt::Debug for BacktraceFormatter {
                     concat!(module_path!(), "::LeakDetector::handle_created") => {
                         strip = false;
                         continue;
-                    }
-                    "zed::main" => {
-                        strip = true;
-                        f.frame().backtrace_frame(frame)?;
                     }
                     _ => {}
                 }
