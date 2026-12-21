@@ -94,7 +94,25 @@ pub(crate) struct WebWindowInner {
     raf_function: RefCell<Option<js_sys::Function>>,
 }
 
+// Stable DOM peers preserve assistive focus across canvas redraws.
+#[derive(Default)]
+struct DomSemantics {
+    adapter: maui::HostSemantics,
+    root: Option<web_sys::Element>,
+    listeners: Vec<EventListenerHandle>,
+    nodes: std::collections::HashMap<String, web_sys::Element>,
+}
+
+impl Drop for DomSemantics {
+    fn drop(&mut self) {
+        if let Some(root) = self.root.take() {
+            root.remove()
+        }
+    }
+}
+
 pub struct WebWindow {
+    semantics: Rc<RefCell<DomSemantics>>,
     inner: Rc<WebWindowInner>,
     display: Rc<dyn PlatformDisplay>,
     lifecycle: Rc<Cell<WebWindowLifecycle>>,
@@ -277,6 +295,7 @@ impl WebWindow {
             _raf_closure: raf_closure,
             _resize_observer: resize_observer,
             _resize_observer_closure: resize_observer_closure,
+            semantics: Default::default(),
             _event_listeners: event_listeners,
             _safe_area_observer: safe_area_observer,
             _safe_area_observer_closure: safe_area_observer_closure,
@@ -582,11 +601,11 @@ impl WebWindowInner {
         Some(result)
     }
 
-    pub(crate) fn register_appearance_change(self: &Rc<Self>) -> Option<EventListenerHandle> {
-        let mql = self
-            .browser_window
-            .match_media("(prefers-color-scheme: dark)")
-            .ok()??;
+    pub(crate) fn register_appearance_change(
+        self: &Rc<Self>,
+        query: &str,
+    ) -> Option<EventListenerHandle> {
+        let mql = self.browser_window.match_media(query).ok()??;
 
         let this = Rc::clone(self);
         Some(EventListenerHandle::add(
@@ -725,6 +744,235 @@ impl raw_window_handle::HasDisplayHandle for WebWindow {
 }
 
 impl PlatformWindow for WebWindow {
+    fn a11y_init(&self, callbacks: maui::A11yCallbacks) {
+        let Some(document) = self.inner.browser_window.document() else {
+            return;
+        };
+        let (Some(body), Ok(root)) = (document.body(), document.create_element("div")) else {
+            return;
+        };
+        if body.append_child(&root).is_err() {
+            return;
+        }
+        let mut dom = self.semantics.borrow_mut();
+        for name in ["click", "focusin", "keydown", "input", "select"] {
+            let weak = Rc::downgrade(&self.semantics);
+            dom.listeners.push(EventListenerHandle::add(
+                root.as_ref(),
+                name,
+                move |event| {
+                    if let Some(dom) = weak.upgrade()
+                        && let Some(target) = event.unchecked_ref::<web_sys::Event>().target()
+                        && let Ok(element) = target.dyn_into::<web_sys::Element>()
+                        && let Some(id) = element.get_attribute("data-maui-semantic")
+                    {
+                        let adapter = &dom.borrow().adapter;
+                        match name {
+                            "keydown" => {
+                                let key = event.unchecked_ref::<web_sys::KeyboardEvent>();
+                                let action = match key.key().as_str() {
+                                    "ArrowUp" | "ArrowRight" => "increment",
+                                    "ArrowDown" | "ArrowLeft" => "decrement",
+                                    "PageUp" => "up",
+                                    "PageDown" => "down",
+                                    "Enter" | " " if element.tag_name() != "INPUT" => "click",
+                                    _ => return,
+                                };
+                                if adapter.dispatch(&id, action, None, None) {
+                                    key.prevent_default();
+                                    key.stop_propagation();
+                                }
+                            }
+                            "input" | "select" => {
+                                let Some(input) = element.dyn_ref::<web_sys::HtmlInputElement>()
+                                else {
+                                    return;
+                                };
+                                if name == "input" {
+                                    adapter.dispatch(&id, "setValue", Some(&input.value()), None);
+                                } else if let (Ok(Some(a)), Ok(Some(b))) =
+                                    (input.selection_start(), input.selection_end())
+                                {
+                                    adapter.dispatch(
+                                        &id,
+                                        "select",
+                                        None,
+                                        Some([a as usize, b as usize]),
+                                    );
+                                }
+                            }
+                            _ => {
+                                adapter.perform(&id, name == "focusin");
+                            }
+                        }
+                    }
+                },
+            ));
+        }
+        dom.root = Some(root);
+        dom.adapter.init(callbacks, true);
+    }
+    fn a11y_tree_update(&self, tree: maui::accesskit::TreeUpdate) {
+        let mut dom = self.semantics.borrow_mut();
+        let DomSemantics {
+            root: Some(root),
+            nodes,
+            adapter,
+            ..
+        } = &mut *dom
+        else {
+            return;
+        };
+        if !adapter.update(tree, self.scale_factor()) {
+            return;
+        }
+        let Some(document) = self.inner.browser_window.document() else {
+            return;
+        };
+        let rect = self.inner.canvas.get_bounding_client_rect();
+        let mut old = std::mem::take(nodes);
+        for node in adapter.changed().unwrap_or_default() {
+            let tag =
+                if node.role == "textbox" && node.actions.contains(&"setValue") && !node.password {
+                    "input"
+                } else {
+                    "div"
+                };
+            let Some(element) = old
+                .remove(&node.id)
+                .and_then(|el| {
+                    if el.tag_name().eq_ignore_ascii_case(tag) {
+                        Some(el)
+                    } else {
+                        el.remove();
+                        None
+                    }
+                })
+                .or_else(|| document.create_element(tag).ok())
+            else {
+                continue;
+            };
+            let label = if let Some(input) = element.dyn_ref::<web_sys::HtmlInputElement>() {
+                if input.value() != node.value {
+                    input.set_value(&node.value);
+                }
+                input.set_disabled(node.disabled);
+                node.label.clone()
+            } else {
+                format!("{} {}", node.label, node.value)
+            };
+            for (key, flag) in [
+                ("aria-checked", node.checked),
+                ("aria-selected", node.selected),
+            ] {
+                if let Some(flag) = flag {
+                    let _ = element.set_attribute(key, if flag { "true" } else { "false" });
+                } else {
+                    let _ = element.remove_attribute(key);
+                }
+            }
+            for (index, key) in ["aria-valuemin", "aria-valuenow", "aria-valuemax"]
+                .into_iter()
+                .enumerate()
+            {
+                if let Some(range) = node.range {
+                    let _ = element.set_attribute(key, &range[index].to_string());
+                } else {
+                    let _ = element.remove_attribute(key);
+                }
+            }
+            let _ = element.set_attribute("data-maui-semantic", &node.id);
+            let _ = element.set_attribute("role", node.role);
+            let _ = element.set_attribute("aria-label", label.trim());
+            let _ = element.set_attribute(
+                "aria-disabled",
+                if node.disabled { "true" } else { "false" },
+            );
+            let _ = element.set_attribute(
+                "tabindex",
+                if (node.focus || node.click) && !node.disabled {
+                    "0"
+                } else {
+                    "-1"
+                },
+            );
+            let _ = element.set_attribute(
+                "style",
+                &format!(
+                    "position:fixed;pointer-events:none;opacity:0;border:0;padding:0;left:{}px;top:{}px;width:{}px;height:{}px;",
+                    rect.left() + node.x,
+                    rect.top() + node.y,
+                    node.width,
+                    node.height
+                ),
+            );
+            let parent = node
+                .parent
+                .as_ref()
+                .and_then(|id| nodes.get(id))
+                .unwrap_or(root);
+            if !element
+                .parent_node()
+                .is_some_and(|n| n.is_same_node(Some(parent)))
+            {
+                let _ = parent.append_child(&element);
+            }
+            nodes.insert(node.id.clone(), element);
+        }
+        for stale in old.values() {
+            stale.remove();
+        }
+    }
+    fn system_preferences(&self) -> maui::SystemPreferences {
+        let w = &self.inner.browser_window;
+        let media = |q: &str| w.match_media(q).ok().flatten().is_some_and(|m| m.matches());
+        maui::SystemPreferences {
+            reduce_motion: media("(prefers-reduced-motion: reduce)"),
+            high_contrast: media("(prefers-contrast: more)"),
+            ..maui::SystemPreferences::from_locale(w.navigator().language())
+        }
+    }
+    fn capabilities(&self) -> maui::WindowCapabilities {
+        use maui::WindowCapabilities as Caps;
+        let fullscreen = self
+            .inner
+            .browser_window
+            .document()
+            .is_some_and(|doc| doc.fullscreen_enabled());
+        let mut caps = Caps::APP_LIFECYCLE
+            | Caps::RESIZE
+            | Caps::CURSOR
+            | Caps::OPEN_URLS
+            | Caps::LAUNCH_URLS
+            | Caps::REOPEN
+            | Caps::ACCESSIBILITY
+            | Caps::TEXT_INPUT
+            | Caps::TEXT_ENTRY
+            | Caps::SOFT_KEYBOARD
+            | Caps::KEYBOARD
+            | Caps::INSETS
+            | Caps::SYSTEM_THEME;
+        caps.set(
+            Caps::CLIPBOARD,
+            crate::platform::supports_text_clipboard(&self.inner.browser_window),
+        );
+        let media = |query| {
+            self.inner
+                .browser_window
+                .match_media(query)
+                .ok()
+                .flatten()
+                .is_some_and(|m| m.matches())
+        };
+        caps.set(
+            Caps::REDUCE_MOTION,
+            media("(prefers-reduced-motion: reduce), (prefers-reduced-motion: no-preference)"),
+        );
+        caps.set(Caps::HIGH_CONTRAST,media("(prefers-contrast: more), (prefers-contrast: less), (prefers-contrast: custom), (prefers-contrast: no-preference)"));
+        caps.set(Caps::FULLSCREEN, fullscreen);
+        caps
+    }
+
     fn bounds(&self) -> Bounds<Pixels> {
         self.inner.state.borrow().bounds
     }
@@ -939,13 +1187,27 @@ impl PlatformWindow for WebWindow {
             return;
         };
 
-        // `is_fullscreen` is updated by the `fullscreenchange` listener once
-        // the transition actually happens (or not, if the request fails).
-        if document.fullscreen_element().is_some() {
-            document.exit_fullscreen();
+        // Keep the trusted user gesture on this stack. Observe rejection asynchronously
+        // and let fullscreenchange be the only source of the actual fullscreen state.
+        let (target, method): (&JsValue, &str) = if document.fullscreen_element().is_some() {
+            (document.as_ref(), "exitFullscreen")
+        } else if document.fullscreen_enabled() {
+            (self.inner.canvas.as_ref(), "requestFullscreen")
         } else {
-            let canvas: &web_sys::Element = self.inner.canvas.as_ref();
-            canvas.request_fullscreen().ok();
+            return;
+        };
+        let call = js_sys::Reflect::get(target, &method.into())
+            .and_then(|f| f.dyn_into::<js_sys::Function>())
+            .and_then(|f| f.call0(target));
+        match call {
+            Ok(result) => wasm_bindgen_futures::spawn_local(async move {
+                if let Err(err) =
+                    wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&result)).await
+                {
+                    log::warn!("Fullscreen transition refused: {err:?}");
+                }
+            }),
+            Err(err) => log::warn!("Fullscreen transition failed: {err:?}"),
         }
     }
 
@@ -1065,7 +1327,11 @@ impl PlatformWindow for WebWindow {
 
     fn window_controls(&self) -> WindowControls {
         WindowControls {
-            fullscreen: true,
+            fullscreen: self
+                .inner
+                .browser_window
+                .document()
+                .is_some_and(|d| d.fullscreen_enabled()),
             maximize: false,
             minimize: false,
             window_menu: false,

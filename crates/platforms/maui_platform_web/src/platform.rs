@@ -36,7 +36,8 @@ pub struct WebPlatform {
     text_system: Arc<dyn PlatformTextSystem>,
     active_window: Rc<RefCell<Option<AnyWindowHandle>>>,
     active_display: Rc<dyn PlatformDisplay>,
-    callbacks: RefCell<WebPlatformCallbacks>,
+    callbacks: Rc<RefCell<WebPlatformCallbacks>>,
+    _lifecycle_listeners: Vec<EventListenerHandle>,
     backend_preference: WebBackendPreference,
     wgpu_context: Rc<RefCell<Option<WgpuContext>>>,
     prepared_window: Rc<RefCell<Option<PreparedWebWindow>>>,
@@ -133,6 +134,7 @@ impl std::error::Error for WebWindowError {}
 
 #[derive(Default)]
 struct WebPlatformCallbacks {
+    lifecycle: Option<Box<dyn FnMut(maui::AppLifecyclePhase)>>,
     open_urls: Option<Box<dyn FnMut(Vec<String>)>>,
     quit: Option<Box<dyn FnMut() -> bool>>,
     reopen: Option<Box<dyn FnMut()>>,
@@ -188,6 +190,55 @@ impl WebPlatform {
             &browser_window.navigator().user_agent().unwrap_or_default(),
         ));
 
+        let callbacks = Rc::new(RefCell::new(WebPlatformCallbacks::default()));
+        let mut listeners = Vec::new();
+        if let Some(document) = browser_window.document() {
+            let callbacks = callbacks.clone();
+            let doc = document.clone();
+            listeners.push(EventListenerHandle::add(
+                document.as_ref(),
+                "visibilitychange",
+                move |_| {
+                    use maui::AppLifecyclePhase::*;
+                    if let Some(f) = callbacks.borrow_mut().lifecycle.as_mut() {
+                        for phase in if doc.hidden() {
+                            [Inactive, Background]
+                        } else {
+                            [Foreground, Active]
+                        } {
+                            f(phase)
+                        }
+                    }
+                },
+            ));
+        }
+        let last_url = Rc::new(RefCell::new(String::new()));
+        for event in ["hashchange", "popstate", "pageshow"] {
+            let callbacks = callbacks.clone();
+            let window = browser_window.clone();
+            let last = last_url.clone();
+            listeners.push(EventListenerHandle::add(
+                browser_window.as_ref(),
+                event,
+                move |e| {
+                    if event == "pageshow" {
+                        if js_sys::Reflect::get(&e, &"persisted".into())
+                            .ok()
+                            .and_then(|v| v.as_bool())
+                            == Some(true)
+                            && let Some(f) = callbacks.borrow_mut().reopen.as_mut()
+                        {
+                            f()
+                        }
+                    } else if let Ok(url) = window.location().href()
+                        && last.replace(url.clone()) != url
+                        && let Some(f) = callbacks.borrow_mut().open_urls.as_mut()
+                    {
+                        f(vec![url])
+                    }
+                },
+            ));
+        }
         Self {
             browser_window,
             platform_info,
@@ -195,7 +246,8 @@ impl WebPlatform {
             text_system,
             active_window: Rc::new(RefCell::new(None)),
             active_display,
-            callbacks: RefCell::new(WebPlatformCallbacks::default()),
+            callbacks,
+            _lifecycle_listeners: listeners,
             backend_preference,
             wgpu_context: Rc::new(RefCell::new(None)),
             prepared_window: Rc::new(RefCell::new(None)),
@@ -313,6 +365,7 @@ impl Platform for WebPlatform {
     }
 
     fn run(&self, on_finish_launching: Box<dyn 'static + FnOnce()>) {
+        let callbacks = self.callbacks.clone();
         let wgpu_context = self.wgpu_context.clone();
         let prepared_window = self.prepared_window.clone();
         let window_lifecycle = self.window_lifecycle.clone();
@@ -328,6 +381,11 @@ impl Platform for WebPlatform {
                     *wgpu_context.borrow_mut() = Some(context);
                     *prepared_window.borrow_mut() = Some(PreparedWebWindow { canvas, surface });
                     on_finish_launching();
+                    if let Ok(url) = browser_window.location().href()
+                        && let Some(f) = callbacks.borrow_mut().open_urls.as_mut()
+                    {
+                        f(vec![url])
+                    }
                 }
                 Err(error) => {
                     window_lifecycle.set(WebWindowLifecycle::Unavailable);
@@ -458,6 +516,16 @@ impl Platform for WebPlatform {
         }
     }
 
+    fn on_app_lifecycle(&self, f: Box<dyn FnMut(maui::AppLifecyclePhase)>) {
+        self.callbacks.borrow_mut().lifecycle = Some(f);
+    }
+    fn reduce_motion(&self) -> bool {
+        self.browser_window
+            .match_media("(prefers-reduced-motion: reduce)")
+            .ok()
+            .flatten()
+            .is_some_and(|m| m.matches())
+    }
     fn on_open_urls(&self, callback: Box<dyn FnMut(Vec<String>)>) {
         self.callbacks.borrow_mut().open_urls = Some(callback);
     }
@@ -700,6 +768,12 @@ impl Platform for WebPlatform {
     fn on_keyboard_layout_change(&self, callback: Box<dyn FnMut()>) {
         self.callbacks.borrow_mut().keyboard_layout_change = Some(callback);
     }
+}
+
+pub(crate) fn supports_text_clipboard(window: &web_sys::Window) -> bool {
+    browser_clipboard(window).is_ok_and(|api| {
+        has_method(&api, "writeText") && (has_method(&api, "read") || has_method(&api, "readText"))
+    })
 }
 
 fn browser_clipboard(window: &web_sys::Window) -> Result<JsValue, ClipboardError> {
