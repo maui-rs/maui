@@ -42,6 +42,7 @@ fn main() {
         .join(sdk);
     println!("cargo:rerun-if-changed={source}");
     println!("cargo:rerun-if-changed=src/host.h");
+    println!("cargo:rerun-if-changed=src/Host.swift");
     println!("cargo:rerun-if-env-changed=DEVELOPER_DIR");
     let success = Command::new(swiftc)
         .args(["-target", &target, "-sdk"])
@@ -57,7 +58,13 @@ fn main() {
             "-module-cache-path",
         ])
         .arg(out.join("modules"))
-        .args(["-import-objc-header", "src/host.h", &source, "-o"])
+        .args([
+            "-import-objc-header",
+            "src/host.h",
+            "src/Host.swift",
+            &source,
+            "-o",
+        ])
         .arg(out.join("libMauiHost.a"))
         .status()
         .expect("could not start Swift compiler");
