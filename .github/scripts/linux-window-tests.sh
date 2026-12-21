@@ -8,10 +8,13 @@ case "${1:-}" in
 esac
 
 platform=(--locked -p maui_platform --no-default-features --features "$1")
+backend=(--locked -p maui_platform_linux --no-default-features --features "$1" --lib)
 cargo test "${platform[@]}" --test native --test lifecycle --no-run
+cargo test "${backend[@]}" --no-run
 
 run_tests() {
     cargo test "${platform[@]}" --test native --test lifecycle
+    cargo test "${backend[@]}" isolated_display_input_and_clipboard -- --ignored
 }
 
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET
@@ -41,12 +44,14 @@ trap 'exit 143' TERM
 trap 'exit 129' HUP
 
 if [[ "$1" == x11 ]]; then
-    # Share one server across both binaries. -displayfd reports the display once it is ready.
-    coproc { exec Xvfb -displayfd 1 -screen 0 1024x768x24 -nolisten tcp; }
+    # Keep the compose test's keymap when the last client disconnects.
+    coproc { exec Xvfb -displayfd 1 -screen 0 1024x768x24 -nolisten tcp -noreset; }
     compositor_pid=$COPROC_PID
     read -r -t 15 display <&"${COPROC[0]}"
     export DISPLAY=":$display"
     export MAUI_TEST_ISOLATED_DISPLAY="$DISPLAY"
+    # Give dead_acute a stable keycode before MAUI loads the XKB keymap.
+    setxkbmap -layout us -variant intl
     # Keep exercising unmanaged X11 before testing EWMH requests.
     unset MAUI_TEST_WINDOW_MANAGER
     run_tests
@@ -71,7 +76,7 @@ printf 'xwayland disable\noutput HEADLESS-1 resolution 1024x768\nfor_window [app
 WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 WLR_RENDERER=pixman \
     sway -c "$XDG_RUNTIME_DIR/sway.conf" > "$XDG_RUNTIME_DIR/sway.log" 2>&1 &
 compositor_pid=$!
-for attempt in {1..100}; do
+for _ in {1..100}; do
     for socket in "$XDG_RUNTIME_DIR"/wayland-*; do
         if [[ -S "$socket" ]]; then
             export WAYLAND_DISPLAY="${socket##*/}"

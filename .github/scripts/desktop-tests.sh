@@ -33,5 +33,7 @@ if [[ "$RUNNER_OS" == Linux ]]; then
 else
     export MAUI_TEST_WINDOW_MANAGER=1
     cargo nextest run --locked "${packages[@]}" --tests --no-fail-fast --no-tests=warn
-    cargo test --locked -p maui_platform --features test-support --test native clipboard::
+    if [[ "$RUNNER_OS" == Windows && "${MAUI_TEST_RUNNER:-}" == github-hosted ]]; then
+        cargo test --locked -p maui_platform_windows --lib isolated_clipboard_round_trips -- --ignored
+    fi
 fi

@@ -224,13 +224,13 @@ identifier = "org.example.mac"
     let host = app.join("platforms/macos");
     fs::create_dir_all(&host).unwrap();
     let plist = host.join("Info.plist");
-    let content = include_str!("../../maui_build/templates/macos/Info.plist")
-        .replace("__NAME__", "tiny")
+    let info = app.join("build/macos/tiny.app/Contents/Info.plist");
+    let content = fs::read_to_string(&info)
+        .unwrap()
         .replace("</dict>", "<key>MyCustomField</key><true/></dict>");
     fs::write(&plist, &content).unwrap();
     build();
     assert_eq!(fs::read_to_string(&plist).unwrap(), content);
-    let info = app.join("build/macos/tiny.app/Contents/Info.plist");
     assert!(fs::read_to_string(info).unwrap().contains("MyCustomField"));
 }
 
