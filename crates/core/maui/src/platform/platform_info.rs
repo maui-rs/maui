@@ -132,7 +132,8 @@ bitflags::bitflags! {
         const LOCALE = 1 << 26;
         /// The host provides an explicit reading direction or a locale to infer it from.
         const LAYOUT_DIRECTION = 1 << 27;
-
+        /// Pointer and touch input can be restricted to a region of this window.
+        const INPUT_REGION = 1 << 28;
     }
 }
 

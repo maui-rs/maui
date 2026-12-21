@@ -9,7 +9,43 @@ mod host_semantics;
 #[doc(hidden)]
 pub use host_semantics::{HostSemantics, SemanticNode};
 
-#[cfg(all(any(target_os = "linux", target_os = "freebsd"), feature = "wayland"))]
+cfg_select! {
+    all(maui_desktop_unix, feature = "x11") => {
+        /// Includes items when MAUI requires X11 methods on [`PlatformWindow`].
+        /// Cargo can enable MAUI's `x11` feature through another dependency.
+        #[macro_export]
+        macro_rules! if_x11 {
+            ($($item:item)*) => { $($item)* };
+        }
+    }
+    _ => {
+        /// Includes items when MAUI requires X11 methods on [`PlatformWindow`].
+        #[macro_export]
+        macro_rules! if_x11 {
+            ($($item:item)*) => {};
+        }
+    }
+}
+
+cfg_select! {
+    all(maui_desktop_unix, feature = "wayland") => {
+        /// Includes items when MAUI requires Wayland methods on [`PlatformWindow`].
+        /// Cargo can enable MAUI's `wayland` feature through another dependency.
+        #[macro_export]
+        macro_rules! if_wayland {
+            ($($item:item)*) => { $($item)* };
+        }
+    }
+    _ => {
+        /// Includes items when MAUI requires Wayland methods on [`PlatformWindow`].
+        #[macro_export]
+        macro_rules! if_wayland {
+            ($($item:item)*) => {};
+        }
+    }
+}
+
+#[cfg(all(maui_desktop_unix, feature = "wayland"))]
 #[expect(missing_docs)]
 pub mod layer_shell;
 
@@ -26,6 +62,13 @@ pub mod popup;
 mod threaded_dispatcher;
 
 #[cfg(any(test, feature = "test-support", feature = "bench-support"))]
+#[cfg_attr(
+    not(any(test, feature = "test-support")),
+    expect(
+        unreachable_pub,
+        reason = "benchmarks use the simulated backend internally without exporting its test interface"
+    )
+)]
 mod test;
 
 #[cfg(all(target_os = "macos", any(test, feature = "test-support")))]
@@ -37,13 +80,12 @@ use crate::{
     ExternalDragPayload, Font, FontId, FontMetrics, FontRun, ForegroundExecutor, GlyphId, GpuSpecs,
     Hsla, Image, Keymap, LineLayout, MissingGlyphSink, Pixels, PlatformGestures, PlatformInput,
     Point, Priority, RenderGlyphParams, RenderImageParams, RenderSvgParams, Scene, ShapedGlyph,
-    ShapedRun, SharedString, Size, SystemWindowTab, Task, TileId, Window, WindowControlArea, point,
-    px, size,
+    ShapedRun, SharedString, Size, Task, TileId, Window, point, px, size,
 };
 #[cfg(test)]
 use anyhow::Context as _;
 use anyhow::Result;
-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+#[cfg(maui_desktop_unix)]
 use anyhow::bail;
 use async_task::Runnable;
 use futures::channel::oneshot;
@@ -54,8 +96,10 @@ use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use schemars::JsonSchema;
 use seahash::SeaHasher;
 use serde::{Deserialize, Serialize};
+#[cfg(target_os = "windows")]
 use smallvec::SmallVec;
 use std::borrow::Cow;
+use std::cell::{Cell, RefCell};
 use std::collections::hash_map::Entry;
 use std::hash::{Hash, Hasher};
 use std::ops;
@@ -66,10 +110,7 @@ use std::{
     ops::Range,
     path::{Path, PathBuf},
     rc::Rc,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::Arc,
 };
 use strum::EnumIter;
 use uuid::Uuid;
@@ -95,9 +136,9 @@ pub use keystroke::*;
 ///   not reported either.
 /// * Wayland: the `xdg_toplevel` `suspended` state (xdg-shell v6). Compositors
 ///   that don't support it never report `Hidden`.
-/// * X11: mapped state plus `VisibilityNotify`. Compositing window managers
-///   generally never report a window as fully obscured, so covering is only
-///   detected without compositing.
+/// * X11: mapped state, `_NET_WM_STATE_HIDDEN` and `VisibilityNotify`.
+///   Compositing window managers generally never report a window as fully
+///   obscured, so covering is only detected without compositing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WindowVisibility {
     /// At least part of the window is being presented; frames drawn for it
@@ -151,26 +192,30 @@ pub fn refresh_interval_from_hz(hertz: f64) -> Option<Duration> {
     (hertz.is_finite() && hertz > 0.0).then(|| Duration::from_secs_f64(1.0 / hertz))
 }
 
-/// Controls whether the application participates in the system's foreground UI.
+/// Controls how a macOS app participates in the foreground UI.
 ///
-/// Only has an effect on macOS; other platforms ignore this setting. There,
-/// [`App::request_windowing`] sets it: `Accessory` while headless and `Regular` while windowed.
-/// Set it directly with [`App::set_activation_policy`] for the one case that doesn't cover: an
-/// accessory app that shows windows, such as a menu bar utility.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+/// [`App::request_windowing`] selects `Accessory` while headless and `Regular`
+/// while windowed. Use [`App::set_activation_policy`] for a menu bar app
+/// that shows windows without appearing in the Dock.
+#[cfg(target_os = "macos")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ActivationPolicy {
-    /// Participate in foreground application UI, such as the Dock and menu bar on macOS.
+    /// Participate in the Dock and menu bar.
     #[default]
     Regular,
-    /// Run without foreground application UI while retaining the ability to open windows.
+    /// Keep windows available without foreground application UI.
     Accessory,
 }
 
-#[cfg(any(test, feature = "test-support", feature = "bench-support"))]
-pub(crate) use test::{TestPlatform, TestWindow};
+#[cfg(all(feature = "bench-support", not(any(test, feature = "test-support"))))]
+pub(crate) use test::TestPlatform;
 
 #[cfg(any(test, feature = "test-support"))]
-pub use test::dispatcher::TestDispatcher;
+pub use test::{TestPlatform, TestWindow, dispatcher::TestDispatcher};
+
+#[cfg(any(test, feature = "test-support", feature = "bench-support"))]
+pub(crate) type HeadlessRendererFactory =
+    dyn Fn() -> anyhow::Result<Option<Box<dyn PlatformHeadlessRenderer>>>;
 
 #[cfg(any(
     target_os = "android",
@@ -204,7 +249,7 @@ impl ActivityGuard {
 }
 
 cfg_select! {
-    any(target_os = "linux", target_os = "freebsd") => {
+    maui_desktop_unix => {
         /// The graphical session to connect to: the variables that locate its display server, as
         /// some process sees them.
         ///
@@ -350,7 +395,7 @@ pub enum WindowingRequest {
     Windowed(GraphicalEnvironment),
 }
 
-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+#[cfg(maui_desktop_unix)]
 bitflags::bitflags! {
     /// The windowing modes a platform may start in or switch to.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -402,13 +447,6 @@ pub trait Platform: 'static {
     }
     fn restart(&self, binary_path: Option<PathBuf>, arguments: Vec<OsString>);
     fn activate(&self, ignoring_other_apps: bool);
-    /// Sets the initial or current activation policy. Has no effect outside macOS.
-    fn set_activation_policy(&self, _policy: ActivationPolicy) {}
-    fn hide(&self);
-    /// Hides other applications on platforms that support it.
-    fn hide_other_apps(&self) {}
-    /// Shows hidden applications on platforms that support it.
-    fn unhide_other_apps(&self) {}
 
     fn displays(&self) -> Vec<Rc<dyn PlatformDisplay>>;
     fn primary_display(&self) -> Option<Rc<dyn PlatformDisplay>>;
@@ -435,10 +473,7 @@ pub trait Platform: 'static {
     /// of the OS-wide setting. Pass `None` to clear the override and follow the system
     /// again. The override is reflected by [`Platform::window_appearance`].
     ///
-    /// Currently only implemented on macOS, where it sets `NSApplication.appearance` so
-    /// the native window chrome (the window border and titlebar) of every window matches
-    /// a dark app theme even when the system is in light mode (or vice versa). A no-op on
-    /// other platforms.
+    /// Supported on macOS and Windows. Other platforms ignore the override.
     fn set_window_appearance(&self, _appearance: Option<WindowAppearance>) {}
 
     /// Returns the window button layout configuration when supported.
@@ -479,6 +514,7 @@ pub trait Platform: 'static {
     }
     fn reveal_path(&self, path: &Path);
     fn open_with_system(&self, path: &Path);
+    fn add_recent_document(&self, _path: &Path) {}
 
     fn on_quit(&self, callback: Box<dyn FnMut() -> bool>);
     fn on_reopen(&self, callback: Box<dyn FnMut()>);
@@ -489,47 +525,26 @@ pub trait Platform: 'static {
     /// Registers the callback invoked when the system resumes from sleep.
     fn on_system_wake(&self, _callback: Box<dyn FnMut()>) {}
 
-    // Mobile platform methods. On mobile the OS owns the application
-    // lifecycle: apps are backgrounded, foregrounded, and killed at the
-    // system's discretion, and must react rather than decide.
-
-    /// Registers a callback invoked whenever the application's lifecycle
-    /// phase changes. See [`AppLifecyclePhase`] for the phase vocabulary and
-    /// its mapping onto iOS and Android.
-    ///
-    /// Desktop platforms never invoke this.
+    /// Registers a callback for OS-managed application lifecycle transitions.
+    /// See [`AppLifecyclePhase`] for the mapping onto iOS and Android.
     fn on_app_lifecycle(&self, _callback: Box<dyn FnMut(AppLifecyclePhase)>) {}
 
-    /// Registers a callback invoked when the OS signals memory pressure
-    /// (iOS `didReceiveMemoryWarning`, Android `onTrimMemory`).
-    ///
-    /// Desktop platforms never invoke this.
+    /// Registers a callback invoked when the OS signals memory pressure.
     fn on_memory_warning(&self, _callback: Box<dyn FnMut()>) {}
-
-    /// The platform's gesture recognition services, if it provides any
-    /// beyond maui's portable recognizers. See
-    /// [`PlatformGestures`](crate::PlatformGestures).
-    fn gestures(&self) -> Option<Rc<dyn PlatformGestures>> {
-        None
-    }
 
     /// Installs the application's menu bar on platforms with native menus.
     fn install_menus(&self, _menus: &[Menu], _keymap: &Keymap) {}
 
     /// Sets the application icon's menu on platforms that support it.
     fn set_dock_menu(&self, _menu: Vec<MenuItem>, _keymap: &Keymap) {}
-    fn perform_dock_menu_action(&self, _action: usize) {}
-    fn add_recent_document(&self, _path: &Path) {}
-    fn update_jump_list(
-        &self,
-        _menus: Vec<MenuItem>,
-        _entries: Vec<SmallVec<[PathBuf; 2]>>,
-    ) -> Task<Vec<SmallVec<[PathBuf; 2]>>> {
-        Task::ready(Vec::new())
-    }
     fn on_app_menu_action(&self, _callback: Box<dyn FnMut(&dyn Action)>) {}
     fn on_will_open_app_menu(&self, _callback: Box<dyn FnMut()>) {}
-    fn on_validate_app_menu_command(&self, _callback: Box<dyn FnMut(&dyn Action) -> bool>) {}
+    /// Validates a native command. `None` means the app is unavailable or already updating.
+    fn on_validate_app_menu_command(
+        &self,
+        _callback: Box<dyn FnMut(&dyn Action) -> Option<MenuCommandState>>,
+    ) {
+    }
 
     /// Platform-specific diagnostic state, for [`App::debug_state`].
     fn debug_state(&self) -> serde_json::Value {
@@ -542,6 +557,8 @@ pub trait Platform: 'static {
     }
     /// Registers the callback invoked when the system's thermal state changes.
     fn on_thermal_state_change(&self, _callback: Box<dyn FnMut()>) {}
+    /// Prevents App Nap-style throttling without inhibiting idle sleep.
+    fn prevent_app_nap(&self, reason: &str) -> ActivityGuard;
     fn prevent_idle_sleep(&self, reason: &str) -> Task<Result<ActivityGuard>>;
 
     /// Returns the operating system's power mode, or [`PowerMode::Unknown`]
@@ -654,25 +671,16 @@ pub trait Platform: 'static {
         Task::ready(Ok(self.read_from_clipboard()))
     }
 
-    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-    fn read_from_primary(&self) -> Option<ClipboardItem>;
-    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-    fn write_to_primary(&self, item: ClipboardItem);
+    /// Stores credentials under an application-supplied key.
+    fn write_credentials(&self, key: &str, username: &str, password: &[u8]) -> Task<Result<()>>;
 
-    #[cfg(target_os = "macos")]
-    fn read_from_find_pasteboard(&self) -> Option<ClipboardItem>;
-    #[cfg(target_os = "macos")]
-    fn write_to_find_pasteboard(&self, item: ClipboardItem);
-
-    fn write_credentials(&self, url: &str, username: &str, password: &[u8]) -> Task<Result<()>>;
-
-    /// Atomically writes credentials unless an item with this URL and username exists.
+    /// Atomically writes credentials unless an item with this key and username exists.
     ///
-    /// Returns `true` if written, or `false` if the existing item was left unchanged.
-    #[cfg(target_os = "macos")]
+    /// Returns `true` if written, `false` if the existing item was left unchanged,
+    /// or an error if the platform cannot guarantee an atomic write.
     fn write_credentials_if_not_exists(
         &self,
-        _url: &str,
+        _key: &str,
         _username: &str,
         _password: &[u8],
     ) -> Task<Result<bool>> {
@@ -681,11 +689,65 @@ pub trait Platform: 'static {
         )))
     }
 
-    fn read_credentials(&self, url: &str) -> Task<Result<Option<(String, Vec<u8>)>>>;
-    fn delete_credentials(&self, url: &str) -> Task<Result<()>>;
+    fn read_credentials(&self, key: &str) -> Task<Result<Option<(String, Vec<u8>)>>>;
+    fn delete_credentials(&self, key: &str) -> Task<Result<()>>;
 
     fn keyboard_layout(&self) -> Box<dyn PlatformKeyboardLayout>;
     fn on_keyboard_layout_change(&self, callback: Box<dyn FnMut()>);
+
+    /// The platform's gesture recognition services, if it provides any
+    /// beyond maui's portable recognizers. See
+    /// [`PlatformGestures`](crate::PlatformGestures).
+    fn gestures(&self) -> Option<Rc<dyn PlatformGestures>> {
+        None
+    }
+
+    // endregion: Shared
+
+    // region: macOS
+
+    /// Sets the initial or current activation policy.
+    #[cfg(target_os = "macos")]
+    fn set_activation_policy(&self, _policy: ActivationPolicy) {}
+    #[cfg(target_os = "macos")]
+    fn hide(&self);
+    /// Hides other applications on platforms that support it.
+    #[cfg(target_os = "macos")]
+    fn hide_other_apps(&self) {}
+    /// Shows hidden applications on platforms that support it.
+    #[cfg(target_os = "macos")]
+    fn unhide_other_apps(&self) {}
+
+    #[cfg(target_os = "macos")]
+    fn read_from_find_pasteboard(&self) -> Option<ClipboardItem>;
+    #[cfg(target_os = "macos")]
+    fn write_to_find_pasteboard(&self, item: ClipboardItem);
+
+    // endregion: macOS
+
+    // region: Windows
+
+    #[cfg(target_os = "windows")]
+    fn perform_dock_menu_action(&self, _action: usize) {}
+    #[cfg(target_os = "windows")]
+    fn update_jump_list(
+        &self,
+        _menus: Vec<MenuItem>,
+        _entries: Vec<SmallVec<[PathBuf; 2]>>,
+    ) -> Task<Vec<SmallVec<[PathBuf; 2]>>> {
+        Task::ready(Vec::new())
+    }
+
+    // endregion: Windows
+
+    // region: Linux and FreeBSD
+
+    #[cfg(maui_desktop_unix)]
+    fn read_from_primary(&self) -> Option<ClipboardItem>;
+    #[cfg(maui_desktop_unix)]
+    fn write_to_primary(&self, item: ClipboardItem);
+
+    // endregion: Linux and FreeBSD
 }
 
 /// A handle to a platform's display, e.g. a monitor or laptop screen.
@@ -943,7 +1005,7 @@ impl WindowButton {
         }
     }
 
-    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    #[cfg(maui_desktop_unix)]
     fn index(&self) -> usize {
         match self {
             WindowButton::Minimize => 0,
@@ -968,9 +1030,9 @@ pub struct WindowButtonLayout {
     pub right: [Option<WindowButton>; MAX_BUTTONS_PER_SIDE],
 }
 
-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+#[cfg(maui_desktop_unix)]
 impl WindowButtonLayout {
-    /// Returns Zed's built-in fallback button layout for Linux titlebars.
+    /// Returns the fallback button layout for Linux titlebars.
     pub fn linux_default() -> Self {
         Self {
             left: [None; MAX_BUTTONS_PER_SIDE],
@@ -1218,7 +1280,7 @@ impl PlatformFrameSignal {
     }
 }
 
-/// The application's lifecycle phase, as owned and reported by a mobile OS.
+/// The application's lifecycle phase, as reported by the operating system.
 ///
 /// `Inactive` means visible but not receiving input (a system dialog on
 /// top), while `Background` means not visible at all, with process death
@@ -1355,6 +1417,25 @@ pub enum TextInputStateChange {
     ContentChanged,
 }
 
+/// The result of [`PlatformWindow::draw`].
+#[non_exhaustive]
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub enum DrawOutcome {
+    /// The scene was submitted for presentation.
+    Presented,
+    /// Presentation could not proceed yet (for example, no swapchain drawable
+    /// was ready). MAUI keeps the built scene pending and retries on a later
+    /// frame request. Repeated failures back off and eventually suspend
+    /// retries until a visibility change or a new paint request.
+    Deferred,
+    /// GPU resources were invalidated. Rebuild the scene without reusing
+    /// cached view paints before attempting another presentation.
+    Redraw,
+    /// No usable surface. Wait for visibility, a native presentation request,
+    /// or fresh application damage instead of polling the renderer.
+    Suspended,
+}
+
 #[expect(missing_docs)]
 pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     /// Return only services that are wired to this particular native window.
@@ -1380,31 +1461,14 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn bounds(&self) -> Bounds<Pixels>;
     fn is_maximized(&self) -> bool;
     fn window_bounds(&self) -> WindowBounds;
+    fn inner_window_bounds(&self) -> WindowBounds {
+        self.window_bounds()
+    }
     /// Returns the size of the area MAUI lays out and draws into.
     ///
     /// This differs from the size of [`Self::bounds`] when the bounds include a
     /// frame, such as a native titlebar on macOS or Windows.
     fn content_size(&self) -> Size<Pixels>;
-    /// Returns the visible viewport in logical pixels relative to the content origin.
-    ///
-    /// This may be smaller or offset when a keyboard or zoom obscures content;
-    /// it must not change the full layout size returned by `content_size`.
-    /// Implementations should return a frame snapshot, not query platform layout here.
-    fn visual_viewport_bounds(&self) -> Bounds<Pixels> {
-        Bounds::new(Point::default(), self.content_size())
-    }
-    /// Registers a callback when visible geometry may have changed.
-    ///
-    /// This requests a frame; backends can sample the new viewport and safe-area
-    /// geometry in `prepare_frame` rather than updating it inside the callback.
-    fn on_visual_viewport_changed(&self, _callback: Box<dyn FnMut()>) {}
-    /// Samples platform geometry before a draw, returning whether view caches must be invalidated.
-    ///
-    /// Geometry getters must remain consistent throughout the ensuing draw.
-    /// Do not invoke callbacks here: MAUI is already updating this window.
-    fn prepare_frame(&self) -> bool {
-        false
-    }
     /// Requests a new size for the content area without requesting a move.
     ///
     /// The size has the same meaning as [`Self::content_size`].
@@ -1444,11 +1508,6 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn capslock(&self) -> Capslock;
     fn set_input_handler(&mut self, input_handler: PlatformInputHandler);
     fn take_input_handler(&mut self) -> Option<PlatformInputHandler>;
-    /// Apply the focused text region's [`TextInputConfiguration`] to the
-    /// platform's text input session (e.g. attributes of the hidden editable
-    /// element on web). Called only when the configuration changes, because
-    /// reconfiguring a live input session can restart the IME connection.
-    fn set_text_input_configuration(&mut self, _configuration: TextInputConfiguration) {}
     fn prompt(
         &self,
         level: PromptLevel,
@@ -1465,8 +1524,13 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn visibility(&self) -> WindowVisibility;
     fn is_hovered(&self) -> bool;
     fn background_appearance(&self) -> WindowBackgroundAppearance;
-    fn set_title(&mut self, title: &str);
     fn set_background_appearance(&self, background_appearance: WindowBackgroundAppearance);
+    fn get_title(&self) -> String {
+        String::new()
+    }
+    fn set_title(&mut self, title: &str);
+    fn set_native_titlebar_visibility(&self, _visible: bool) {}
+    fn titlebar_double_click(&self, _is_resizable: bool, _is_minimizable: bool) {}
     fn minimize(&self);
     fn zoom(&self);
     fn toggle_fullscreen(&self);
@@ -1493,8 +1557,39 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     /// outside of any window update.
     fn on_display_changed(&self, callback: Box<dyn FnMut()>);
     fn on_should_close(&self, callback: Box<dyn FnMut() -> bool>);
-    fn on_hit_test_window_control(&self, callback: Box<dyn FnMut() -> Option<WindowControlArea>>);
     fn on_close(&self, callback: Box<dyn FnOnce()>);
+    fn on_appearance_changed(&self, callback: Box<dyn FnMut()>);
+
+    fn draw(&self, scene: &Scene) -> DrawOutcome;
+    fn schedule_frame(&self) {}
+    fn sprite_atlas(&self) -> Rc<dyn PlatformAtlas>;
+    fn is_subpixel_rendering_supported(&self) -> bool;
+    fn gpu_specs(&self) -> Option<GpuSpecs>;
+
+    fn show_window_menu(&self, _position: Point<Pixels>) {}
+    fn window_controls(&self) -> WindowControls {
+        WindowControls::default()
+    }
+    fn start_window_move(&self) {}
+    fn start_window_resize(&self, _edge: ResizeEdge) {}
+    fn can_start_external_drag(&self) -> bool {
+        false
+    }
+    fn start_external_drag(&self, _payload: &ExternalDragPayload) -> bool {
+        false
+    }
+
+    fn update_ime_position(&self, _bounds: Bounds<Pixels>);
+    fn play_system_bell(&self) {}
+
+    /// Initialize the accessibility adapter with callbacks.
+    fn a11y_init(&self, _callbacks: A11yCallbacks) {}
+
+    /// Provide a TreeUpdate to the accessibility adapter.
+    fn a11y_tree_update(&self, _tree_update: accesskit::TreeUpdate) {}
+
+    /// Inform the adapter of updated window bounds.
+    fn a11y_update_window_bounds(&self) {}
 
     /// Adds a platform view beneath the window's rendered content, hidden
     /// until a drawn scene contains a [`PaintNativeView`](crate::PaintNativeView)
@@ -1535,96 +1630,26 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
         _callback: Box<dyn FnMut(crate::KeyDownEvent) -> bool>,
     ) {
     }
-    fn on_appearance_changed(&self, callback: Box<dyn FnMut()>);
-    fn on_button_layout_changed(&self, _callback: Box<dyn FnMut()>) {}
-    fn draw(&self, scene: &Scene);
-    fn schedule_frame(&self) {}
-    fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas>;
-    fn is_subpixel_rendering_supported(&self) -> bool;
 
-    // macOS specific methods
-    fn get_title(&self) -> String {
-        String::new()
-    }
-    fn tabbed_windows(&self) -> Option<Vec<SystemWindowTab>> {
-        None
-    }
-    fn tab_bar_visible(&self) -> bool {
-        false
-    }
-    fn set_edited(&mut self, _edited: bool) {}
-    fn set_document_path(&self, _path: Option<&std::path::Path>) {}
     fn can_preview_files(&self) -> bool {
         false
     }
     fn preview_file(&self, _path: &Path, _dismiss_keystrokes: Vec<KeybindingKeystroke>) {}
-    fn toggle_simple_fullscreen(&self) {}
-    fn is_simple_fullscreen(&self) -> bool {
-        false
-    }
-    #[cfg(target_os = "macos")]
-    fn set_traffic_light_position(&self, _position: Point<Pixels>) {}
-    #[cfg(target_os = "macos")]
-    fn set_native_titlebar_visibility(&self, _visible: bool) {}
-    fn show_character_palette(&self) {}
-    fn titlebar_double_click(&self, _is_resizable: bool, _is_minimizable: bool) {}
-    fn on_move_tab_to_new_window(&self, _callback: Box<dyn FnMut()>) {}
-    fn on_merge_all_windows(&self, _callback: Box<dyn FnMut()>) {}
-    fn on_select_previous_tab(&self, _callback: Box<dyn FnMut()>) {}
-    fn on_select_next_tab(&self, _callback: Box<dyn FnMut()>) {}
-    fn on_toggle_tab_bar(&self, _callback: Box<dyn FnMut()>) {}
-    fn merge_all_windows(&self) {}
-    fn move_tab_to_new_window(&self) {}
-    fn toggle_window_tab_overview(&self) {}
-    fn set_tabbing_identifier(&self, _identifier: Option<String>) {}
 
     fn native_window_state(&self) -> Option<Vec<u8>> {
         None
     }
     fn restore_native_window_state(&self, _state: &[u8]) {}
 
-    /// Returns a null handle for virtual windows without a native Win32 window.
-    #[cfg(target_os = "windows")]
-    fn get_raw_handle(&self) -> windows::Win32::Foundation::HWND {
-        windows::Win32::Foundation::HWND::default()
-    }
-
-    fn show_window_menu(&self, _position: Point<Pixels>) {}
-
-    // Linux specific methods
-    fn inner_window_bounds(&self) -> WindowBounds {
-        self.window_bounds()
-    }
-    fn request_decorations(&self, _decorations: WindowDecorations) {}
-    fn start_window_move(&self) {}
-    fn can_start_external_drag(&self) -> bool {
-        false
-    }
-    fn start_external_drag(&self, _payload: &ExternalDragPayload) -> bool {
-        false
-    }
-    fn start_window_resize(&self, _edge: ResizeEdge) {}
-    fn set_exclusive_zone(&self, _zone: Pixels) {}
-    #[cfg(all(any(target_os = "linux", target_os = "freebsd"), feature = "wayland"))]
-    fn set_exclusive_edge(&self, _edge: layer_shell::Anchor) {}
-    fn set_input_region(&self, _region: Option<&[Bounds<Pixels>]>) {}
     fn window_decorations(&self) -> Decorations {
         Decorations::Server
     }
-    fn set_app_id(&mut self, _app_id: &str) {}
-    fn map_window(&mut self) -> anyhow::Result<()> {
-        Ok(())
-    }
-    fn window_controls(&self) -> WindowControls {
-        WindowControls::default()
-    }
+    fn on_button_layout_changed(&self, _callback: Box<dyn FnMut()>) {}
     fn set_client_inset(&self, _inset: Pixels) {}
-    fn set_client_corner_radii(&self, _radii: Corners<Pixels>) {}
-    fn gpu_specs(&self) -> Option<GpuSpecs>;
-
-    fn update_ime_position(&self, _bounds: Bounds<Pixels>);
-
-    // Mobile platform methods.
+    fn set_app_id(&mut self, _app_id: &str) {}
+    fn set_input_region(&self, _region: Option<&[Bounds<Pixels>]>) -> anyhow::Result<()> {
+        anyhow::bail!("input regions are unavailable on this window")
+    }
 
     /// The regions of this window currently obscured or reserved by the
     /// system. Zero on platforms without such regions.
@@ -1639,34 +1664,143 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     /// the keyboard animation curve on frame ticks) and is exact at rest.
     fn on_insets_changed(&self, _callback: Box<dyn FnMut(WindowInsets)>) {}
 
-    /// Declares whether the application would currently handle the system
-    /// back action (e.g. navigation depth > 0).
-    fn set_back_enabled(&self, _enabled: bool) {}
-
     /// Requests that the soft keyboard be shown.
     fn show_soft_keyboard(&self) {}
 
     /// Requests that the soft keyboard be hidden.
     fn hide_soft_keyboard(&self) {}
 
+    /// Apply the focused text region's [`TextInputConfiguration`] to the
+    /// platform's text input session (e.g. attributes of the hidden editable
+    /// element on web). Called only when the configuration changes, because
+    /// reconfiguring a live input session can restart the IME connection.
+    fn set_text_input_configuration(&mut self, _configuration: TextInputConfiguration) {}
+
     /// Inform the operating system that the text input state has changed
     fn text_input_state_changed(&self, _change: TextInputStateChange) {}
 
-    fn play_system_bell(&self) {}
+    /// Declares whether the application would currently handle the system
+    /// back action (e.g. navigation depth > 0).
+    fn set_back_enabled(&self, _enabled: bool) {}
 
-    /// Initialize the accessibility adapter with callbacks.
-    fn a11y_init(&self, _callbacks: A11yCallbacks) {}
+    /// Returns the visible viewport in logical pixels relative to the content origin.
+    ///
+    /// This may be smaller or offset when a keyboard or zoom obscures content;
+    /// it must not change the full layout size returned by `content_size`.
+    /// Implementations should return a frame snapshot, not query platform layout here.
+    fn visual_viewport_bounds(&self) -> Bounds<Pixels> {
+        Bounds::new(Point::default(), self.content_size())
+    }
+    /// Registers a callback when visible geometry may have changed.
+    ///
+    /// This requests a frame; backends can sample the new viewport and safe-area
+    /// geometry in `prepare_frame` rather than updating it inside the callback.
+    fn on_visual_viewport_changed(&self, _callback: Box<dyn FnMut()>) {}
+    /// Samples platform geometry before a draw, returning whether view caches must be invalidated.
+    ///
+    /// Geometry getters must remain consistent throughout the ensuing draw.
+    /// Do not invoke callbacks here: MAUI is already updating this window.
+    fn prepare_frame(&self) -> bool {
+        false
+    }
 
-    /// Provide a TreeUpdate to the accessibility adapter.
-    fn a11y_tree_update(&self, _tree_update: accesskit::TreeUpdate) {}
+    // endregion: Shared
 
-    /// Inform the adapter of updated window bounds.
-    fn a11y_update_window_bounds(&self) {}
+    // region: macOS
 
-    #[cfg(any(test, feature = "test-support", feature = "bench-support"))]
-    fn as_test(&mut self) -> Option<&mut TestWindow> {
+    #[cfg(target_os = "macos")]
+    fn set_edited(&mut self, _edited: bool) {}
+    #[cfg(target_os = "macos")]
+    fn set_document_path(&self, _path: Option<&std::path::Path>) {}
+    #[cfg(target_os = "macos")]
+    fn toggle_simple_fullscreen(&self) {}
+    #[cfg(target_os = "macos")]
+    fn is_simple_fullscreen(&self) -> bool {
+        false
+    }
+    #[cfg(target_os = "macos")]
+    fn set_traffic_light_position(&self, _position: Point<Pixels>) {}
+    #[cfg(target_os = "macos")]
+    fn show_character_palette(&self) {}
+
+    #[cfg(target_os = "macos")]
+    fn tabbed_windows(&self) -> Option<Vec<crate::SystemWindowTab>> {
         None
     }
+    #[cfg(target_os = "macos")]
+    fn tab_bar_visible(&self) -> bool {
+        false
+    }
+    #[cfg(target_os = "macos")]
+    fn on_move_tab_to_new_window(&self, _callback: Box<dyn FnMut()>) {}
+    #[cfg(target_os = "macos")]
+    fn on_merge_all_windows(&self, _callback: Box<dyn FnMut()>) {}
+    #[cfg(target_os = "macos")]
+    fn on_select_previous_tab(&self, _callback: Box<dyn FnMut()>) {}
+    #[cfg(target_os = "macos")]
+    fn on_select_next_tab(&self, _callback: Box<dyn FnMut()>) {}
+    #[cfg(target_os = "macos")]
+    fn on_toggle_tab_bar(&self, _callback: Box<dyn FnMut()>) {}
+    #[cfg(target_os = "macos")]
+    fn merge_all_windows(&self) {}
+    #[cfg(target_os = "macos")]
+    fn move_tab_to_new_window(&self) {}
+    #[cfg(target_os = "macos")]
+    fn toggle_window_tab_overview(&self) {}
+    #[cfg(target_os = "macos")]
+    fn set_tabbing_identifier(&self, _identifier: Option<String>) {}
+
+    // endregion: macOS
+
+    // region: Windows
+
+    #[cfg(target_os = "windows")]
+    fn get_raw_handle(&self) -> windows::Win32::Foundation::HWND {
+        Default::default()
+    }
+    #[cfg(target_os = "windows")]
+    fn on_hit_test_window_control(
+        &self,
+        callback: Box<dyn FnMut() -> Option<crate::WindowControlArea>>,
+    );
+
+    #[cfg(all(not(target_os = "windows"), any(test, feature = "test-support")))]
+    fn on_hit_test_window_control(
+        &self,
+        _callback: Box<dyn FnMut() -> Option<crate::WindowControlArea>>,
+    ) {
+    }
+
+    // endregion: Windows
+
+    // region: Linux and FreeBSD
+
+    #[cfg(maui_desktop_unix)]
+    fn request_decorations(&self, _decorations: WindowDecorations) {}
+
+    // endregion: Linux and FreeBSD
+
+    // region: X11
+
+    #[cfg(all(maui_desktop_unix, feature = "x11"))]
+    fn map_window(&mut self) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    // endregion: X11
+
+    // region: Wayland
+
+    #[cfg(all(maui_desktop_unix, feature = "wayland"))]
+    fn set_exclusive_zone(&self, _zone: Pixels) {}
+    #[cfg(all(maui_desktop_unix, feature = "wayland"))]
+    fn set_exclusive_edge(&self, _edge: layer_shell::Anchor) {}
+    #[cfg(all(maui_desktop_unix, feature = "wayland"))]
+    fn set_client_corner_radii(&self, _radii: Corners<Pixels>) {}
+
+    // endregion: Wayland
+
+    // region: Testing
 
     /// Renders the given scene to a texture and returns the pixel data as a BGRA image.
     /// This does not present the frame to screen - useful for visual testing where we want
@@ -1675,6 +1809,8 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn render_to_image(&self, _scene: &Scene) -> Result<crate::BgraImage> {
         anyhow::bail!("render_to_image not implemented for this platform")
     }
+
+    // endregion: Testing
 }
 
 /// A renderer for headless windows that can produce real rendered output.
@@ -1695,7 +1831,7 @@ pub trait PlatformHeadlessRenderer {
     fn render_scene(&mut self, scene: &Scene, size: Size<DevicePixels>) -> Result<()>;
 
     /// Returns the sprite atlas used by this renderer.
-    fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas>;
+    fn sprite_atlas(&self) -> Rc<dyn PlatformAtlas>;
 
     /// Waits for frames submitted by [`Self::render_scene`] since the last call to
     /// finish, then returns their GPU statistics. Fails with [`GpuStatsUnsupported`]
@@ -1728,9 +1864,14 @@ pub struct GpuStats {
 pub struct GpuStatsUnsupported;
 
 /// Type alias for runnables with metadata.
-/// Previously an enum with a single variant, now simplified to a direct type alias.
 #[doc(hidden)]
 pub type RunnableVariant = Runnable<RunnableMeta>;
+
+#[cfg(not(target_family = "wasm"))]
+fn run_blocking(runnable: RunnableVariant) {
+    let _timing = crate::profiler::profile_blocking_task(runnable.metadata());
+    runnable.run();
+}
 
 #[doc(hidden)]
 pub type TimerResolutionGuard = maui_foundation::Deferred<Box<dyn FnOnce() + Send>>;
@@ -1741,12 +1882,20 @@ pub enum TasksIncluded {
     CompletedAndRunning,
 }
 
-/// This type is public so that our test macro can generate and use it, but it should not
-/// be considered part of our public API.
+/// Native dispatch primitives used by MAUI's platform scheduler.
 #[doc(hidden)]
 pub trait PlatformDispatcher: Send + Sync {
     fn is_main_thread(&self) -> bool;
     fn dispatch(&self, runnable: RunnableVariant, priority: Priority);
+
+    /// Runs synchronous work separately from cooperative workers on native platforms.
+    fn dispatch_blocking(&self, runnable: RunnableVariant) {
+        cfg_select! {
+            target_family = "wasm" => self.dispatch(runnable, Priority::default()),
+            _ => blocking::unblock(move || run_blocking(runnable)).detach(),
+        }
+    }
+
     fn dispatch_on_main_thread(&self, runnable: RunnableVariant, priority: Priority);
     fn dispatch_after(&self, duration: Duration, runnable: RunnableVariant);
 
@@ -1763,12 +1912,9 @@ pub trait PlatformDispatcher: Send + Sync {
         None
     }
 
-    /// Run a long-lived session. Message-only hosts use their local event loop.
-    fn spawn_worker(&self, name: String, job: WorkerJob) {
-        maui_scheduler::spawn_native_worker(name, job);
-    }
-
-    fn spawn_realtime(&self, f: Box<dyn FnOnce() + Send>);
+    /// Launch a session once. Hosts without shared memory run the job
+    /// cooperatively on the current event loop.
+    fn spawn_worker(&self, name: String, priority: crate::ThreadPriority, job: WorkerJob);
 
     fn now(&self) -> Instant {
         Instant::now()
@@ -1776,28 +1922,6 @@ pub trait PlatformDispatcher: Send + Sync {
 
     fn increase_timer_resolution(&self) -> TimerResolutionGuard {
         maui_foundation::defer(Box::new(|| {}))
-    }
-
-    fn prevent_app_nap(&self, _reason: &str) -> ActivityGuard {
-        ActivityGuard::noop()
-    }
-
-    #[cfg(any(test, feature = "test-support", feature = "bench-support"))]
-    fn as_test(&self) -> Option<&test::dispatcher::TestDispatcher> {
-        None
-    }
-
-    // This cfg must match the `threaded_dispatcher` module's, which implements
-    // this method whenever it compiles.
-    #[cfg(any(
-        target_os = "android",
-        target_env = "ohos",
-        test,
-        feature = "test-support",
-        feature = "bench-support"
-    ))]
-    fn as_threaded(&self) -> Option<&ThreadedDispatcher> {
-        None
     }
 }
 
@@ -2111,7 +2235,7 @@ pub trait PlatformAtlas {
         DevicePixels(i32::MAX)
     }
 
-    /// The builder runs with the atlas locked and must not re-enter the same atlas.
+    /// The builder runs with the atlas mutably borrowed and must not re-enter the same atlas.
     fn get_or_insert_with<'a>(
         &self,
         key: AtlasKey,
@@ -2169,15 +2293,15 @@ pub trait AtlasBackend {
 
 #[doc(hidden)]
 #[derive(Clone, Default)]
-pub struct AtlasInvalidationFlag(Arc<AtomicBool>);
+pub struct AtlasInvalidationFlag(Rc<Cell<bool>>);
 
 impl AtlasInvalidationFlag {
     pub fn mark(&self) {
-        self.0.store(true, Ordering::Release);
+        self.0.set(true);
     }
 
     pub fn take(&self) -> bool {
-        self.0.load(Ordering::Acquire) && self.0.swap(false, Ordering::AcqRel)
+        self.0.take()
     }
 }
 
@@ -2298,7 +2422,7 @@ impl<Backend: AtlasBackend> AtlasState<Backend> {
 /// tiles without uploading any pixels, so glyph, SVG, and image painting can
 /// run to completion in tests and headless platforms.
 pub struct HeadlessAtlas {
-    state: parking_lot::Mutex<AtlasState<HeadlessAtlasBackend>>,
+    state: RefCell<AtlasState<HeadlessAtlasBackend>>,
     glyphs_invalidated: AtlasInvalidationFlag,
 }
 
@@ -2307,7 +2431,7 @@ impl Default for HeadlessAtlas {
         let state = AtlasState::default();
         let glyphs_invalidated = state.glyphs_invalidated_flag();
         Self {
-            state: parking_lot::Mutex::new(state),
+            state: RefCell::new(state),
             glyphs_invalidated,
         }
     }
@@ -2369,7 +2493,7 @@ impl PlatformAtlas for HeadlessAtlas {
         key: RenderSvgParams,
         build: &mut dyn FnMut() -> Result<Option<crate::SvgAlphaMask>>,
     ) -> Result<Option<AtlasEntry>> {
-        self.state.lock().get_or_insert_svg_with(key, build)
+        self.state.borrow_mut().get_or_insert_svg_with(key, build)
     }
 
     fn get_or_insert_with<'a>(
@@ -2377,19 +2501,19 @@ impl PlatformAtlas for HeadlessAtlas {
         key: AtlasKey,
         build: &mut dyn FnMut() -> Result<Option<(Size<DevicePixels>, Cow<'a, [u8]>)>>,
     ) -> Result<Option<AtlasTile>> {
-        self.state.lock().get_or_insert_with(key, build)
+        self.state.borrow_mut().get_or_insert_with(key, build)
     }
 
     fn remove(&self, key: &AtlasKey) {
-        self.state.lock().remove(key);
+        self.state.borrow_mut().remove(key);
     }
 
     fn remove_where(&self, predicate: &mut dyn FnMut(&AtlasKey) -> bool) {
-        self.state.lock().remove_where(predicate);
+        self.state.borrow_mut().remove_where(predicate);
     }
 
     fn texture_bytes(&self, texture_id: AtlasTextureId) -> usize {
-        self.state.lock().texture_bytes(texture_id)
+        self.state.borrow().texture_bytes(texture_id)
     }
 
     fn take_glyphs_invalidated(&self) -> bool {
@@ -2398,7 +2522,7 @@ impl PlatformAtlas for HeadlessAtlas {
 
     #[cfg(any(test, feature = "test-support", feature = "bench-support"))]
     fn contains(&self, key: &AtlasKey) -> bool {
-        self.state.lock().contains(key)
+        self.state.borrow().contains(key)
     }
 }
 
@@ -2442,36 +2566,56 @@ impl<T> AtlasTextureList<T> {
 pub struct PlatformInputHandler {
     cx: AsyncWindowContext,
     handler: Box<dyn InputHandler>,
-    focus_id: Option<crate::FocusId>,
+    focus_id: crate::FocusId,
+}
+
+/// IME input can arrive without a character-producing key press.
+fn hide_cursor_for_text_input(text: &str, cx: &App) {
+    if !text.is_empty() && cx.cursor_hide_mode.hides_on_typing() {
+        cx.platform.hide_cursor_until_mouse_moves();
+    }
 }
 
 #[expect(missing_docs)]
 #[cfg_attr(
-    all(
-        any(target_os = "linux", target_os = "freebsd"),
-        not(any(feature = "x11", feature = "wayland"))
-    ),
+    all(maui_desktop_unix, not(any(feature = "x11", feature = "wayland"))),
     allow(dead_code)
 )]
 impl PlatformInputHandler {
-    pub fn new(cx: AsyncWindowContext, handler: Box<dyn InputHandler>) -> Self {
+    pub fn new(
+        cx: AsyncWindowContext,
+        focus: &crate::FocusHandle,
+        handler: impl InputHandler,
+    ) -> Self {
         Self {
             cx,
-            handler,
-            focus_id: None,
+            handler: Box::new(handler),
+            focus_id: focus.id,
         }
     }
 
-    pub(crate) fn with_focus(mut self, focus_id: crate::FocusId) -> Self {
-        self.focus_id = Some(focus_id);
-        self
+    // A platform event can arrive after focus moved but before the next paint
+    // replaced the installed handler. Only the current field may receive edits.
+    fn with_focused_handler<R: Default>(
+        &mut self,
+        apply: impl FnOnce(&mut dyn InputHandler, &mut Window, &mut App) -> R,
+    ) -> R {
+        self.cx
+            .update(|window, cx| {
+                if self.focus_id.is_focused(window) {
+                    apply(self.handler.as_mut(), window, cx)
+                } else {
+                    R::default()
+                }
+            })
+            .unwrap_or_default()
     }
 
     /// Identifies the input field registered through [`Window::handle_input`].
     ///
     /// This identity survives adapter replacement during repaint. Backends can
     /// use it to detect a field change without restarting the keyboard session.
-    pub fn focus_id(&self) -> Option<crate::FocusId> {
+    pub fn focus_id(&self) -> crate::FocusId {
         self.focus_id
     }
 
@@ -2493,10 +2637,7 @@ impl PlatformInputHandler {
             .flatten()
     }
 
-    #[cfg_attr(
-        any(target_os = "linux", target_os = "freebsd", target_os = "windows"),
-        allow(dead_code)
-    )]
+    #[cfg_attr(any(maui_desktop_unix, target_os = "windows"), allow(dead_code))]
     pub fn text_for_range(
         &mut self,
         range_utf16: Range<usize>,
@@ -2512,16 +2653,18 @@ impl PlatformInputHandler {
     }
 
     pub fn replace_text_in_range(&mut self, replacement_range: Option<Range<usize>>, text: &str) {
-        self.cx
-            .update(|window, cx| {
-                if self.focus_id.is_some_and(|id| !id.is_focused(window)) {
-                    return;
-                }
+        self.with_focused_handler(|handler, window, cx| {
+            hide_cursor_for_text_input(text, cx);
+            handler.replace_text_in_range(replacement_range, text, window, cx);
+        });
+    }
 
-                self.handler
-                    .replace_text_in_range(replacement_range, text, window, cx);
-            })
-            .ok();
+    /// Commits an existing composition in response to a pointer press, without
+    /// treating the pending text as new typing.
+    pub fn commit_text_on_pointer_press(&mut self, text: &str) {
+        self.with_focused_handler(|handler, window, cx| {
+            handler.replace_text_in_range(None, text, window, cx);
+        });
     }
 
     pub fn replace_and_mark_text_in_range(
@@ -2530,21 +2673,16 @@ impl PlatformInputHandler {
         new_text: &str,
         new_selected_range: Option<Range<usize>>,
     ) {
-        self.cx
-            .update(|window, cx| {
-                if self.focus_id.is_some_and(|id| !id.is_focused(window)) {
-                    return;
-                }
-
-                self.handler.replace_and_mark_text_in_range(
-                    range_utf16,
-                    new_text,
-                    new_selected_range,
-                    window,
-                    cx,
-                )
-            })
-            .ok();
+        self.with_focused_handler(|handler, window, cx| {
+            hide_cursor_for_text_input(new_text, cx);
+            handler.replace_and_mark_text_in_range(
+                range_utf16,
+                new_text,
+                new_selected_range,
+                window,
+                cx,
+            );
+        });
     }
 
     #[cfg_attr(target_os = "windows", allow(dead_code))]
@@ -2555,14 +2693,7 @@ impl PlatformInputHandler {
     }
 
     pub fn paste(&mut self, item: ClipboardItem) {
-        self.cx
-            .update(|window, cx| {
-                if self.focus_id.is_some_and(|id| !id.is_focused(window)) {
-                    return;
-                }
-                self.handler.paste(item, window, cx);
-            })
-            .ok();
+        self.with_focused_handler(|handler, window, cx| handler.paste(item, window, cx));
     }
 
     pub fn bounds_for_range(&mut self, range_utf16: Range<usize>) -> Option<Bounds<Pixels>> {
@@ -2596,7 +2727,7 @@ impl PlatformInputHandler {
         window: &mut Window,
         cx: &mut App,
     ) -> bool {
-        self.handler.perform_input_action(action, window, cx)
+        self.focus_id.is_focused(window) && self.handler.perform_input_action(action, window, cx)
     }
 
     /// Ends a composition from inside an update, where [`Self::unmark_text`]
@@ -2606,7 +2737,9 @@ impl PlatformInputHandler {
     }
 
     pub fn dispatch_input(&mut self, input: &str, window: &mut Window, cx: &mut App) {
-        self.handler.replace_text_in_range(None, input, window, cx);
+        if self.focus_id.is_focused(window) {
+            self.handler.replace_text_in_range(None, input, window, cx);
+        }
     }
 
     pub fn compute_ime_candidate_bounds(
@@ -2670,16 +2803,9 @@ impl PlatformInputHandler {
 
     /// See [`InputHandler::set_selected_text_range`].
     pub fn set_selected_text_range(&mut self, range_utf16: Range<usize>) {
-        self.cx
-            .update(|window, cx| {
-                if self.focus_id.is_some_and(|id| !id.is_focused(window)) {
-                    return;
-                }
-
-                self.handler
-                    .set_selected_text_range(range_utf16, window, cx)
-            })
-            .ok();
+        self.with_focused_handler(|handler, window, cx| {
+            handler.set_selected_text_range(range_utf16, window, cx)
+        });
     }
 
     /// See [`InputHandler::element_bounds`].
@@ -2698,71 +2824,32 @@ impl PlatformInputHandler {
             .flatten()
     }
 
-    #[allow(dead_code)]
-    pub fn accepts_text_input(&mut self, window: &mut Window, cx: &mut App) -> bool {
-        self.handler.accepts_text_input(window, cx)
+    pub(crate) fn accepts_text_input(&mut self, window: &mut Window, cx: &mut App) -> bool {
+        self.focus_id.is_focused(window) && self.handler.accepts_text_input(window, cx)
     }
 
-    #[allow(dead_code)]
+    /// Checks the current focus even if the next frame has not been painted.
     pub fn query_accepts_text_input(&mut self) -> bool {
-        self.cx
-            .update(|window, cx| self.handler.accepts_text_input(window, cx))
-            .unwrap_or(true)
+        self.with_focused_handler(|handler, window, cx| handler.accepts_text_input(window, cx))
     }
 
-    /// Checks eligibility against the current focus, including before the next frame is drawn.
-    ///
-    /// Unlike the legacy acceptance query, this fails closed when the window cannot
-    /// be updated and requires registration through `Window::handle_input`.
-    pub fn query_accepts_focused_text_input(&mut self) -> bool {
-        let focus_id = self.focus_id;
-        self.cx
-            .update(|window, cx| {
-                focus_id.is_some_and(|id| id.is_focused(window))
-                    && self.handler.accepts_text_input(window, cx)
-            })
-            .unwrap_or(false)
-    }
-
-    /// See [`InputHandler::prefers_ime_for_printable_keys`].
-    ///
-    /// This is not a pure delegation to the handler: while a multi-stroke binding is pending this
-    /// returns `false` regardless of the handler's preference, because the next printable key may
-    /// complete a binding whose prefix already bypassed the IME.
-    pub fn query_prefers_ime_for_printable_keys(&mut self) -> bool {
-        self.prefers_ime(None)
-    }
-
-    /// Like [`Self::query_prefers_ime_for_printable_keys`], but gives a complete
-    /// binding priority over the IME. The platform decides which printable keys
-    /// qualify as shortcut candidates outside composition.
-    pub fn query_prefers_ime_for_keystroke(&mut self, keystroke: &Keystroke) -> bool {
-        self.prefers_ime(Some(keystroke))
-    }
-
-    fn prefers_ime(&mut self, keystroke: Option<&Keystroke>) -> bool {
-        self.cx
-            .update(|window, cx| {
-                if window.has_pending_keystrokes()
-                    || !self.handler.prefers_ime_for_printable_keys(window, cx)
-                {
-                    return false;
-                }
-                let Some(key) = keystroke else {
-                    return true;
-                };
-                // Focus may have moved before the next paint installed a new handler.
-                // Let normal key dispatch refresh the window once this handler is back.
-                if self.focus_id.is_some_and(|id| !id.is_focused(window)) {
-                    return false;
-                }
-                let (bindings, _) = cx
-                    .keymap
-                    .borrow()
-                    .bindings_for_input(&[key], &window.context_stack());
-                bindings.is_empty()
-            })
-            .unwrap_or(false)
+    /// Ask the focused field whether the IME should receive a printable key first.
+    /// A pending key sequence always takes precedence. Supply a shortcut candidate
+    /// when a complete binding should also take precedence over text input.
+    pub fn query_prefers_ime(&mut self, shortcut: Option<&Keystroke>) -> bool {
+        self.with_focused_handler(|handler, window, cx| {
+            if window.has_pending_keystrokes()
+                || !handler.prefers_ime_for_printable_keys(window, cx)
+            {
+                return false;
+            }
+            let Some(key) = shortcut else { return true };
+            let (bindings, _) = cx
+                .keymap
+                .borrow()
+                .bindings_for_input(&[key], &window.context_stack());
+            bindings.is_empty()
+        })
     }
 
     /// See [`InputHandler::text_input_configuration`].
@@ -3206,10 +3293,7 @@ pub struct WindowOptions {
 /// The variables that can be configured when creating a new window
 #[derive(Debug)]
 #[cfg_attr(
-    all(
-        any(target_os = "linux", target_os = "freebsd"),
-        not(any(feature = "x11", feature = "wayland"))
-    ),
+    all(maui_desktop_unix, not(any(feature = "x11", feature = "wayland"))),
     allow(dead_code)
 )]
 #[allow(missing_docs)]
@@ -3223,35 +3307,29 @@ pub struct WindowParams {
     pub titlebar: Option<TitlebarOptions>,
 
     /// The kind of window to create
-    #[cfg_attr(any(target_os = "linux", target_os = "freebsd"), allow(dead_code))]
+    #[cfg_attr(maui_desktop_unix, allow(dead_code))]
     pub kind: WindowKind,
 
     /// Whether the window should be movable by the user
-    #[cfg_attr(any(target_os = "linux", target_os = "freebsd"), allow(dead_code))]
+    #[cfg_attr(maui_desktop_unix, allow(dead_code))]
     pub is_movable: bool,
 
     /// Whether the application owns dragging of the (custom) titlebar (macOS only)
-    #[cfg_attr(
-        any(target_os = "linux", target_os = "freebsd", target_os = "windows"),
-        allow(dead_code)
-    )]
+    #[cfg_attr(any(maui_desktop_unix, target_os = "windows"), allow(dead_code))]
     pub app_owns_titlebar_drag: bool,
 
     /// Whether the window should be resizable by the user
-    #[cfg_attr(any(target_os = "linux", target_os = "freebsd"), allow(dead_code))]
+    #[cfg_attr(maui_desktop_unix, allow(dead_code))]
     pub is_resizable: bool,
 
     /// Whether the window should be minimized by the user
-    #[cfg_attr(any(target_os = "linux", target_os = "freebsd"), allow(dead_code))]
+    #[cfg_attr(maui_desktop_unix, allow(dead_code))]
     pub is_minimizable: bool,
 
-    #[cfg_attr(
-        any(target_os = "linux", target_os = "freebsd", target_os = "windows"),
-        allow(dead_code)
-    )]
+    #[cfg_attr(any(maui_desktop_unix, target_os = "windows"), allow(dead_code))]
     pub focus: bool,
 
-    #[cfg_attr(any(target_os = "linux", target_os = "freebsd"), allow(dead_code))]
+    #[cfg_attr(maui_desktop_unix, allow(dead_code))]
     pub show: bool,
 
     /// An image to set as the window icon (x11 only)
@@ -3380,7 +3458,7 @@ pub enum WindowKind {
 
     /// A Wayland LayerShell window, used to draw overlays or backgrounds for applications such as
     /// docks, notifications or wallpapers.
-    #[cfg(all(any(target_os = "linux", target_os = "freebsd"), feature = "wayland"))]
+    #[cfg(all(maui_desktop_unix, feature = "wayland"))]
     LayerShell(layer_shell::LayerShellOptions),
 
     /// A window that appears on top of its parent window and blocks interaction with it
@@ -3845,7 +3923,7 @@ impl ClipboardString {
             .and_then(|m| serde_json::from_str(m).ok())
     }
 
-    #[cfg_attr(any(target_os = "linux", target_os = "freebsd"), allow(dead_code))]
+    #[cfg_attr(maui_desktop_unix, allow(dead_code))]
     /// Compute a hash of the given text for clipboard change detection.
     pub fn text_hash(text: &str) -> u64 {
         let mut hasher = SeaHasher::new();
@@ -4103,7 +4181,7 @@ mod frame_signal_tests {
     }
 }
 
-#[cfg(all(test, any(target_os = "linux", target_os = "freebsd")))]
+#[cfg(all(test, maui_desktop_unix))]
 mod tests {
     use super::*;
     use maui_foundation::collections::FxHashSet;
