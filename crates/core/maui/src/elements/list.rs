@@ -59,6 +59,8 @@ impl std::fmt::Debug for ListState {
 }
 
 struct StateInner {
+    // A nested editor may own its own focus handle instead of using splice_focusable.
+    focused_row: Option<(crate::FocusId, usize)>,
     last_layout_bounds: Option<Bounds<Pixels>>,
     last_padding: Option<Edges<Pixels>>,
     items: SumTree<ListItem>,
@@ -308,6 +310,7 @@ impl ListState {
     /// that the list doesn't flicker or pop in when scrolling.
     pub fn new(item_count: usize, alignment: ListAlignment, overdraw: Pixels) -> Self {
         Self(Rc::new(RefCell::new(StateInner {
+            focused_row: None,
             last_layout_bounds: None,
             last_padding: None,
             items: Self::unmeasured_items(item_count, None),
@@ -379,6 +382,7 @@ impl ListState {
     fn reset_with_size_hint(&self, count: usize, size_hint: Option<Size<Pixels>>) {
         let mut state = self.0.borrow_mut();
         state.reset = true;
+        state.focused_row = None;
         state.measuring_behavior.reset();
         state.set_scroll_anchor(None);
         state.scrollbar_drag_start_height = None;
@@ -505,6 +509,13 @@ impl ListState {
             }
         });
         state.items = replace_item_range(&state.items, old_range.clone(), replacements);
+        if let Some((_, index)) = &mut state.focused_row {
+            if old_range.contains(index) {
+                state.focused_row = None;
+            } else if old_range.end <= *index {
+                *index = *index - old_range.len() + spliced_count;
+            }
+        }
 
         if let Some(anchor) = state.scroll_anchor.as_mut() {
             if anchor.provisional && old_range.start <= anchor.position.item_ix {
@@ -991,6 +1002,7 @@ impl StateInner {
     }
 
     fn set_scroll_anchor(&mut self, position: Option<ListOffset>) {
+        self.focused_row = None;
         let Some(position) = position else {
             self.scroll_anchor = None;
             return;
@@ -1269,25 +1281,36 @@ impl StateInner {
         }
         let items = replace_item_range(&self.items, measured_range, measured_items);
 
-        // If none of the visible items are focused, check if an off-screen item is focused
-        // and include it to be rendered after the visible items so keyboard interaction continues
-        // to work for it.
+        // Prepaint an off-screen focused row so it keeps receiving keyboard input.
+        // A nested editor can own its own focus handle. When the keyboard shrinks
+        // the viewport, give that editor a chance to request autoscroll too.
         if !rendered_focused_item {
-            let mut cursor = items.filter::<_, Count>((), |summary| summary.has_focus_handles);
-            cursor.next();
-            while let Some(item) = cursor.item() {
-                if item.contains_focused(window, cx) {
-                    let item_index = cursor.start().0;
-                    let mut element = render_item(cursor.start().0, window, cx);
-                    let size = element.layout_as_root(available_item_space, window, cx);
-                    item_layouts.push_back(ItemLayout {
-                        index: item_index,
-                        element,
-                        size,
-                    });
-                    break;
-                }
-                cursor.next();
+            let focused = self
+                .focused_row
+                .filter(|(focus, _)| window.reveal_focus && focus.is_focused(window))
+                .map(|(_, index)| index)
+                .or_else(|| {
+                    let mut cursor =
+                        items.filter::<_, Count>((), |summary| summary.has_focus_handles);
+                    cursor.next();
+                    while let Some(item) = cursor.item() {
+                        if item.contains_focused(window, cx) {
+                            return Some(cursor.start().0);
+                        }
+                        cursor.next();
+                    }
+                    None
+                });
+            if let Some(index) = focused
+                && !item_layouts.iter().any(|row| row.index == index)
+            {
+                let mut element = render_item(index, window, cx);
+                let size = element.layout_as_root(available_item_space, window, cx);
+                item_layouts.push_back(ItemLayout {
+                    index,
+                    element,
+                    size,
+                });
             }
         }
 
@@ -1341,13 +1364,16 @@ impl StateInner {
             // Avoid honoring autoscroll requests from elements other than our children.
             window.take_autoscroll();
 
+            let mut focused_row = None;
             // Only paint the visible items, if there is actually any space for them (taking padding into account)
             if bounds.size.height > padding.top + padding.bottom {
                 let mut item_origin = bounds.origin + Point::new(padding.left, padding.top);
                 item_origin.y -= layout.scroll_top.offset_in_item;
                 for item in &mut layout.item_layouts {
                     window.with_content_mask(Some(ContentMask { bounds }), |window| {
-                        item.element.prepaint_at(item_origin, window, cx);
+                        if let Some(focus) = item.element.prepaint_at(item_origin, window, cx) {
+                            focused_row = Some((focus.id, item.index));
+                        }
                     });
 
                     if let Some(autoscroll_bounds) = window.take_autoscroll()
@@ -1424,6 +1450,7 @@ impl StateInner {
                 layout.item_layouts.clear();
             }
 
+            self.focused_row = focused_row;
             self.items = items;
             self.follow_state = follow_state;
             Ok(layout)
