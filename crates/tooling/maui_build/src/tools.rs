@@ -40,7 +40,14 @@ pub(super) fn sdk() -> PathBuf {
     configured("DEVECO_SDK_HOME").unwrap_or_else(|| deveco().join("sdk"))
 }
 pub(super) fn ohos() -> PathBuf {
-    configured("OHOS_NDK_HOME").unwrap_or_else(|| sdk().join("default/openharmony/native"))
+    let root = configured("OHOS_SDK_NATIVE")
+        .or_else(|| configured("OHOS_NDK_HOME"))
+        .unwrap_or_else(|| sdk().join("default/openharmony/native"));
+    if root.join("native/llvm").is_dir() {
+        root.join("native")
+    } else {
+        root
+    }
 }
 pub(super) fn ndk() -> Result<PathBuf> {
     if let Some(path) = configured("ANDROID_NDK_HOME") {
