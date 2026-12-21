@@ -64,7 +64,7 @@ impl HostEdit {
     pub fn apply(&self, handler: &mut PlatformInputHandler) -> bool {
         // A host can deliver the last snapshot before the next frame has
         // installed the new field. The generation alone cannot detect that gap.
-        if handler.focus_id().is_some() && !handler.query_accepts_focused_text_input() {
+        if !handler.query_accepts_text_input() {
             return false;
         }
         let Some(old) = Self::read(handler) else {
