@@ -34,8 +34,7 @@ The host tries WebGL 2 and then WebGL 1. If WebGL is unavailable or the context 
 
 Images, SVG, gradients, patterns, paths, borders and shadows work by default.
 Use `img` for images and `svg().data(…)` for tinted icons. Register shared
-assets in `Page::configure` with `Application::with_assets`. WeChat Canvas
-draws text with fonts available on the device. Look up Rust plugin services with `cx.service()` in each page.
+assets in `Page::configure` with `Application::with_assets`. Use `cx.text_system().add_fonts(…)` to register embedded TTF or OTF fonts. WeChat loads them asynchronously. MAUI uses the fallback font until loading succeeds, then measures and redraws the text. Look up Rust plugin services with `cx.service()` in each page.
 
 [Remote images](../app/platform-projects.md#remote-images) load through `wx.request`. Unloading a page cancels its pending downloads.
 

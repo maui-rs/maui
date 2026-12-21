@@ -23,7 +23,7 @@ maui run ohos
 
 在 `platforms/ohos/AppScope/app.json5` 修改应用包名。在 `entry/src/main/module.json5` 中修改权限和启动 Ability。`maui run ohos` 读取 `mainElement`。MAUI 调用 OHPM 和 Hvigor，产物位于 `build/ohos/`。HAP 用于通过 HDC 安装，APP 用于提交至 AppGallery Connect。
 
-默认的 `module.deviceTypes` 为 `["phone", "tablet", "2in1"]`，其中 `2in1` 对应 PC。可在 `platforms/ohos/entry/src/main/module.json5` 中缩小设备范围。PC 支持调整窗口大小、键盘、鼠标和滚轮。
+默认的 `module.deviceTypes` 为 `["phone", "tablet", "2in1"]`，其中 `2in1` 对应 PC。可在 `platforms/ohos/entry/src/main/module.json5` 中缩小设备范围。电脑支持设置窗口标题、调整大小、最小化、最大化、全屏和关闭前确认。
 
 ## 智能手表 {#wearable}
 
@@ -36,7 +36,7 @@ maui run ohos --wearable -d DEVICE_ID
 
 产物位于 `build/ohos/wearable/`。构建时仅在临时工程中将 `deviceTypes` 设为 `["wearable"]`。应用和插件共用 `ohos`。运行 `maui platform check ohos --wearable` 检查[插件要求](../native-plugins.md#ohos)。
 
-默认模板将内容放在圆屏内接正方形中，表冠转动产生滚动事件。需要铺满屏幕时可调整 `platforms/ohos/entry/src/main/ets/pages/Index.ets`。
+圆屏默认将内容放在内接正方形中。需要铺满屏幕时，调用 `window.set_round_screen_avoidance(false)`，再用 `window.visible_bounds_for_band(px(40.)..px(80.))` 获取这一行的可见区域。转动表冠可滚动列表。
 
 ## 签名 {#signing}
 

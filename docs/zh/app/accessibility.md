@@ -47,4 +47,8 @@ cargo run -p maui --example a11y
 
 ## 平台支持 {#platform-support}
 
+用 `window.supports(WindowCapabilities::ACCESSIBILITY)` 检查宿主是否提供无障碍接口。`window.is_a11y_active()` 表示当前正在构建语义树。部分宿主需要持续提供语义信息，不能据此判断用户是否开启了读屏软件。
+
+Apple 平台使用系统无障碍接口，Android 和 HarmonyOS 将控件映射为原生无障碍元素。Web 和微信小程序通过 ARIA 暴露语义。请在目标设备上验证名称、焦点和激活操作，不同宿主支持的角色和操作会有差异。
+
 macOS 对接原生无障碍，Windows 使用 UI Automation，Linux 的 Wayland 和 X11 后端使用 AT-SPI。用 VoiceOver、讲述人或 Orca 分别检查名称、状态、操作和焦点。

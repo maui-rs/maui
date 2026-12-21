@@ -32,7 +32,7 @@ maui build mp-wechat --release
 
 微信优先使用 WebGL 2，无法创建上下文时尝试 WebGL 1。WebGL 不可用或上下文丢失时，Canvas 2D 接着绘制同一份画面。WXML 只承载画布、输入法和错误提示。
 
-图片、SVG、渐变、图案、路径、边框和阴影默认可用。用 `img` 显示图片，用 `svg().data(…)` 绘制单色图标。可在 `Page::configure` 中通过 `Application::with_assets` 注册共享资源。字形由微信画布绘制，字体取决于设备。通过 `cx.service()` 获取每个页面的 Rust 插件服务。
+图片、SVG、渐变、图案、路径、边框和阴影默认可用。用 `img` 显示图片，用 `svg().data(…)` 绘制单色图标。可在 `Page::configure` 中通过 `Application::with_assets` 注册共享资源。用 `cx.text_system().add_fonts(…)` 注册嵌入的 TTF 或 OTF 字体。微信异步加载字体，加载成功前使用回退字体，成功后自动重新排版。通过 `cx.service()` 获取每个页面的 Rust 插件服务。
 
 [网络图片](../app/platform-projects.md#remote-images)通过 `wx.request` 加载。页面卸载时会取消未完成的下载。
 
