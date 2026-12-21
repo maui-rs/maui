@@ -43,6 +43,7 @@ async fn exercise_display(cx: &mut AsyncApp) {
         std::env::var(display).unwrap()
     );
 
+    eprintln!("{compositor}: open input window");
     let (events, mut received) = mpsc::unbounded();
     let handle = open_window(cx, point(px(40.), px(40.)), move |focus| Probe {
         focus,
@@ -64,10 +65,12 @@ async fn exercise_display(cx: &mut AsyncApp) {
         handle
             .update(cx, |probe, _, _| probe.copy = Some(item))
             .unwrap();
+        eprintln!("{compositor}: copy {} format(s) with F8", targets.len());
         press_keys(handle, &["F8"], cx).await;
         assert_eq!(received.next().await, Some(Event::Down("f8".into(), false)));
         assert_eq!(received.next().await, Some(Event::Up("f8".into())));
         for &(target, expected) in targets {
+            eprintln!("{compositor}: paste {target} ({} bytes)", expected.len());
             assert_eq!(paste(compositor, target).await, expected);
         }
     }
@@ -81,6 +84,7 @@ async fn exercise_display(cx: &mut AsyncApp) {
     handle
         .update(cx, |_, window, _| window.remove_window())
         .unwrap();
+    eprintln!("{compositor}: check dead keys");
     compose::check(cx).await;
 }
 

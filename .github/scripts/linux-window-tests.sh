@@ -27,7 +27,8 @@ cargo test "${backend[@]}" --no-run
 
 run_tests() {
     cargo test "${platform[@]}" --test native --test lifecycle
-    cargo test "${backend[@]}" isolated_display_input_and_clipboard -- --ignored
+    # The in-app timeout cannot fire if the compositor or the event loop stalls.
+    timeout -k 10 90 cargo test "${backend[@]}" isolated_display_input_and_clipboard -- --ignored --nocapture
 }
 
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET
