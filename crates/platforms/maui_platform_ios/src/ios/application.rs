@@ -26,6 +26,7 @@ use std::{
 #[derive(Default)]
 pub(super) struct IosApplicationState {
     running: Cell<bool>,
+    pub(super) scene_active: Cell<bool>,
     finish_launching: CallbackSlot<Box<dyn FnOnce()>>,
     pub(super) quit: CallbackSlot<Box<dyn FnMut()>>,
     pub(super) open_urls: CallbackSlot<Box<dyn FnMut(Vec<String>)>>,
@@ -132,18 +133,19 @@ impl IosApplicationState {
     }
 
     fn notify_app_lifecycle(&self, phase: AppLifecyclePhase) {
+        // A key window can stay key while its scene is inactive. Publish the
+        // new state before invoking any window or application observers.
+        self.scene_active
+            .set(matches!(phase, AppLifecyclePhase::Active));
         match phase {
             AppLifecyclePhase::Foreground => self.with_windows(|window| {
                 window.notify_visibility_change(WindowVisibility::Visible);
             }),
-            AppLifecyclePhase::Active => {
-                self.with_windows(|window| window.notify_active_status_change(true));
-            }
-            AppLifecyclePhase::Inactive => {
-                self.with_windows(|window| window.notify_active_status_change(false));
+            AppLifecyclePhase::Active | AppLifecyclePhase::Inactive => {
+                self.with_windows(IosWindowState::notify_active_status_change);
             }
             AppLifecyclePhase::Background | AppLifecyclePhase::Disconnected => {
-                self.with_windows(|window| window.notify_active_status_change(false));
+                self.with_windows(IosWindowState::notify_active_status_change);
                 // An activation observer may have closed a window; revisit the registry.
                 self.with_windows(|window| {
                     window.notify_visibility_change(WindowVisibility::Hidden)
@@ -461,6 +463,36 @@ mod tests {
         state.finish_launching();
         assert_eq!(launches.get(), 1);
         assert!(state.memory_warning.take().is_some());
+    }
+
+    #[test]
+    fn active_scene_tracks_input_availability_before_notifying_observers() {
+        use AppLifecyclePhase::*;
+
+        let state = Rc::new(IosApplicationState::default());
+        assert!(!state.scene_active.get());
+        state.app_lifecycle.set(Box::new({
+            let state = Rc::downgrade(&state);
+            move |phase| {
+                assert_eq!(
+                    state.upgrade().unwrap().scene_active.get(),
+                    matches!(phase, Active)
+                );
+            }
+        }));
+        for phase in [
+            Foreground,
+            Active,
+            Inactive,
+            Active,
+            Background,
+            Foreground,
+            Active,
+            Disconnected,
+        ] {
+            state.notify_app_lifecycle(phase);
+            assert_eq!(state.scene_active.get(), matches!(phase, Active));
+        }
     }
 
     #[test]

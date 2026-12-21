@@ -155,13 +155,7 @@ define_class!(
         fn trait_collection_did_change(&self, previous: Option<&UITraitCollection>) {
             unsafe {
                 let _: () = msg_send![super(self), traitCollectionDidChange: previous];
-                if self
-                    .traitCollection()
-                    .hasDifferentColorAppearanceComparedToTraitCollection(previous)
-                {
-                    self.ivars()
-                        .with_window(IosWindowState::notify_appearance_changed);
-                }
+                self.ivars().with_window(IosWindowState::notify_appearance_changed);
             }
         }
 
@@ -223,6 +217,44 @@ impl MetalView {
     }
 }
 
+struct AccessibleTarget {
+    window: Weak<IosWindowState>,
+    id: String,
+}
+
+define_class!(
+    #[unsafe(super = objc2_ui_kit::UIAccessibilityElement)]
+    #[thread_kind = MainThreadOnly]
+    #[name = "MAUIAccessibleElement"]
+    #[ivars = AccessibleTarget]
+    struct AccessibleElement;
+    unsafe impl NSObjectProtocol for AccessibleElement {}
+    impl AccessibleElement {
+        #[unsafe(method(accessibilityIncrement))]
+        fn increment(&self) {
+            let t=self.ivars();
+            if let Some(w)=t.window.upgrade() { w.semantics.borrow().dispatch(&t.id,"increment",None,None); }
+        }
+        #[unsafe(method(accessibilityDecrement))]
+        fn decrement(&self) {
+            let t=self.ivars();
+            if let Some(w)=t.window.upgrade() { w.semantics.borrow().dispatch(&t.id,"decrement",None,None); }
+        }
+        #[unsafe(method(accessibilityScroll:))]
+        fn scroll(&self,direction:objc2_ui_kit::UIAccessibilityScrollDirection)->bool{
+            use objc2_ui_kit::UIAccessibilityScrollDirection as D;
+            let action=match direction {D::Up=>"up",D::Down=>"down",D::Left=>"left",D::Right=>"right",_=>return objc2::runtime::Bool::NO};
+            let t=self.ivars();
+            t.window.upgrade().is_some_and(|w|w.semantics.borrow().dispatch(&t.id,action,None,None))
+        }
+        #[unsafe(method(accessibilityActivate))]
+        fn activate(&self)->bool{
+            let target=self.ivars();
+            target.window.upgrade().is_some_and(|w|w.semantics.borrow().perform(&target.id,false))
+        }
+    }
+);
+
 pub(crate) struct IosWindow {
     state: Rc<IosWindowState>,
 }
@@ -236,6 +268,9 @@ impl std::ops::Deref for IosWindow {
 }
 
 pub(crate) struct IosWindowState {
+    handle: AnyWindowHandle,
+    semantics: RefCell<maui::HostSemantics>,
+    peers: RefCell<std::collections::HashMap<String, Retained<AccessibleElement>>>,
     platform: Weak<IosPlatformState>,
     keyboard_observers:
         RefCell<Vec<Retained<objc2::runtime::ProtocolObject<dyn NSObjectProtocol>>>>,
@@ -292,7 +327,7 @@ pub(crate) struct IosWindowState {
 impl IosWindow {
     #[allow(deprecated)] // Window construction can precede scene connection.
     pub(super) fn new(
-        _handle: AnyWindowHandle,
+        handle: AnyWindowHandle,
         _params: WindowParams,
         platform: &Rc<IosPlatformState>,
     ) -> anyhow::Result<Self> {
@@ -414,6 +449,9 @@ impl IosWindow {
         view.addSubview(&text_input_view);
 
         let state = IosWindowState {
+            handle,
+            semantics: Default::default(),
+            peers: Default::default(),
             platform: Rc::downgrade(platform),
             keyboard_observers: RefCell::default(),
             display_id: Cell::new(IosDisplay::from_screen(window.screen()).id()),
@@ -719,6 +757,17 @@ impl IosWindowState {
         self.text_input_view.set_keyboard_visible(false);
     }
 
+    pub(super) fn editor_key(&self, key: &str, modifiers: Modifiers) -> bool {
+        self.input_callback
+            .with(|callback| {
+                let [down, up] = PlatformInput::key_press(key, modifiers);
+                let result = callback(down);
+                callback(up);
+                result.default_prevented || !result.propagate
+            })
+            .unwrap_or(false)
+    }
+
     pub(super) fn with_input_handler<R>(
         &self,
         callback: impl FnOnce(&mut PlatformInputHandler) -> R,
@@ -726,8 +775,16 @@ impl IosWindowState {
         self.input_handler.with(callback)
     }
 
+    pub(super) fn active_handle(&self) -> Option<AnyWindowHandle> {
+        (self.visibility.get().is_visible()
+            && self.platform.upgrade()?.application.scene_active.get()
+            && self.window.isKeyWindow())
+        .then_some(self.handle)
+    }
+
     /// Notify the window when its UIKit scene becomes active or inactive.
-    pub(super) fn notify_active_status_change(&self, is_active: bool) {
+    pub(super) fn notify_active_status_change(&self) {
+        let is_active = self.active_handle().is_some();
         log::info!("MAUI iOS: Window active status changed to: {}", is_active);
 
         self.active_status_callback
@@ -838,6 +895,103 @@ impl HasDisplayHandle for IosWindow {
 }
 
 impl PlatformWindow for IosWindow {
+    fn a11y_init(&self, c: maui::A11yCallbacks) {
+        self.semantics.borrow_mut().init(c, true);
+    }
+    fn a11y_tree_update(&self, tree: maui::accesskit::TreeUpdate) {
+        use objc2_foundation::NSString;
+        use objc2_ui_kit::*;
+        let mut adapter = self.semantics.borrow_mut();
+        if !adapter.update(tree, self.scale_factor()) {
+            return;
+        }
+        let mut peers = self.peers.borrow_mut();
+        let mut old = std::mem::take(&mut *peers);
+        let mut elements = Vec::new();
+        for node in adapter.changed().unwrap_or_default() {
+            let el = old.remove(&node.id).unwrap_or_else(|| {
+                let this = AccessibleElement::alloc(self.view.mtm()).set_ivars(AccessibleTarget {
+                    window: Rc::downgrade(&self.state),
+                    id: node.id.clone(),
+                });
+                // SAFETY: UIKit retains the element, which holds only a weak window reference.
+                unsafe { msg_send![super(this),initWithAccessibilityContainer:&*self.view] }
+            });
+            el.setAccessibilityLabel(Some(&NSString::from_str(&node.label)));
+            el.setAccessibilityValue(Some(&NSString::from_str(&node.value)));
+            el.setAccessibilityFrameInContainerSpace(CGRect::new(
+                CGPoint::new(node.x, node.y),
+                CGSize::new(node.width, node.height),
+            ));
+            // SAFETY: these trait constants are immutable and available since iOS 3.
+            unsafe {
+                let role = match node.role {
+                    "button" => UIAccessibilityTraitButton,
+                    "link" => UIAccessibilityTraitLink,
+                    "img" => UIAccessibilityTraitImage,
+                    "heading" => UIAccessibilityTraitHeader,
+                    _ if node.actions.contains(&"increment")
+                        || node.actions.contains(&"decrement") =>
+                    {
+                        UIAccessibilityTraitAdjustable
+                    }
+                    _ if node.click || node.focus => UIAccessibilityTraitButton,
+                    _ => UIAccessibilityTraitStaticText,
+                };
+                el.setAccessibilityTraits(
+                    role | if node.selected == Some(true) || node.checked == Some(true) {
+                        UIAccessibilityTraitSelected
+                    } else {
+                        0
+                    } | if node.disabled {
+                        UIAccessibilityTraitNotEnabled
+                    } else {
+                        0
+                    },
+                );
+            }
+            peers.insert(node.id.clone(), el.clone());
+            elements.push(el);
+        }
+        let array = NSArray::from_retained_slice(&elements);
+        drop(peers);
+        drop(adapter);
+        // SAFETY: UIView implements UIAccessibilityContainer and copies the array.
+        unsafe {
+            let _: () = msg_send![&*self.view,setAccessibilityElements:&*array];
+        }
+    }
+    fn system_preferences(&self) -> maui::SystemPreferences {
+        use objc2_ui_kit::*;
+        let locale = objc2_foundation::NSLocale::preferredLanguages()
+            .firstObject()
+            .map(|s| s.to_string());
+        maui::SystemPreferences {
+            reduce_motion: UIAccessibilityIsReduceMotionEnabled(),
+            high_contrast: UIAccessibilityDarkerSystemColorsEnabled(),
+            text_scale: UIFontMetrics::defaultMetrics().scaledValueForValue(1.) as f32,
+            ..maui::SystemPreferences::from_locale(locale)
+        }
+    }
+    fn capabilities(&self) -> maui::WindowCapabilities {
+        use maui::WindowCapabilities as Caps;
+        Caps::ACCESSIBILITY
+            | Caps::HIGH_CONTRAST
+            | Caps::REDUCE_MOTION
+            | Caps::TEXT_SCALE
+            | Caps::TEXT_INPUT
+            | Caps::TEXT_ENTRY
+            | Caps::SOFT_KEYBOARD
+            | Caps::INSETS
+            | Caps::SYSTEM_BACK
+            | Caps::APP_LIFECYCLE
+            | Caps::CLIPBOARD
+            | Caps::SYSTEM_THEME
+            | Caps::MEMORY_WARNING
+            | Caps::OPEN_URLS
+            | Caps::LAUNCH_URLS
+    }
+
     fn bounds(&self) -> Bounds<Pixels> {
         self.bounds.get()
     }
@@ -922,7 +1076,7 @@ impl PlatformWindow for IosWindow {
     }
 
     fn is_active(&self) -> bool {
-        self.window.isKeyWindow()
+        self.active_handle().is_some()
     }
 
     fn is_hovered(&self) -> bool {

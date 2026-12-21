@@ -23,6 +23,10 @@ mod window {
     pub(crate) struct IosWindowState;
 
     impl IosWindowState {
+        pub(crate) fn editor_key(&self, _: &str, _: maui::Modifiers) -> bool {
+            panic!("an unregistered input handler cannot submit a form")
+        }
+
         pub(crate) fn with_input_handler<R>(
             &self,
             _callback: impl FnOnce(&mut PlatformInputHandler) -> R,

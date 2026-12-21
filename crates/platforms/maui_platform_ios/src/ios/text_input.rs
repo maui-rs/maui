@@ -136,6 +136,21 @@ define_class!(
     unsafe impl NSObjectProtocol for TextInputView {}
 
     impl TextInputView {
+        // UIKit normally consumes hardware Tab in the hidden input view.
+        // Preserve the responder chain for shortcuts and IME candidates.
+        #[unsafe(method(pressesBegan:withEvent:))]
+        fn presses_began(&self, presses: &objc2_foundation::NSSet<UIPress>, event: Option<&UIPressesEvent>) {
+            if presses.count() == 1
+                && let Some(key) = presses.anyObject().and_then(|press| press.key(self.mtm()))
+                && let Some((name, modifiers)) = form_key(key.keyCode(), key.modifierFlags())
+                && self.dispatch_editor_key(name, modifiers)
+            {
+                return;
+            }
+            // SAFETY: forward unhandled presses to UIView's responder implementation.
+            unsafe { let _: () = msg_send![super(self), pressesBegan: presses, withEvent: event]; }
+        }
+
         #[unsafe(method(canBecomeFirstResponder))]
         fn can_become_first_responder(&self) -> bool {
             self.ivars().keyboard_desired.get()
@@ -200,7 +215,19 @@ define_class!(
         }
         #[unsafe(method(insertText:))]
         fn insert_text(&self, text: &NSString) {
-            self.edit(|handler| handler.replace_text_in_range(None, &text.to_string()));
+            let text = text.to_string();
+            // Release the handler before dispatch. A confirmation can move
+            // focus and replace the native document synchronously.
+            if matches!(text.as_str(), "\n" | "\r" | "\r\n") {
+                // A Return during candidate selection belongs to the IME.
+                // Never replace a pending candidate with a line break.
+                if self.with_handler(|h| h.marked_text_range().is_some()).unwrap_or(false)
+                    || self.dispatch_editor_key("enter", maui::Modifiers::default())
+                {
+                    return;
+                }
+            }
+            self.edit(|handler| handler.replace_text_in_range(None, &text));
         }
         #[unsafe(method(deleteBackward))]
         fn delete_backward(&self) {
@@ -222,8 +249,20 @@ define_class!(
     }
 
     unsafe impl UITextInputTraits for TextInputView {
+        #[unsafe(method(isSecureTextEntry))]
+        fn secure_text_entry(&self) -> bool {
+            self.ivars().configuration.borrow().purpose==maui::TextInputPurpose::Password
+        }
+
         #[unsafe(method(keyboardType))]
-        fn keyboard_type(&self) -> UIKeyboardType { UIKeyboardType::Default }
+        fn keyboard_type(&self) -> UIKeyboardType {
+            use maui::TextInputPurpose::*;
+            match self.ivars().configuration.borrow().purpose {
+                Number=>UIKeyboardType::NumberPad,Decimal=>UIKeyboardType::DecimalPad,
+                Email=>UIKeyboardType::EmailAddress,Phone=>UIKeyboardType::PhonePad,
+                Url=>UIKeyboardType::URL,_=>UIKeyboardType::Default,
+            }
+        }
         #[unsafe(method(autocorrectionType))]
         fn autocorrection_type(&self) -> UITextAutocorrectionType {
             if self.ivars().configuration.borrow().autocorrect { UITextAutocorrectionType::Yes } else { UITextAutocorrectionType::No }
@@ -477,7 +516,45 @@ define_class!(
 
 );
 
+fn form_key(
+    code: UIKeyboardHIDUsage,
+    flags: UIKeyModifierFlags,
+) -> Option<(&'static str, maui::Modifiers)> {
+    if flags.intersects(
+        UIKeyModifierFlags::Command | UIKeyModifierFlags::Control | UIKeyModifierFlags::Alternate,
+    ) {
+        return None;
+    }
+    let shift = flags.contains(UIKeyModifierFlags::Shift);
+    let name = match code {
+        UIKeyboardHIDUsage::KeyboardTab => "tab",
+        UIKeyboardHIDUsage::KeyboardReturnOrEnter | UIKeyboardHIDUsage::KeypadEnter if shift => {
+            "enter"
+        }
+        _ => return None,
+    };
+    Some((
+        name,
+        maui::Modifiers {
+            shift,
+            ..Default::default()
+        },
+    ))
+}
+
 impl TextInputView {
+    fn dispatch_editor_key(&self, name: &str, modifiers: maui::Modifiers) -> bool {
+        self.with_handler(|h| {
+            h.query_accepts_focused_text_input() && h.marked_text_range().is_none()
+        })
+        .unwrap_or(false)
+            && self
+                .ivars()
+                .window
+                .with_window(|window| window.editor_key(name, modifiers))
+                .unwrap_or(false)
+    }
+
     pub(super) fn new(frame: CGRect, main_thread: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(main_thread).set_ivars(TextInputIvars {
             window: WindowReference::default(),
@@ -1088,6 +1165,21 @@ pub(super) mod tests {
         assert_eq!(handler_queries(), queries_before + 1);
         view.setSelectedTextRange(Some(&fresh_range));
         assert_eq!(handler_queries(), queries_before + 2);
+    }
+
+    #[test]
+    fn hardware_tab_preserves_shift_and_leaves_shortcuts_to_uikit() {
+        let tab = UIKeyboardHIDUsage::KeyboardTab;
+        assert_eq!(form_key(tab, UIKeyModifierFlags::Shift).unwrap().0, "tab");
+        assert!(form_key(tab, UIKeyModifierFlags::Shift).unwrap().1.shift);
+        assert!(form_key(tab, UIKeyModifierFlags::Command).is_none());
+        assert!(
+            form_key(
+                UIKeyboardHIDUsage::KeyboardReturnOrEnter,
+                UIKeyModifierFlags::empty()
+            )
+            .is_none()
+        );
     }
 
     #[test]
