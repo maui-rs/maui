@@ -224,6 +224,9 @@ impl Drop for AppRefMut<'_> {
 /// You won't interact with this type much outside of initial configuration and startup.
 pub struct Application(Rc<AppCell>);
 
+pub(crate) struct ReceivesRelaunch;
+impl crate::Global for ReceivesRelaunch {}
+
 /// A strong handle to an [`Application`] started with [`Application::run_embedded`].
 ///
 /// Dropping this handle releases the app, so an embedder must hold it for as long as the
@@ -1257,7 +1260,16 @@ impl App {
             let app = Rc::downgrade(&app);
             move || {
                 if let Some(app) = app.upgrade() {
-                    let cx = &mut app.borrow_mut();
+                    let cx: &mut App = &mut app.borrow_mut();
+                    // The host scale is in logical units and is independent of DPI.
+                    let scale = cx.text_scale_factor();
+                    for handle in cx.windows() {
+                        let _ = handle.update(cx, |_, window, cx| {
+                            if window.system_preferences().text_scale != scale {
+                                window.appearance_changed(cx);
+                            }
+                        });
+                    }
                     cx.text_scale_factor_observers
                         .clone()
                         .retain(move |callback| (callback)(cx));
@@ -1559,7 +1571,7 @@ impl App {
     /// Returns whether non-essential animations (e.g. loading spinners) should
     /// be rendered in a static state instead of animating.
     pub fn reduce_motion(&self) -> bool {
-        self.reduce_motion
+        self.reduce_motion || self.platform.reduce_motion()
     }
 
     /// Sets whether non-essential animations (e.g. loading spinners) should be

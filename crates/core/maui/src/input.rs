@@ -128,6 +128,16 @@ pub trait EntityInputHandler: 'static + Sized {
         true
     }
 
+    /// See [`InputHandler::perform_input_action`].
+    fn perform_input_action(
+        &mut self,
+        _action: crate::TextInputAction,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> bool {
+        false
+    }
+
     /// See [`InputHandler::text_input_configuration`] for details
     fn text_input_configuration(
         &mut self,
@@ -297,6 +307,16 @@ impl<V: EntityInputHandler> InputHandler for ElementInputHandler<V> {
     fn prefers_ime_for_printable_keys(&mut self, window: &mut Window, cx: &mut App) -> bool {
         self.view
             .update(cx, |view, cx| view.accepts_text_input(window, cx))
+    }
+
+    fn perform_input_action(
+        &mut self,
+        action: crate::TextInputAction,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> bool {
+        self.view
+            .update(cx, |view, cx| view.perform_input_action(action, window, cx))
     }
 
     fn text_input_configuration(

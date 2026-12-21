@@ -11,6 +11,7 @@ use crate::{FocusHandle, FocusId};
 /// are sorted in place the first time the order is needed after an insertion.
 #[derive(Debug, Default)]
 pub(super) struct TabStopMap {
+    positions: FxHashMap<FocusId, crate::Point<crate::Pixels>>,
     current_path: TabStopPath,
     insertion_history: Vec<TabStopOperation>,
     /// Index into `nodes` of each focus handle's most recent insertion.
@@ -80,6 +81,43 @@ impl PartialOrd for TabStopNode {
 }
 
 impl TabStopMap {
+    pub(super) fn record_position(
+        &mut self,
+        handle: &FocusHandle,
+        position: crate::Point<crate::Pixels>,
+    ) {
+        self.positions.insert(handle.id, position);
+    }
+
+    /// Prefer the next control on the same row or column. Ties use paint order.
+    pub(super) fn directional(&self, current: Option<FocusId>, key: &str) -> Option<FocusHandle> {
+        let (x, y) = match key {
+            "left" => (-1., 0.),
+            "right" => (1., 0.),
+            "up" => (0., -1.),
+            "down" => (0., 1.),
+            _ => return None,
+        };
+        let from = current.and_then(|id| self.positions.get(&id));
+        self.insertion_history
+            .iter()
+            .filter_map(TabStopOperation::focus_handle)
+            .filter(|h| h.tab_stop && Some(h.id) != current)
+            .filter_map(|h| {
+                let point = self.positions.get(&h.id)?;
+                let Some(from) = from else {
+                    return Some((0f32, h));
+                };
+                let dx = f32::from(point.x - from.x);
+                let dy = f32::from(point.y - from.y);
+                let forward = dx * x + dy * y;
+                let side = (dy * x - dx * y).abs();
+                (forward > 0.).then_some((forward + side * 2. + side * side / forward, h))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, h)| h.clone())
+    }
+
     pub(super) fn insert(&mut self, focus_handle: FocusHandle) {
         let mut path = self.current_path.clone();
         path.0.push(focus_handle.tab_index);
@@ -106,6 +144,7 @@ impl TabStopMap {
     }
 
     pub(super) fn clear(&mut self) {
+        self.positions.clear();
         self.current_path.0.clear();
         self.insertion_history.clear();
         self.by_id.clear();
@@ -165,7 +204,16 @@ impl TabStopMap {
     pub(super) fn replay(&mut self, source: &Self, range: ops::Range<usize>) {
         for node in &source.insertion_history[range] {
             match node {
-                TabStopOperation::Insert(focus_handle) => self.insert(focus_handle.clone()),
+                TabStopOperation::Insert(focus_handle) => {
+                    if let Some(position) = source.positions.get(&focus_handle.id) {
+                        self.positions.insert(focus_handle.id, *position);
+                    }
+                    // Reuse the tab eligibility of this element, which may
+                    // temporarily override its registered handle's default.
+                    let mut replayed = focus_handle.clone();
+                    replayed.tab_stop = focus_handle.tab_stop;
+                    self.insert(replayed)
+                }
                 TabStopOperation::Group(tab_index) => self.begin_group(*tab_index),
                 TabStopOperation::GroupEnd => self.end_group(),
             }
@@ -226,6 +274,30 @@ mod tests {
 
     use super::TabStopMap;
     use crate::{FocusHandle, FocusId, focus::FocusRegistry};
+
+    #[test]
+    fn directional_focus_prefers_aligned_visible_tab_stops() {
+        let registry = FocusRegistry::default();
+        let mut map = TabStopMap::default();
+        let mut handles = Vec::new();
+        for (x, y, enabled) in [
+            (0., 0., true),
+            (10., 100., true),
+            (50., 0., true),
+            (5., 0., false),
+        ] {
+            let handle = registry.allocate().tab_stop(enabled);
+            map.record_position(&handle, crate::point(crate::px(x), crate::px(y)));
+            map.insert(handle.clone());
+            handles.push(handle);
+        }
+        assert_eq!(
+            map.directional(Some(handles[0].id), "right").unwrap().id,
+            handles[2].id
+        );
+        assert!(map.directional(Some(handles[0].id), "left").is_none());
+        assert!(map.directional(None, "enter").is_none());
+    }
 
     #[test]
     fn test_tab_handles() {

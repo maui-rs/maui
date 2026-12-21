@@ -140,6 +140,7 @@ where
 }
 
 pub(crate) struct TaffyLayoutEngine {
+    rtl: bool,
     taffy: TaffyTree,
     /// Kept outside of Taffy, whose context map hashes every access and marks a node dirty
     /// whenever its context is replaced.
@@ -207,11 +208,19 @@ impl TaffyLayoutEngine {
         taffy.disable_rounding();
         TaffyLayoutEngine {
             taffy,
+            rtl: false,
             contexts: SecondaryMap::new(),
             cache: LayoutCache::default(),
             absolute_layouts: FxHashMap::default(),
             computed_layouts: FxHashSet::default(),
             layout_bounds_scratch_space: Vec::new(),
+        }
+    }
+
+    pub(crate) fn set_rtl(&mut self, rtl: bool) {
+        if self.rtl != rtl {
+            self.rtl = rtl;
+            self.clear_layout_cache();
         }
     }
 
@@ -339,7 +348,10 @@ impl TaffyLayoutEngine {
             if node.stretched || !node.style.matches(style, rem_size, scale_factor) {
                 node.style = LayoutStyle::new(style, rem_size, scale_factor);
                 node.stretched = false;
-                let taffy_style = node.style.to_taffy();
+                let mut taffy_style = node.style.to_taffy();
+                if self.rtl {
+                    taffy_style.direction = taffy::style::Direction::Rtl;
+                }
                 if taffy.style(id).expect(EXPECT_MESSAGE) != &taffy_style {
                     taffy.set_style(id, taffy_style).expect(EXPECT_MESSAGE);
                 }
@@ -350,7 +362,10 @@ impl TaffyLayoutEngine {
             id
         } else {
             let style = LayoutStyle::new(style, rem_size, scale_factor);
-            let taffy_style = style.to_taffy();
+            let mut taffy_style = style.to_taffy();
+            if self.rtl {
+                taffy_style.direction = taffy::style::Direction::Rtl;
+            }
             let id = if let Some(id) = cache.free_nodes.pop() {
                 taffy.set_style(id, taffy_style).expect(EXPECT_MESSAGE);
                 let node = &mut cache.nodes[node_key(id)];

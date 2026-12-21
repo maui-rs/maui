@@ -940,6 +940,24 @@ pub enum PlatformInput {
 }
 
 impl PlatformInput {
+    /// Convert a native editor command into a complete key press. The window
+    /// resolves focus and submission after the application's key bindings.
+    pub fn key_press(key: &str, modifiers: Modifiers) -> [Self; 2] {
+        let keystroke = Keystroke {
+            key: key.into(),
+            key_char: None,
+            modifiers,
+        };
+        [
+            Self::KeyDown(KeyDownEvent {
+                keystroke: keystroke.clone(),
+                is_held: false,
+                prefer_character_input: false,
+            }),
+            Self::KeyUp(KeyUpEvent { keystroke }),
+        ]
+    }
+
     pub(crate) fn mouse_event(&self) -> Option<&dyn Any> {
         match self {
             PlatformInput::KeyDown { .. } => None,

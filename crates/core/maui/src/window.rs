@@ -97,7 +97,6 @@ pub use style::DebugBelow;
 use tab_stop::TabStopMap;
 
 use self::a11y::A11y;
-#[cfg(not(target_family = "wasm"))]
 use self::a11y::ROOT_NODE_ID;
 use crate::util::{
     ceil_to_device_pixel, floor_to_device_pixel, round_half_toward_zero,
@@ -351,6 +350,13 @@ thread_local! {
     /// Points to the current App's element arena during draw operations.
     /// This allows multiple test Apps to have isolated arenas, preventing
     /// cross-session corruption when the scheduler interleaves their tasks.
+    #[cfg_attr(
+        any(target_os = "android", target_env = "ohos"),
+        allow(
+            clippy::missing_const_for_thread_local,
+            reason = "The initializer is already const. Clippy flags the standard library's emulated TLS expansion."
+        )
+    )]
     static CURRENT_ELEMENT_ARENA: Cell<Option<*const RefCell<Arena>>> = const { Cell::new(None) };
 }
 
@@ -1307,6 +1313,9 @@ pub struct Window {
     element_opacity: f32,
     content_mask_stack: Vec<ContentMask<Pixels>>,
     requested_autoscroll: Option<Bounds<Pixels>>,
+    avoid_keyboard: bool,
+    fit_round_screen: bool,
+    pub(crate) reveal_focus: bool,
     /// The [`TextInputConfiguration`] most recently forwarded to the platform
     /// window, so that only actual changes are forwarded (reconfiguring a live
     /// input session can restart the IME connection).
@@ -1333,6 +1342,11 @@ pub struct Window {
     scale_factor: f32,
     pub(crate) bounds_observers: SingleSubscriberSet<AnyObserver>,
     appearance: WindowAppearance,
+    platform_capabilities: crate::WindowCapabilities,
+    pending_capabilities: crate::WindowCapabilities,
+    receives_relaunch: bool,
+    preferences: crate::SystemPreferences,
+    follows_system_font_size: bool,
     pub(crate) appearance_observers: SingleSubscriberSet<AnyObserver>,
     pub(crate) button_layout_observers: SingleSubscriberSet<AnyObserver>,
     active: Rc<Cell<bool>>,
@@ -1793,6 +1807,13 @@ impl Window {
         let content_size = platform_window.content_size();
         let scale_factor = platform_window.scale_factor();
         let appearance = platform_window.appearance();
+        let platform_capabilities = platform_window.capabilities();
+        let pending_capabilities = platform_window.pending_capabilities();
+        let mut preferences = platform_window.system_preferences();
+        preferences.text_scale = cx.text_scale_factor();
+        let mut layout_engine = TaffyLayoutEngine::new();
+        layout_engine.set_rtl(preferences.right_to_left);
+
         let text_system = Rc::new(WindowTextSystem::new(cx.text_system().clone()));
         #[cfg(feature = "profiler")]
         let clock = cx.background_executor().clock();
@@ -1815,7 +1836,6 @@ impl Window {
         let can_use_subpixel_rendering = can_use_subpixel_rendering(platform_window.as_ref());
         let a11y_active_flag = Arc::new(AtomicBool::new(false));
 
-        #[cfg(not(target_family = "wasm"))]
         if !accessibility_force_disabled {
             use std::sync::atomic::Ordering::SeqCst;
 
@@ -1841,7 +1861,8 @@ impl Window {
                         log::info!("Accessibility activated");
                         active_flag.store(true, SeqCst);
                         activation_sender
-                            .send_blocking(())
+                            .try_send(())
+                            .map_err(|_| anyhow!("accessibility channel closed"))
                             .with_context(|| {
                                 format!(
                                     "queuing accessibility activation for window {:?}",
@@ -1854,7 +1875,8 @@ impl Window {
                 },
                 action: Box::new(move |request| {
                     action_sender
-                        .send_blocking(request)
+                        .try_send(request)
+                        .map_err(|_| anyhow!("accessibility channel closed"))
                         .with_context(|| {
                             format!(
                                 "queuing accessibility action for window {:?}",
@@ -1869,7 +1891,8 @@ impl Window {
                         log::info!("Accessibility deactivated");
                         active_flag.store(false, SeqCst);
                         deactivation_sender
-                            .send_blocking(())
+                            .try_send(())
+                            .map_err(|_| anyhow!("accessibility channel closed"))
                             .with_context(|| {
                                 format!(
                                     "queuing accessibility deactivation for window {:?}",
@@ -2225,7 +2248,10 @@ impl Window {
             let mut cx = cx.to_async();
             move |_| {
                 handle
-                    .update(&mut cx, |_, window, _| window.refresh())
+                    .update(&mut cx, |_, window, _| {
+                        window.reveal_focus = window.avoid_keyboard;
+                        window.refresh();
+                    })
                     .with_context(|| {
                         format!("handling insets change for window {:?}", handle.window_id())
                     })
@@ -2296,6 +2322,10 @@ impl Window {
                 handle
                     .update(&mut cx, |_, window, cx| {
                         window.active.set(active);
+                        if !active {
+                            window.touch_gestures.reset();
+                            window.long_press_capture = None;
+                        }
                         if active && let Some(tabs) = window.platform_window.tabbed_windows() {
                             SystemWindowTabController::sync_tab_group(cx, tabs);
                         }
@@ -2514,10 +2544,10 @@ impl Window {
             glyph_cache: WindowGlyphCache::new(),
             text_rendering_mode: cx.text_rendering_mode.clone(),
             can_use_subpixel_rendering,
-            rem_size: px(16.),
+            rem_size: px(16. * preferences.text_scale),
             rem_size_override_stack: SmallVec::new(),
             viewport_size: content_size,
-            layout_engine: Some(TaffyLayoutEngine::new()),
+            layout_engine: Some(layout_engine),
             root: None,
             element_id_stack: ElementIdStack::default(),
             text_style_stack: Vec::new(),
@@ -2526,6 +2556,9 @@ impl Window {
             content_mask_stack: Vec::new(),
             element_opacity: 1.0,
             requested_autoscroll: None,
+            avoid_keyboard: true,
+            fit_round_screen: true,
+            reveal_focus: false,
             last_text_input_configuration: None,
             focused_text_input: None,
             rendered_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
@@ -2547,6 +2580,11 @@ impl Window {
             capslock,
             scale_factor,
             bounds_observers: SingleSubscriberSet::new(),
+            platform_capabilities,
+            pending_capabilities,
+            receives_relaunch: cx.has_global::<crate::app::ReceivesRelaunch>(),
+            preferences,
+            follows_system_font_size: true,
             appearance,
             appearance_observers: SingleSubscriberSet::new(),
             button_layout_observers: SingleSubscriberSet::new(),
@@ -2560,11 +2598,16 @@ impl Window {
             #[cfg(feature = "profiler")]
             window_profiler: profiler::WindowProfiler::with_clock(handle.window_id(), clock)?,
             last_input_modality: InputModality::Mouse,
-            touch_gestures: TouchGestureRecognizer::new(
-                cx.platform
-                    .gestures()
-                    .map_or_else(GestureTuning::default, |gestures| gestures.tuning()),
-            ),
+            touch_gestures: TouchGestureRecognizer::new(cx.platform.gestures().map_or_else(
+                || {
+                    let mut tuning = GestureTuning::default();
+                    if cx.platform.platform_info().os == crate::OperatingSystem::Android {
+                        tuning.scroll_physics = crate::ScrollPhysics::android();
+                    }
+                    tuning
+                },
+                |gestures| gestures.tuning(),
+            )),
             touch_prediction_enabled: true,
             long_press_timer: None,
             long_press_capture: None,
@@ -3109,6 +3152,7 @@ impl Window {
             }
         }
         self.viewport_size = self.platform_window.content_size();
+        self.reveal_focus |= self.avoid_keyboard && self.focused_text_input.is_some();
         cx.sync_window_update_display(self);
         self.mouse_position = self.platform_window.mouse_position();
 
@@ -3207,6 +3251,59 @@ impl Window {
         self.platform_window.bounds()
     }
 
+    /// Native integrations available for this window. Permissions are checked at use time.
+    pub fn capabilities(&self) -> crate::WindowCapabilities {
+        let mut caps = self.platform_capabilities;
+        if self.preferences.locale.is_some() {
+            caps |= crate::WindowCapabilities::LOCALE | crate::WindowCapabilities::LAYOUT_DIRECTION;
+        }
+        if self.receives_relaunch {
+            caps |= crate::WindowCapabilities::OPEN_URLS | crate::WindowCapabilities::REOPEN;
+        }
+        if !self.is_a11y_enabled() {
+            caps.remove(crate::WindowCapabilities::ACCESSIBILITY);
+        }
+        caps
+    }
+
+    /// True if all the requested capabilities are implemented by this window.
+    pub fn supports(&self, capabilities: crate::WindowCapabilities) -> bool {
+        self.capabilities().contains(capabilities)
+    }
+
+    /// Snapshot used by both Rust views and external bindings.
+    pub fn capability_state(&self) -> crate::CapabilityState {
+        crate::CapabilityState::new(
+            self.capabilities(),
+            self.pending_capabilities,
+            self.platform_window.inactive_capabilities(),
+            self.is_visible() && self.is_window_active(),
+        )
+    }
+
+    /// Distinguish missing, pending and temporarily inactive integrations.
+    pub fn capability_status(
+        &self,
+        requested: crate::WindowCapabilities,
+    ) -> crate::CapabilityStatus {
+        self.capability_state().status(requested)
+    }
+
+    /// Current host settings. Read during render to follow system changes.
+    pub fn system_preferences(&self) -> crate::SystemPreferences {
+        self.preferences.clone()
+    }
+
+    /// Let the focused application handle system back through on_back_gesture.
+    /// Disable this at the root of a navigation stack to restore the OS default.
+    pub fn set_back_enabled(&self, enabled: bool) -> bool {
+        if !self.supports(crate::WindowCapabilities::BACK_INTERCEPTION) {
+            return false;
+        }
+        self.platform_window.set_back_enabled(enabled);
+        true
+    }
+
     /// Returns the regions of this window obscured by system UI and the keyboard.
     pub fn insets(&self) -> WindowInsets {
         self.platform_window.insets()
@@ -3290,7 +3387,28 @@ impl Window {
     }
 
     pub(crate) fn appearance_changed(&mut self, cx: &mut App) {
-        self.appearance = self.platform_window.appearance();
+        let appearance = self.platform_window.appearance();
+        let mut preferences = self.platform_window.system_preferences();
+        preferences.text_scale = cx.text_scale_factor();
+        let capabilities = self.platform_window.capabilities();
+        let pending = self.platform_window.pending_capabilities();
+        if self.appearance != appearance
+            || self.preferences != preferences
+            || self.platform_capabilities != capabilities
+            || self.pending_capabilities != pending
+        {
+            self.platform_capabilities = capabilities;
+            self.pending_capabilities = pending;
+            self.appearance = appearance;
+            if self.follows_system_font_size {
+                self.rem_size = px(16. * preferences.text_scale);
+            }
+            if let Some(engine) = self.layout_engine.as_mut() {
+                engine.set_rtl(preferences.right_to_left);
+            }
+            self.preferences = preferences;
+            self.refresh();
+        }
 
         self.appearance_observers
             .clone()
@@ -3322,11 +3440,84 @@ impl Window {
         self.platform_window.visual_viewport_bounds()
     }
 
+    /// Let MAUI fit the root layout above a docked keyboard (enabled by default).
+    /// Disable this when a custom layout accounts for keyboard insets itself.
+    pub fn set_keyboard_avoidance(&mut self, enabled: bool) {
+        if self.avoid_keyboard != enabled {
+            self.avoid_keyboard = enabled;
+            self.reveal_focus = enabled;
+            self.refresh();
+        }
+    }
+
+    /// Layout area for the window root. The full viewport remains available to
+    /// backgrounds and overlays. Hosts report only overlap after native resizing.
+    pub fn layout_viewport_bounds(&self) -> Bounds<Pixels> {
+        let full = Bounds::new(Point::default(), self.viewport_size);
+        let insets = self.platform_window.insets();
+        let default_bounds = if self.fit_round_screen {
+            insets.content_rect(self.viewport_size)
+        } else {
+            full
+        };
+        if !self.avoid_keyboard {
+            return default_bounds;
+        }
+        let ime = insets.ime;
+        let start = point(
+            ime.left
+                .max(default_bounds.left())
+                .min(default_bounds.right()),
+            ime.top
+                .max(default_bounds.top())
+                .min(default_bounds.bottom()),
+        );
+        let end = point(
+            (full.size.width - ime.right.max(px(0.)))
+                .min(default_bounds.right())
+                .max(start.x),
+            (full.size.height - ime.bottom.max(px(0.)))
+                .min(default_bounds.bottom())
+                .max(start.y),
+        );
+        Bounds::from_corners(start, end)
+    }
+
+    /// Constrain the root to an inscribed square on round displays (enabled by default).
+    /// Full-screen watch layouts can opt out and position rows with `visible_bounds_for_band`.
+    pub fn set_round_screen_avoidance(&mut self, enabled: bool) {
+        if self.fit_round_screen != enabled {
+            self.fit_round_screen = enabled;
+            self.refresh();
+        }
+    }
+
+    /// Return the visible part of a horizontal band, respecting curved edges and overlays.
+    pub fn visible_bounds_for_band(&self, band: std::ops::Range<Pixels>) -> Bounds<Pixels> {
+        let visible = self.unobscured_bounds();
+        let top = band.start.max(visible.top()).min(visible.bottom());
+        let bottom = band.end.min(visible.bottom()).max(top);
+        let span = self
+            .insets()
+            .horizontal_span(self.viewport_size, top..bottom);
+        let left = span.start.max(visible.left()).min(visible.right());
+        let right = span.end.min(visible.right()).max(left);
+        Bounds::from_corners(point(left, top), point(right, bottom))
+    }
+
     /// Returns a conservative rectangle avoiding platform-known obscured content.
     ///
     /// Intersects the visual viewport with the full layout area inset by system
     /// safe areas and keyboard occlusion. Unknown overlays cannot be excluded.
     pub fn fully_visible_bounds(&self) -> Bounds<Pixels> {
+        let visible = self.unobscured_bounds();
+        let mut result = visible.intersect(&self.insets().content_rect(self.viewport_size));
+        result.size.width = result.size.width.max(px(0.));
+        result.size.height = result.size.height.max(px(0.));
+        result
+    }
+
+    fn unobscured_bounds(&self) -> Bounds<Pixels> {
         let insets = self.platform_window.insets().effective();
         let viewport = self.viewport_size();
         let left = insets.left.max(Pixels::ZERO).min(viewport.width);
@@ -3541,6 +3732,7 @@ impl Window {
     /// Sets the size of an em for the base font of the application. Adjusting this value allows the
     /// UI to scale, just like zooming a web page.
     pub fn set_rem_size(&mut self, rem_size: impl Into<Pixels>) {
+        self.follows_system_font_size = false;
         self.rem_size = rem_size.into();
     }
 
@@ -3941,7 +4133,12 @@ impl Window {
         // Place it back into a None slot (left by a previous .take()) so that
         // cached paint_range indices in reuse_paint find the handler at the
         // expected position.
-        if let Some(input_handler) = self.platform_window.take_input_handler() {
+        if let Some(mut input_handler) = self.platform_window.take_input_handler() {
+            // Commit the previous field's preedit before recycling its adapter.
+            // A window need not be active for its logical focus to change.
+            if input_handler.focus_id() != self.focus && input_handler.is_composing(self, cx) {
+                input_handler.unmark_text_during_update(self, cx);
+            }
             if let Some(slot) = self
                 .rendered_frame
                 .input_handlers
@@ -4173,20 +4370,21 @@ impl Window {
         }
 
         let _inspector_width: Pixels = rems(30.0).to_pixels(self.rem_size());
+        let layout = self.layout_viewport_bounds();
         let root_size = {
             #[cfg(any(feature = "inspector", debug_assertions))]
             {
                 if self.inspector.is_some() {
-                    let mut size = self.viewport_size;
+                    let mut size = layout.size;
                     size.width = (size.width - _inspector_width).max(px(0.0));
                     size
                 } else {
-                    self.viewport_size
+                    layout.size
                 }
             }
             #[cfg(not(any(feature = "inspector", debug_assertions)))]
             {
-                self.viewport_size
+                layout.size
             }
         };
 
@@ -4204,7 +4402,8 @@ impl Window {
             .as_mut()
             .unwrap()
             .stretch_auto_size_to_fill(root_layout_id, root_size, scale_factor);
-        root_element.prepaint_as_root(Point::default(), root_size.into(), self, cx);
+        root_element.prepaint_as_root(layout.origin, root_size.into(), self, cx);
+        self.reveal_focus = false;
 
         #[cfg(any(feature = "inspector", debug_assertions))]
         let inspector_element = self.prepaint_inspector(_inspector_width, cx);
@@ -5023,10 +5222,17 @@ impl Window {
         &mut self,
         index: Option<isize>,
         focus_handle: Option<FocusHandle>,
+        position: Option<Point<Pixels>>,
         f: impl FnOnce(&mut Self) -> R,
     ) -> R {
         self.with_tab_group(index, |window| {
             if let Some(focus_handle) = focus_handle {
+                if let Some(position) = position {
+                    window
+                        .next_frame
+                        .tab_stops
+                        .record_position(&focus_handle, position);
+                }
                 window.next_frame.tab_stops.insert(focus_handle);
             }
             f(window)
@@ -6320,7 +6526,7 @@ impl Window {
             }),
             cx,
         );
-        if !result.propagate {
+        if !result.propagate || result.default_prevented {
             return true;
         }
 
@@ -6524,7 +6730,15 @@ impl Window {
         if let Some(any_mouse_event) = event.mouse_event() {
             self.dispatch_mouse_event(any_mouse_event, cx);
         } else if let Some(any_key_event) = event.keyboard_event() {
+            let generation = self.focus_generation();
             self.dispatch_key_event(any_key_event, cx);
+            if cx.is_propagating()
+                && !self.default_prevented
+                && generation == self.focus_generation()
+                && let PlatformInput::KeyDown(key) = &event
+            {
+                self.default_key_down(key, cx);
+            }
         } else if let Some(touch_event) = event.touch_event() {
             self.dispatch_touch_event(touch_event, cx);
         }
@@ -6554,6 +6768,72 @@ impl Window {
         DispatchEventResult {
             propagate: cx.is_propagating(),
             default_prevented: self.default_prevented,
+        }
+    }
+
+    // Bindings, capture and bubble listeners get first refusal. Never send the
+    // same keystroke to a field that gained focus during dispatch.
+    fn default_key_down(&mut self, key: &KeyDownEvent, cx: &mut App) {
+        use crate::TextInputAction as Action;
+        let stroke = &key.keystroke;
+        let modifiers = stroke.modifiers;
+        if matches!(stroke.key.as_str(), "tab" | "enter")
+            && !modifiers.control
+            && !modifiers.platform
+            && !modifiers.alt
+            && !modifiers.function
+        {
+            let tab = stroke.key == "tab";
+            let mut action = if tab {
+                Some(if modifiers.shift {
+                    Action::Previous
+                } else {
+                    Action::Next
+                })
+            } else {
+                None
+            };
+            let mut handled = false;
+            if let Some(mut handler) = self.platform_window.take_input_handler() {
+                if handler.focus_id() == self.focus {
+                    // The text service owns confirmation and candidate navigation.
+                    handled = handler.is_composing(self, cx);
+                    if !handled && !tab && self.focused_text_input.is_some() {
+                        let config = handler.text_input_configuration(self, cx);
+                        if !modifiers.shift || config.multiline {
+                            let requested = if modifiers.shift {
+                                Action::Enter
+                            } else {
+                                config.input_action
+                            };
+                            handled = handler.perform_input_action(requested, self, cx);
+                            action = Some(requested);
+                        }
+                    }
+                }
+                self.platform_window.set_input_handler(handler);
+            }
+            if !handled && let Some(direction @ (Action::Next | Action::Previous)) = action {
+                let before = self.focus;
+                if direction == Action::Previous {
+                    self.focus_prev(cx);
+                } else {
+                    self.focus_next(cx);
+                }
+                handled = before != self.focus || self.focused_text_input.is_some();
+            }
+            if handled {
+                self.prevent_default();
+                cx.stop_propagation();
+            }
+        } else if self.supports(crate::WindowCapabilities::DIRECTIONAL_FOCUS)
+            && let Some(handle) = self
+                .rendered_frame
+                .tab_stops
+                .directional(self.focus, &stroke.key)
+        {
+            self.focus(&handle, cx);
+            self.prevent_default();
         }
     }
 
@@ -6633,6 +6913,11 @@ impl Window {
 
     fn dispatch_recognized_touch_gesture(&mut self, gesture: RecognizedTouchGesture, cx: &mut App) {
         match gesture {
+            RecognizedTouchGesture::Pinch(pinch) => {
+                self.mouse_position = pinch.position;
+                cx.propagate();
+                self.dispatch_mouse_event(&pinch, cx);
+            }
             RecognizedTouchGesture::Scroll(scroll_wheel) => {
                 self.mouse_position = scroll_wheel.position;
                 cx.propagate();
@@ -7699,7 +7984,6 @@ impl Window {
             .add_action_listener(node_id, action, Box::new(listener));
     }
 
-    #[cfg(not(target_family = "wasm"))]
     pub(crate) fn handle_a11y_action(&mut self, request: accesskit::ActionRequest, cx: &mut App) {
         // Take listeners out temporarily so the closures can borrow Window
         // mutably, then restore them afterward.
