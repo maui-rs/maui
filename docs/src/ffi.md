@@ -7,7 +7,7 @@ description: Submit a MAUI interface from Python or C, receive button events and
 
 English · [简体中文](../zh/ffi.md)
 
-Control a MAUI interface from another language using the C API. You can create columns, text and buttons, set dimensions and backgrounds, and handle button activation.
+Use the C API to submit a view tree, update individual nodes and receive events from MAUI.
 
 ## Run the Python counter {#counter}
 
@@ -32,6 +32,14 @@ Keep input bytes readable and unchanged until the call returns. Output buffers m
 ## Receive events {#events}
 
 Use `maui_wait_event` on a foreign worker thread or `maui_poll_event` to read without blocking. Use polling on WebAssembly. Button events carry the node, binding, request and revision.
+
+Call `maui_window_capability_state` after `MAUI_CAPABILITIES_CHANGED`. The `mounted` field is zero until the first render. Test the `supported`, `pending` and `inactive` masks with the `MAUI_CAP_*` flags in `maui.h`. `maui_window_capabilities` returns just the supported mask.
+
+Bind `MAUI_FOCUS`, `MAUI_KEY_DOWN`, `MAUI_KEY_UP` or `MAUI_PINCH` with `MAUI_BIND`. Read the key, modifiers, position and phase with `maui_next_event(window, 0, &event)`. All readers consume the same queue. Use one reader per window.
+
+Give `MAUI_LIST` a height and append equal-height rows. MAUI builds elements for the visible range and measures a sample row.
+
+`MAUI_ROW` lays out children horizontally. Give `MAUI_SCROLL` a bounded height for vertical scrolling. Use `MAUI_SET_TEXT` for the image path on `MAUI_IMAGE` or the initial value on `MAUI_INPUT`. Bind `MAUI_CHANGE` to make the input editable. On change, read the latest value with `maui_read_text` and use the new revision for subsequent updates.
 
 Once the window closes, the wait returns `MAUI_CLOSED`. Release the handle with `maui_window_destroy`.
 

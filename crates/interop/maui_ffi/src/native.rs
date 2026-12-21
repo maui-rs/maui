@@ -44,7 +44,7 @@ pub(super) fn run(surface: Arc<Surface>) -> Result<(), Status> {
         .run(move |cx: &mut App| {
             let state = surface.clone();
             let task = cx.open_window(WindowOptions::default(), move |_, cx| {
-                cx.new(|_| ForeignView(state))
+                cx.new(|_| ForeignView::new(state))
             });
             cx.spawn(async move |cx| {
                 let Ok(handle) = task.await else {
@@ -53,7 +53,6 @@ pub(super) fn run(surface: Arc<Surface>) -> Result<(), Status> {
                 };
                 success.set(true);
                 cx.update(|cx| cx.activate(true));
-                surface.ready();
                 while surface.frames.recv().await.is_ok() {
                     if handle.update(cx, |_, _, cx| cx.notify()).is_err() {
                         return;

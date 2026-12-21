@@ -7,7 +7,7 @@ description: 从 Python 或 C 提交 MAUI 界面，接收按钮事件和释放�
 
 [English](../src/ffi.md) · 简体中文
 
-用 C 接口从其他语言控制 MAUI 界面。当前支持纵向容器、文本和按钮，支持设置大小、背景色和点击事件。
+通过 C 接口提交视图树、更新单个节点并接收 MAUI 事件。
 
 ## 运行 Python 计数器 {#counter}
 
@@ -32,6 +32,14 @@ python3 crates/interop/maui_ffi/examples/counter.py target/debug/libmaui_ffi.dyl
 ## 接收事件 {#events}
 
 在外部工作线程上用 `maui_wait_event` 等待事件，或用 `maui_poll_event` 非阻塞读取。WebAssembly 端使用轮询。按钮事件包含节点、绑定、请求和修订号。
+
+收到 `MAUI_CAPABILITIES_CHANGED` 后调用 `maui_window_capability_state`。首次绘制前 `mounted` 为 0。用 `maui.h` 的 `MAUI_CAP_*` 标志检查 `supported`、`pending` 和 `inactive`。`maui_window_capabilities` 只返回 `supported`。
+
+通过 `MAUI_BIND` 绑定 `MAUI_FOCUS`、`MAUI_KEY_DOWN`、`MAUI_KEY_UP` 或 `MAUI_PINCH`，再用 `maui_next_event(window, 0, &event)` 读取按键、修饰键、位置和阶段。所有读取函数共用同一队列，每个窗口应由一处统一消费事件。
+
+给 `MAUI_LIST` 设置高度并添加等高行。MAUI 会测量样本行，按可见范围创建元素。
+
+`MAUI_ROW` 横向排列子节点，`MAUI_SCROLL` 在限定高度内纵向滚动。用 `MAUI_SET_TEXT` 设置 `MAUI_IMAGE` 的图片路径或 `MAUI_INPUT` 的初始值。为输入框绑定 `MAUI_CHANGE` 后即可编辑。收到变更事件时使用 `maui_read_text` 读取最新值，后续提交使用新的修订号。
 
 窗口关闭后，等待函数返回 `MAUI_CLOSED`。调用 `maui_window_destroy` 释放句柄。
 

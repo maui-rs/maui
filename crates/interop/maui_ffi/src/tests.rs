@@ -119,7 +119,7 @@ fn embedded_view_wakes_once_and_releases_its_event_queue(cx: &mut maui::TestAppC
         Err(Status::Busy)
     ));
     let surface = lookup(id).unwrap();
-    assert_eq!(surface.event(false).unwrap().kind, 2);
+    assert_eq!(surface.event(false).unwrap().event.kind, 2);
     let notices = Rc::new(Cell::new(0));
     cx.update(|app| {
         let count = notices.clone();
@@ -141,5 +141,92 @@ fn embedded_view_wakes_once_and_releases_its_event_queue(cx: &mut maui::TestAppC
         cx.update(|app| bind_view(id, app)),
         Err(Status::Closed)
     ));
+    assert_eq!(maui_window_destroy(id), 0);
+}
+
+#[cfg(feature = "view")]
+#[maui::test]
+fn bound_button_reports_mount_focus_and_keyboard(cx: &mut maui::TestAppContext) {
+    struct Host(maui::Entity<ForeignView>);
+    impl maui::Render for Host {
+        fn render(
+            &mut self,
+            _: &mut maui::Window,
+            _: &mut maui::Context<Self>,
+        ) -> impl maui::IntoElement {
+            self.0.clone()
+        }
+    }
+    let id = maui_window_create();
+    let queue = lookup(id).unwrap();
+    assert_eq!(
+        submit(
+            id,
+            0,
+            &[
+                (1, 1, 3, 0),
+                (5, 1, 0, 0),
+                (20, 1, 0, 4),
+                (30, 1, 1, 8),
+                (30, 1, 5, 9),
+                (30, 1, 6, 10)
+            ],
+            "Send"
+        ),
+        0
+    );
+    let mut snapshot = MauiCapabilityState::default();
+    // SAFETY: snapshot is writable for the duration of the call.
+    assert_eq!(
+        unsafe { maui_window_capability_state(id, &mut snapshot) },
+        0
+    );
+    assert_eq!(snapshot.mounted, 0);
+    let (_root, cx) = cx.add_window_view(move |_, cx| Host(bind_view(id, cx).unwrap()));
+    cx.run_until_parked();
+    // SAFETY: the same exclusive output is still live.
+    assert_eq!(
+        unsafe { maui_window_capability_state(id, &mut snapshot) },
+        0
+    );
+    assert_eq!(snapshot.mounted, 1);
+    assert_eq!(snapshot.supported & snapshot.pending, 0);
+    assert_eq!(queue.event(false).unwrap().event.kind, 2);
+    assert_eq!(queue.event(false).unwrap().event.kind, 9);
+    cx.update(|w, cx| w.focus_next(cx));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("enter");
+    cx.simulate_event(maui::KeyUpEvent {
+        keystroke: maui::Keystroke::parse("enter").unwrap(),
+    });
+    let events: Vec<_> = std::iter::from_fn(|| queue.event(false).ok()).collect();
+    assert!(
+        events
+            .iter()
+            .any(|e| e.event.kind == 5 && e.phase == 1 && e.event.binding == 9),
+        "{events:?}"
+    );
+    assert!(
+        events
+            .iter()
+            .any(|e| e.event.kind == 6 && &e.key[..e.key_len as usize] == b"enter"),
+        "{events:?}"
+    );
+    assert!(
+        events
+            .iter()
+            .any(|e| e.event.kind == 1 && e.event.binding == 8),
+        "{events:?}"
+    );
+    // An external entity can outlive its host window. Its last snapshot must clear.
+    cx.update(|w, _| w.remove_window());
+    cx.run_until_parked();
+    // SAFETY: snapshot remains exclusively writable.
+    assert_eq!(
+        unsafe { maui_window_capability_state(id, &mut snapshot) },
+        0
+    );
+    assert_eq!(snapshot.mounted, 0);
+    assert!(matches!(queue.event(false), Err(Status::Closed)));
     assert_eq!(maui_window_destroy(id), 0);
 }

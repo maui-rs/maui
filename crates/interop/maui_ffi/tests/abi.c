@@ -6,9 +6,22 @@ _Static_assert(sizeof(MauiBatch) == 40, "batch layout");
 _Static_assert(sizeof(MauiCommand) == 16, "command layout");
 _Static_assert(sizeof(MauiEvent) == 40, "event layout");
 
+_Static_assert(sizeof(MauiCapabilityState) == 16, "capability layout");
+_Static_assert(sizeof(MauiDetailedEvent) == 96, "detailed event layout");
+
 int main(void) {
     MauiWindow window = maui_window_create();
     assert(window != 0);
+    MauiCapabilityState snapshot = {1,1,1,1};
+    assert(maui_window_capability_state(window, &snapshot) == MAUI_OK);
+    assert(!snapshot.mounted && !snapshot.supported && !snapshot.pending && !snapshot.inactive);
+    assert(maui_window_capability_state(window, NULL) == MAUI_INVALID_ARGUMENT);
+    MauiDetailedEvent detail = {0};
+    assert(maui_next_event(window, 2, &detail) == MAUI_INVALID_ARGUMENT);
+    assert(maui_next_event(window, 0, &detail) == MAUI_NO_EVENT);
+    uint32_t caps = UINT32_MAX;
+    assert(maui_window_capabilities(window, &caps) == MAUI_OK && caps == 0);
+    assert(maui_window_capabilities(window, NULL) == MAUI_INVALID_ARGUMENT);
     struct {
         MauiBatch header;
         MauiCommand commands[4];
@@ -34,7 +47,11 @@ int main(void) {
     assert(maui_poll_event(window, &event) == MAUI_OK);
     assert(event.binding == 9 && event.node == 1 && event.revision == 1);
     assert(event.window == window && event.request == 5 && event.kind == MAUI_ACTIVATE);
+    assert(maui_activate(window, 1) == MAUI_OK);
+    assert(maui_next_event(window, 0, &detail) == MAUI_OK);
+    assert(detail.event.binding == 9 && detail.event.kind == MAUI_ACTIVATE && detail.key_len == 0);
     assert(maui_window_destroy(window) == MAUI_OK);
+    assert(maui_window_capability_state(window, &snapshot) == MAUI_INVALID_WINDOW);
     assert(maui_activate(window, 1) == MAUI_INVALID_WINDOW);
     return 0;
 }
