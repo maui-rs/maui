@@ -175,7 +175,7 @@ define_class!(
             self.ivars().update_pending.set(false);
             let eligible = self.ivars().keyboard_desired.get()
                 && self.with_handler(|handler| {
-                    if !handler.query_accepts_focused_text_input() { return false; }
+                    if !handler.query_accepts_text_input() { return false; }
                     let Some(document) = document_range(handler) else { return false; };
                     handler.selected_text_range(false)
                         .is_some_and(|selection| contains_range(&document, &selection.range))
@@ -544,10 +544,8 @@ fn form_key(
 
 impl TextInputView {
     fn dispatch_editor_key(&self, name: &str, modifiers: maui::Modifiers) -> bool {
-        self.with_handler(|h| {
-            h.query_accepts_focused_text_input() && h.marked_text_range().is_none()
-        })
-        .unwrap_or(false)
+        self.with_handler(|h| h.query_accepts_text_input() && h.marked_text_range().is_none())
+            .unwrap_or(false)
             && self
                 .ivars()
                 .window
@@ -620,7 +618,7 @@ impl TextInputView {
             let selection_allowed =
                 selected.is_some_and(|selection| allowed_range(handler, &selection.range));
             let marked_allowed = marked.is_none_or(|range| allowed_range(handler, &range));
-            if handler.query_accepts_focused_text_input() && selection_allowed && marked_allowed {
+            if handler.query_accepts_text_input() && selection_allowed && marked_allowed {
                 callback(handler);
             }
         });
