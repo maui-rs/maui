@@ -364,6 +364,32 @@ mod tests {
     use super::{CanvasText, Font, FontRun, FontWeight, PlatformTextSystem, px};
 
     #[test]
+    fn loading_a_font_invalidates_window_metrics_even_when_the_id_is_reused() {
+        use maui::{TextSystem, WindowTextSystem};
+        use std::sync::Arc;
+
+        for resolve_first in [false, true] {
+            let canvas = Arc::new(CanvasText::default());
+            let shared = Arc::new(TextSystem::new(canvas.clone()));
+            let window = WindowTextSystem::new(shared.clone());
+            let font = Font::default();
+            let id = window.resolve_font(&font);
+            canvas.vertical.lock().unwrap().insert(id, (740., 260.));
+            let before = window.ascent(id, px(1000.));
+
+            canvas.fonts_changed();
+            shared.fonts_changed();
+            canvas.vertical.lock().unwrap().insert(id, (880., 120.));
+            if resolve_first {
+                assert_eq!(window.resolve_font(&font), id);
+            }
+            let after = shared.ascent(id, px(1000.));
+            assert_ne!(before, after);
+            assert_eq!(window.ascent(id, px(1000.)), after);
+        }
+    }
+
+    #[test]
     fn contextual_shaping_stops_at_a_script_boundary() {
         let text = CanvasText::default();
         let line = text.layout_line("कखকখ", px(16.), &[]);

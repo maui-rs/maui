@@ -91,6 +91,7 @@ bitflags = "2.6.0"
 block2 = "0.6"
 bytemuck = "1"
 blocking = "1.7"
+hashlink = "0.12.2"
 cbindgen = { version = "0.29.4", default-features = false }
 console_error_panic_hook = "0.1.7"
 core-foundation = "0.10"
@@ -136,7 +137,7 @@ objc2-ui-kit = { version = "0.3.2", default-features = false, features = ["std",
 objc2-uniform-type-identifiers = { version = "0.3", default-features = false, features = ["std", "UTCoreTypes", "UTType"] }
 objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "UNNotification", "UNNotificationAction", "UNNotificationCategory", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationTrigger", "UNUserNotificationCenter"] }
 oo7 = { version = "0.7.3", default-features = false }
-parking_lot = "0.12.1"
+parking_lot = "0.13.0"
 perf-event = { package = "perf-event2", version = "0.7.4" }
 pollster = "1.0.3"
 postage = { version = "0.5", default-features = false }

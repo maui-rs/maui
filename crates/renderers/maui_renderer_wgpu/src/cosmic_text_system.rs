@@ -1759,16 +1759,12 @@ mod tests {
         ));
         assert!(text_system.all_font_names().is_empty());
 
-        text_system.add_fonts(vec![Cow::Borrowed(include_bytes!(
-            "../../../core/maui/assets/fonts/lilex/Lilex-Regular.ttf"
-        ))])?;
+        text_system.add_fonts(vec![Cow::Borrowed(maui::test_assets::LILEX)])?;
         assert_eq!(text_system.all_font_names(), ["Lilex"]);
 
         text_system.add_fonts(vec![
             Cow::Borrowed(IBM_PLEX),
-            Cow::Borrowed(include_bytes!(
-                "../../../core/maui/assets/fonts/lilex/Lilex-Bold.ttf"
-            )),
+            Cow::Borrowed(maui::test_assets::LILEX_BOLD),
         ])?;
         assert_eq!(text_system.all_font_names(), ["IBM Plex Sans", "Lilex"]);
         Ok(())
@@ -1793,9 +1789,8 @@ mod tests {
         }
     }
 
-    const IBM_PLEX: &[u8] =
-        include_bytes!("../../../core/maui/assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf");
-    const LILEX: &[u8] = include_bytes!("../../../core/maui/assets/fonts/lilex/Lilex-Regular.ttf");
+    const IBM_PLEX: &[u8] = maui::test_assets::IBM_PLEX;
+    const LILEX: &[u8] = maui::test_assets::LILEX;
 
     #[test]
     fn desktop_ui_font_uses_installed_faces_until_the_preferred_family_is_added() -> Result<()> {
@@ -1835,9 +1830,8 @@ mod tests {
 
     #[test]
     fn fallback_font_prefers_configured_faces_and_skips_exclusions() -> Result<()> {
-        const COLOR_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/MauiTestColor.ttf");
-        const FORMAT_13_FONT: &[u8] =
-            include_bytes!("../../../core/maui/test_fonts/MauiTestFormat13.ttf");
+        const COLOR_FONT: &[u8] = maui::test_assets::COLOR_FONT;
+        const FORMAT_13_FONT: &[u8] = maui::test_assets::FORMAT_13_FONT;
         let text_system = CosmicTextSystem::new_without_system_fonts("Lilex");
         text_system.add_fonts(vec![
             Cow::Borrowed(COLOR_FONT),
@@ -1867,7 +1861,7 @@ mod tests {
 
     #[test]
     fn fallback_font_exports_the_selected_color_face() -> Result<()> {
-        const COLOR_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/MauiTestColor.ttf");
+        const COLOR_FONT: &[u8] = maui::test_assets::COLOR_FONT;
         let text_system = CosmicTextSystem::new_without_system_fonts("Lilex");
         text_system.add_fonts(vec![Cow::Borrowed(COLOR_FONT), Cow::Borrowed(LILEX)])?;
         let primary = text_system.font_id(&maui::font("Lilex"))?;
@@ -1905,9 +1899,7 @@ mod tests {
     #[test]
     fn colr_v1_paints_the_palette_color_instead_of_a_mask() -> Result<()> {
         let system = text_system()?;
-        system.add_fonts(vec![Cow::Borrowed(include_bytes!(
-            "../../../core/maui/test_fonts/MauiTestColorV1.ttf"
-        ))])?;
+        system.add_fonts(vec![Cow::Borrowed(maui::test_assets::COLOR_V1_FONT)])?;
         let id = system.font_id(&maui::font("MauiTestColorV1"))?;
         let layout = system.layout_line(
             "A",
@@ -2023,12 +2015,8 @@ mod tests {
 
         let system = text_system()?;
         system.add_fonts(vec![
-            Cow::Borrowed(include_bytes!(
-                "../../../core/maui/assets/fonts/ibm-plex-sans/IBMPlexSans-Italic.ttf"
-            )),
-            Cow::Borrowed(include_bytes!(
-                "../../../core/maui/test_fonts/MauiTestVariable.ttf"
-            )),
+            Cow::Borrowed(maui::test_assets::IBM_PLEX_ITALIC),
+            Cow::Borrowed(maui::test_assets::VARIABLE_FONT),
         ])?;
         let mut cx = maui::HeadlessAppContext::new(Arc::new(system));
         let window = cx.open_window(size(px(200.), px(320.)), |_, cx| cx.new(|_| Sample))?;
@@ -2092,10 +2080,10 @@ mod tests {
                 let backend = platform_text_system.0.read();
                 let deadline = Instant::now() + Duration::from_secs(5);
                 let cold = scope.spawn(|| text_system.resolve_font(&cached.clone().bold()));
-                while !platform_text_system.0.is_locked_exclusive() && Instant::now() < deadline {
+                while platform_text_system.0.try_read().is_some() && Instant::now() < deadline {
                     thread::yield_now();
                 }
-                let cold_waiting = platform_text_system.0.is_locked_exclusive();
+                let cold_waiting = platform_text_system.0.try_read().is_none();
                 let warm = scope.spawn(|| sender.send(text_system.resolve_font(&cached)));
                 let result =
                     receiver.recv_timeout(deadline.saturating_duration_since(Instant::now()));
@@ -2180,12 +2168,8 @@ mod tests {
     fn rtl_layout_preserves_glyph_order_within_a_cluster() -> Result<()> {
         let text_system = text_system()?;
         text_system.add_fonts(vec![
-            Cow::Borrowed(include_bytes!(
-                "../../../../tools/maui_visual_tests/fonts/noto/NotoSansArabic-Regular.ttf"
-            )),
-            Cow::Borrowed(include_bytes!(
-                "../../../../tools/maui_visual_tests/fonts/noto/NotoSansHebrew-Regular.ttf"
-            )),
+            Cow::Borrowed(maui::test_assets::NOTO_ARABIC),
+            Cow::Borrowed(maui::test_assets::NOTO_HEBREW),
         ])?;
         let font_id = text_system.font_id(&Font {
             fallbacks: Some(FontFallbacks::from_fonts(vec![
