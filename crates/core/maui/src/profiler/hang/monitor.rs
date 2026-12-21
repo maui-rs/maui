@@ -31,7 +31,7 @@ pub enum HangMonitorError {
     Spawn(#[source] std::io::Error),
 }
 
-/// Why a [`HangMonitor`] polled its detector.
+/// Why the hang monitor polled its detector.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HangMonitorPollReason {
     /// The monitor's regular interval elapsed.
@@ -41,7 +41,7 @@ pub enum HangMonitorPollReason {
     Flush,
 }
 
-/// The incidents a [`HangMonitor`] collected in one poll.
+/// The incidents the hang monitor collected in one poll.
 pub struct HangMonitorPoll {
     /// Incidents sealed since the previous poll, possibly none.
     pub incidents: Vec<HangIncident>,
