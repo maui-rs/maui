@@ -2,10 +2,23 @@
 set -euo pipefail
 
 case "${1:-}" in
-    x11) export MAUI_TEST_COMPOSITOR=X11 ;;
-    wayland) export MAUI_TEST_COMPOSITOR=Wayland ;;
+    x11)
+        export MAUI_TEST_COMPOSITOR=X11
+        tools=(Xvfb setxkbmap openbox xdotool xclip xprop)
+        ;;
+    wayland)
+        export MAUI_TEST_COMPOSITOR=Wayland
+        tools=(sway wtype wl-paste)
+        ;;
     *) echo "Usage: $0 x11|wayland" >&2; exit 2 ;;
 esac
+
+for tool in "${tools[@]}"; do
+    if ! command -v "$tool" >/dev/null; then
+        echo "Missing $MAUI_TEST_COMPOSITOR test dependency: $tool" >&2
+        exit 1
+    fi
+done
 
 platform=(--locked -p maui_platform --no-default-features --features "$1")
 backend=(--locked -p maui_platform_linux --no-default-features --features "$1" --lib)

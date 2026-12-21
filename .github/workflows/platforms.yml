@@ -152,7 +152,7 @@ jobs:
       matrix:
         include:
           - backend: x11
-            packages: xvfb xauth x11-xkb-utils openbox xdotool xclip
+            packages: xvfb xauth x11-utils x11-xkb-utils openbox xdotool xclip
           - backend: wayland
             packages: sway wtype wl-clipboard
     env:
@@ -200,7 +200,7 @@ jobs:
           cache-after-prepare-key-suffix: ${{ hashFiles('rust-toolchain.toml', '.github/workflows/platforms.yml') }}
           prepare: |
             set -eu
-            pkg install -y bash dbus fontconfig git-lite libX11 libxcb libxkbcommon mesa-dri openbox pkgconf rustup-init setxkbmap sway vulkan-loader wayland wl-clipboard wtype xclip xdotool xorg-vfbserver
+            pkg install -y bash dbus fontconfig git-lite libX11 libxcb libxkbcommon mesa-dri openbox pkgconf rustup-init setxkbmap sway vulkan-loader wayland wl-clipboard wtype xclip xdotool xorg-vfbserver xprop
             rustup-init -y --profile minimal --default-toolchain none --no-modify-path
             "$HOME/.cargo/bin/cargo" --version
           run: |
