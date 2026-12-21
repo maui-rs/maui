@@ -307,6 +307,42 @@ mod tests {
     use std::os::unix::net::UnixStream;
 
     #[test]
+    fn a_slow_clipboard_reader_does_not_block_the_event_loop() {
+        use std::io::Read;
+        use std::time::{Duration, Instant};
+
+        let mut events = calloop::EventLoop::try_new().unwrap();
+        let (client, _server) = UnixStream::pair().unwrap();
+        let clipboard = Clipboard::new(Connection::from_socket(client).unwrap(), events.handle());
+        let (mut input, output) = std::io::pipe().unwrap();
+        let bytes = (0..=255).cycle().take(2 * 1024 * 1024).collect::<Vec<u8>>();
+        clipboard.send_bytes(output.into(), bytes.clone());
+
+        // Start reading only after the first dispatch returns. Close the pipe on
+        // timeout so a blocking write fails the test instead of wedging the runner.
+        let (resume, wait) = std::sync::mpsc::channel();
+        let reader = std::thread::spawn(move || {
+            wait.recv_timeout(Duration::from_secs(5)).unwrap();
+            let mut received = Vec::new();
+            input.read_to_end(&mut received).unwrap();
+            received
+        });
+        events.dispatch(Duration::from_secs(1), &mut ()).unwrap();
+        resume
+            .send(())
+            .expect("the first dispatch blocked on a full pipe");
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !reader.is_finished() {
+            assert!(Instant::now() < deadline, "clipboard transfer stalled");
+            events.dispatch(Duration::from_millis(10), &mut ()).unwrap();
+        }
+        let received = reader.join().unwrap();
+        assert_eq!(received.len(), bytes.len());
+        assert!(received == bytes);
+    }
+
+    #[test]
     fn an_image_is_offered_in_its_own_format_and_text_as_text() {
         let png = Image::from_bytes(ImageFormat::PNG, vec![1, 2, 3]);
         let image = ClipboardItem::new_image(&png);
