@@ -741,6 +741,15 @@ impl Platform for MacPlatform {
         Ok(Box::new(window))
     }
 
+    fn reduce_motion(&self) -> bool {
+        // SAFETY: This NSWorkspace preference is available on all supported macOS releases.
+        unsafe {
+            msg_send![
+                &*NSWorkspace::sharedWorkspace(),
+                accessibilityDisplayShouldReduceMotion
+            ]
+        }
+    }
     fn window_appearance(&self) -> WindowAppearance {
         unsafe {
             let app = NSApplication::sharedApplication(self.1);
@@ -1662,4 +1671,22 @@ unsafe extern "C" {
     pub(super) static kTISPropertyInputSourceIsASCIICapable: CFStringRef;
     pub(super) static kTISPropertyInputSourceType: CFStringRef;
     pub(super) static kTISTypeKeyboardInputMode: CFStringRef;
+}
+
+pub(crate) fn system_preferences() -> maui::SystemPreferences {
+    let locale = objc2_foundation::NSLocale::preferredLanguages()
+        .firstObject()
+        .map(|s| s.to_string());
+    let workspace = NSWorkspace::sharedWorkspace();
+    // SAFETY: NSWorkspace exposes both Boolean preferences on supported macOS versions.
+    unsafe {
+        maui::SystemPreferences {
+            reduce_motion: objc2::msg_send![&*workspace, accessibilityDisplayShouldReduceMotion],
+            high_contrast: objc2::msg_send![
+                &*workspace,
+                accessibilityDisplayShouldIncreaseContrast
+            ],
+            ..maui::SystemPreferences::from_locale(locale)
+        }
+    }
 }
