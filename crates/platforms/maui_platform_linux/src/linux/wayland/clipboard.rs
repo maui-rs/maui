@@ -1,11 +1,10 @@
 use std::{
-    fs::File,
     io::{ErrorKind, Write},
     os::fd::{AsRawFd, BorrowedFd, OwnedFd},
 };
 
 use calloop::{LoopHandle, PostAction};
-use filedescriptor::Pipe;
+use filedescriptor::{FileDescriptor, Pipe};
 use wayland_client::{Connection, protocol::wl_data_offer::WlDataOffer};
 use wayland_protocols::wp::primary_selection::zv1::client::zwp_primary_selection_offer_v1::ZwpPrimarySelectionOfferV1;
 
@@ -272,39 +271,45 @@ impl Clipboard {
     }
 
     pub(super) fn send_bytes(&self, fd: OwnedFd, bytes: Vec<u8>) {
+        // A writable pipe may have room for only part of an image. The reader
+        // may itself need this event loop to make progress before it drains more.
+        let mut pipe = FileDescriptor::new(fd);
+        if let Err(error) = pipe.set_non_blocking(true) {
+            log::error!("Failed to configure the Wayland clipboard pipe: {error}");
+            return;
+        }
+
         let mut written = 0;
-        self.loop_handle
-            .insert_source(
-                calloop::generic::Generic::new(
-                    File::from(fd),
-                    calloop::Interest::WRITE,
-                    calloop::Mode::Level,
-                ),
-                move |_, file, _| {
-                    let file = unsafe { file.get_mut() };
-                    loop {
-                        match file.write(&bytes[written..]) {
-                            Ok(n) if written + n == bytes.len() => {
-                                written += n;
-                                break Ok(PostAction::Remove);
-                            }
-                            Ok(n) => written += n,
-                            Err(err) if err.kind() == ErrorKind::WouldBlock => {
-                                break Ok(PostAction::Continue);
-                            }
-                            Err(_) => break Ok(PostAction::Remove),
-                        }
-                    }
-                },
-            )
-            .unwrap();
+        let source =
+            calloop::generic::Generic::new(pipe, calloop::Interest::WRITE, calloop::Mode::Level);
+        if let Err(error) = self.loop_handle.insert_source(source, move |_, pipe, _| {
+            // SAFETY: Writing does not move or replace the registered descriptor.
+            let pipe = unsafe { pipe.get_mut() };
+            match pipe.write(&bytes[written..]) {
+                Ok(0) => Ok(PostAction::Remove),
+                Ok(n) => {
+                    written += n;
+                    Ok(if written == bytes.len() {
+                        PostAction::Remove
+                    } else {
+                        PostAction::Continue
+                    })
+                }
+                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) => {
+                    Ok(PostAction::Continue)
+                }
+                Err(_) => Ok(PostAction::Remove),
+            }
+        }) {
+            log::error!("Failed to register the Wayland clipboard pipe: {error}");
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::net::UnixStream;
+    use std::{fs::File, os::unix::net::UnixStream};
 
     #[test]
     fn a_slow_clipboard_reader_does_not_block_the_event_loop() {
