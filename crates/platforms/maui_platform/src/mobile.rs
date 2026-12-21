@@ -35,16 +35,23 @@ cfg_select! {
 #[doc(hidden)]
 pub mod ohos;
 
+#[doc(hidden)]
+pub mod host;
 struct Host {
     // The dispatcher owns a worker pool. Keep it across Activity recreation.
     dispatcher: Arc<Dispatcher>,
     platform: RefCell<Option<Rc<Mobile>>>,
+    // Keep the host's borrowed buffer valid until its next poll.
+    #[cfg(not(target_os = "android"))]
+    reply: RefCell<String>,
     app: RefCell<Option<ApplicationHandle>>,
 }
 thread_local! {
     static HOST: Host = Host {
         dispatcher: Arc::new(Dispatcher::new()),
         platform: RefCell::default(),
+        #[cfg(not(target_os = "android"))]
+        reply: RefCell::default(),
         app: RefCell::default(),
     };
 }
@@ -86,6 +93,20 @@ type Callback<F> = RefCell<Option<Box<F>>>;
 pub mod clipboard;
 
 struct Mobile {
+    host: host::WindowHost,
+    memory_warning: Callback<dyn FnMut()>,
+    open_urls: Callback<dyn FnMut(Vec<String>)>,
+    appearance: Callback<dyn FnMut()>,
+    scale_changed: Callback<dyn FnMut()>,
+    insets: Callback<dyn FnMut(WindowInsets)>,
+    hover: Callback<dyn FnMut(bool)>,
+    visible: Cell<bool>,
+    app_visible: Cell<bool>,
+    page_visible: Cell<bool>,
+    window_focused: Cell<bool>,
+    should_close: Callback<dyn FnMut() -> bool>,
+    close: Callback<dyn FnOnce()>,
+
     #[cfg(any(target_os = "android", target_env = "ohos"))]
     clipboard: HostClipboard,
     surface: Surface,
@@ -115,6 +136,20 @@ impl Mobile {
     fn new() -> Self {
         Self {
             surface: Surface::default(),
+            host: Default::default(),
+            memory_warning: Default::default(),
+            open_urls: Default::default(),
+            appearance: Default::default(),
+            scale_changed: Default::default(),
+            insets: Default::default(),
+            hover: Default::default(),
+            visible: Cell::new(false),
+            app_visible: Cell::new(false),
+            page_visible: Cell::new(true),
+            window_focused: Cell::new(true),
+            should_close: Default::default(),
+            close: Default::default(),
+
             #[cfg(any(target_os = "tvos", target_os = "watchos"))]
             launch: Default::default(),
             display: Rc::new(Display(Cell::new(Metrics {
@@ -148,35 +183,70 @@ impl Mobile {
         self.dirty.set(true);
     }
 
-    fn activity(&self, active: bool) {
-        if self.active.replace(active) == active {
-            return;
-        }
+    fn phase(&self, phase: AppLifecyclePhase) {
         if let Some(f) = self.lifecycle.borrow_mut().as_mut() {
-            if active {
-                f(AppLifecyclePhase::Foreground);
-                f(AppLifecyclePhase::Active)
+            f(phase)
+        }
+    }
+    fn app_visibility(&self, visible: bool) {
+        if self.app_visible.replace(visible) != visible {
+            self.phase(if visible {
+                AppLifecyclePhase::Foreground
             } else {
-                f(AppLifecyclePhase::Inactive);
-                f(AppLifecyclePhase::Background)
-            }
+                AppLifecyclePhase::Background
+            });
         }
-        if let Some(f) = self.focus.borrow_mut().as_mut() {
-            f(active)
+        self.update_window();
+    }
+
+    fn resume(&self, resumed: bool) {
+        if resumed {
+            self.app_visibility(true);
         }
-        if let Some(f) = self.visibility.borrow_mut().as_mut() {
-            f(if active {
+        if self.foreground.replace(resumed) != resumed {
+            self.phase(if resumed {
+                AppLifecyclePhase::Active
+            } else {
+                AppLifecyclePhase::Inactive
+            });
+        }
+        self.update_window();
+    }
+
+    fn update_window(&self) {
+        // Scene visibility, app activation and input focus can change independently.
+        let visible =
+            self.app_visible.get() && self.page_visible.get() && self.surface.is_attached();
+        let active = visible && self.foreground.get() && self.window_focused.get();
+        let changed = self.visible.replace(visible) != visible;
+        let focus_changed = self.active.replace(active) != active;
+        if focus_changed && !active {
+            self.pending.borrow_mut().clear();
+            self.host.back_origin.set(None);
+            self.host.keyboard.set(false);
+            self.host.next_editor();
+            #[cfg(any(target_os = "android", target_env = "ohos"))]
+            self.clipboard.cancel_all();
+            #[cfg(target_env = "ohos")]
+            self.peripherals.reset();
+        }
+        if changed && let Some(f) = self.visibility.borrow_mut().as_mut() {
+            f(if visible {
                 WindowVisibility::Visible
             } else {
                 WindowVisibility::Hidden
             })
         }
+        if focus_changed && let Some(f) = self.focus.borrow_mut().as_mut() {
+            f(active);
+        }
+        if changed || focus_changed {
+            self.dirty.set(true);
+        }
     }
-
     fn tick(&self) {
-        let available = self.surface.is_attached();
-        self.activity(available && self.foreground.get());
-        if !self.active.get() {
+        self.update_window();
+        if !self.visible.get() || !self.foreground.get() {
             return;
         }
         let dirty = self.dirty.replace(false);
@@ -185,7 +255,9 @@ impl Mobile {
             f(metrics.logical(), metrics.scale)
         }
         let mut events = self.pending.take();
-        if let Some(input) = self.input.borrow_mut().as_mut() {
+        if self.active.get()
+            && let Some(input) = self.input.borrow_mut().as_mut()
+        {
             for event in events.drain(..) {
                 #[cfg(target_env = "ohos")]
                 self.peripherals.dispatch(event, input, &self.input_handler);
@@ -233,6 +305,7 @@ pub unsafe fn connect(
     height: i32,
     scale: f32,
     launch: fn(&mut App),
+    configure: fn(Application) -> Application,
 ) -> Result<()> {
     ensure!(
         width > 0 && height > 0 && scale.is_finite() && scale > 0.,
@@ -254,7 +327,8 @@ pub unsafe fn connect(
     platform.resize_surface(metrics);
     HOST.with(|host| {
         host.platform.replace(Some(platform.clone()));
-        let app = Application::with_platform(platform).run_embedded(launch);
+        host.dispatcher.set_main_waker(Arc::new(self::host::wake));
+        let app = configure(Application::with_platform(platform)).run_embedded(launch);
         host.app.replace(Some(app));
     });
     Ok(())
@@ -263,13 +337,15 @@ pub unsafe fn connect(
 /// Deliver deferred UI work from the host display scheduler.
 pub fn frame() {
     #[cfg(any(target_os = "android", target_env = "ohos"))]
+    host::begin_frame();
+    #[cfg(any(target_os = "android", target_env = "ohos"))]
     HOST.with(|host| host.dispatcher.run_ready_main_tasks());
     if let Some(p) = session() {
         p.tick()
     }
 }
 /// Supply device-pixel coordinates from the host input queue.
-pub fn touch(action: i32, id: i32, x: f32, y: f32) {
+pub fn touch(action: i32, id: i32, x: f32, y: f32, age_ms: i64) {
     let phase = match action {
         0 => TouchPhase::Started,
         1 => TouchPhase::Ended,
@@ -280,9 +356,16 @@ pub fn touch(action: i32, id: i32, x: f32, y: f32) {
     if id < 0 || !x.is_finite() || !y.is_finite() {
         return;
     }
-    let Some(p) = session() else { return };
+    let Some(p) = session().filter(|p| p.active.get()) else {
+        return;
+    };
     let scale = p.display.0.get().scale;
     let event = TouchEvent {
+        timestamp: Some(
+            Instant::now()
+                .checked_sub(Duration::from_millis(age_ms.clamp(0, 60000) as u64))
+                .unwrap_or_else(Instant::now),
+        ),
         id: TouchId(id as u64),
         phase,
         position: point(px(x / scale), px(y / scale)),
@@ -307,33 +390,46 @@ pub fn crown(delta: f32) {
     p.pending.borrow_mut().push(PlatformInput::Scroll(event));
 }
 
+/// Ask the application before a system close button ends the window.
+#[cfg(target_env = "ohos")]
+pub fn should_close() -> bool {
+    session().is_none_or(|p| p.should_close.borrow_mut().as_mut().is_none_or(|f| f()))
+}
+
 /// Invoked from the host's scheduled foreground task, outside native OS callbacks.
 pub fn lifecycle(event: i32) {
     let Some(p) = session() else { return };
-    #[cfg(any(target_os = "android", target_env = "ohos"))]
-    if matches!(event, 0 | 2 | 3) {
-        p.clipboard.cancel_all();
-    }
     match event {
-        0 => {
-            p.foreground.set(false);
-            p.activity(false);
-            p.pending.borrow_mut().clear();
-            #[cfg(target_env = "ohos")]
-            p.peripherals.reset();
+        4 => p.app_visibility(true),
+        5 => {
+            p.resume(false);
+            p.app_visibility(false);
         }
-        1 => {
-            p.foreground.set(true);
-            p.dirty.set(true);
+        6 => {
+            if let Some(f) = p.memory_warning.borrow_mut().as_mut() {
+                f()
+            }
         }
+        7 | 8 => {
+            p.window_focused.set(event == 7);
+            p.update_window();
+        }
+        9 | 10 => {
+            p.page_visible.set(event == 9);
+            p.update_window();
+        }
+        0 | 1 => p.resume(event == 1),
         2 => {
             p.surface.detach();
             p.pending.borrow_mut().clear();
-            #[cfg(target_env = "ohos")]
-            p.peripherals.reset();
+            p.update_window();
         }
         3 => {
-            p.activity(false);
+            p.resume(false);
+            p.app_visibility(false);
+            if let Some(f) = p.close.take() {
+                f()
+            }
             if let Some(f) = p.lifecycle.borrow_mut().as_mut() {
                 f(AppLifecyclePhase::Disconnected)
             }
@@ -408,7 +504,7 @@ impl Platform for Mobile {
     fn open_window(
         &self,
         handle: AnyWindowHandle,
-        _: WindowParams,
+        params: WindowParams,
     ) -> Result<Box<dyn PlatformWindow>> {
         ensure!(
             self.handle.get().is_none(),
@@ -418,6 +514,10 @@ impl Platform for Mobile {
             self.surface.is_attached(),
             "a native mobile surface must be attached first"
         );
+        if let Some(title) = params.titlebar.and_then(|bar| bar.title) {
+            self.host.title.replace(Some(title.to_string()));
+            self.host.invalidate();
+        }
         self.handle.set(Some(handle));
         // The host installs this reference before invoking the launch closure.
         Ok(Box::new(MobileWindow(
@@ -425,9 +525,27 @@ impl Platform for Mobile {
         )))
     }
     fn window_appearance(&self) -> WindowAppearance {
-        WindowAppearance::Light
+        if self.host.dark.get() {
+            WindowAppearance::Dark
+        } else {
+            WindowAppearance::Light
+        }
     }
-    fn on_open_urls(&self, _: Box<dyn FnMut(Vec<String>)>) {}
+    fn on_memory_warning(&self, f: Box<dyn FnMut()>) {
+        self.memory_warning.replace(Some(f));
+    }
+    fn on_open_urls(&self, f: Box<dyn FnMut(Vec<String>)>) {
+        self.open_urls.replace(Some(f));
+    }
+    fn reduce_motion(&self) -> bool {
+        self.host.preferences.borrow().reduce_motion
+    }
+    fn text_scale_factor(&self) -> f32 {
+        self.host.preferences.borrow().text_scale
+    }
+    fn on_text_scale_factor_change(&self, f: Box<dyn FnMut()>) {
+        self.scale_changed.replace(Some(f));
+    }
     fn register_url_scheme(&self, _: &str) -> Task<Result<()>> {
         unsupported()
     }
@@ -462,10 +580,23 @@ impl Platform for Mobile {
     fn path_for_auxiliary_executable(&self, _: &str) -> Result<PathBuf> {
         Err(anyhow!("no auxiliary executables"))
     }
-    fn set_cursor_style(&self, _: CursorStyle) {}
+    fn set_cursor_style(&self, style: CursorStyle) {
+        if self
+            .host
+            .capabilities
+            .get()
+            .contains(WindowCapabilities::CURSOR)
+            && self.host.cursor.replace(style) != style
+        {
+            self.host.invalidate()
+        }
+    }
     fn hide_cursor_until_mouse_moves(&self) {}
     fn is_cursor_visible(&self) -> bool {
-        false
+        self.host
+            .capabilities
+            .get()
+            .contains(WindowCapabilities::CURSOR)
     }
     fn should_auto_hide_scrollbars(&self) -> bool {
         true
@@ -475,14 +606,14 @@ impl Platform for Mobile {
     }
     fn read_from_clipboard_async(&self) -> Task<Result<Option<ClipboardItem>, ClipboardError>> {
         #[cfg(any(target_os = "android", target_env = "ohos"))]
-        if self.foreground.get() {
+        if self.active.get() {
             return self.clipboard.read(&self.executor);
         }
         Task::ready(Err(ClipboardError::Unavailable))
     }
     fn write_to_clipboard_async(&self, item: ClipboardItem) -> Task<Result<(), ClipboardError>> {
         #[cfg(any(target_os = "android", target_env = "ohos"))]
-        if self.foreground.get() {
+        if self.active.get() {
             return self.clipboard.write(item, &self.executor);
         }
         #[cfg(any(target_os = "tvos", target_os = "watchos"))]
@@ -525,19 +656,133 @@ impl HasDisplayHandle for MobileWindow {
 }
 
 impl PlatformWindow for MobileWindow {
+    fn a11y_init(&self, c: A11yCallbacks) {
+        let host = &self.0.host;
+        host.semantics.borrow_mut().init(c, host.reader.get());
+    }
+    fn a11y_tree_update(&self, t: accesskit::TreeUpdate) {
+        if self
+            .0
+            .host
+            .semantics
+            .borrow_mut()
+            .update(t, self.scale_factor())
+        {
+            self.0.host.invalidate();
+        }
+    }
+    fn inactive_capabilities(&self) -> WindowCapabilities {
+        if self.0.active.get() {
+            WindowCapabilities::empty()
+        } else {
+            WindowCapabilities::CLIPBOARD
+        }
+    }
+    fn pending_capabilities(&self) -> WindowCapabilities {
+        use WindowCapabilities as C;
+        if self.0.host.initialized.get() {
+            return C::empty();
+        }
+        let common = C::TEXT_ENTRY
+            | C::SOFT_KEYBOARD
+            | C::SYSTEM_THEME
+            | C::INSETS
+            | C::ACCESSIBILITY
+            | C::TEXT_SCALE
+            | C::LOCALE
+            | C::LAYOUT_DIRECTION
+            | C::REDUCE_MOTION
+            | C::HIGH_CONTRAST
+            | C::MEMORY_WARNING
+            | C::OPEN_URLS
+            | C::LAUNCH_URLS;
+        cfg_select! {
+            any(target_env="ohos",target_os="android") => common | C::TEXT_INPUT | C::CLIPBOARD | C::KEYBOARD | C::SYSTEM_BACK | C::BACK_INTERCEPTION | C::CURSOR | C::RESIZE | C::MINIMIZE | C::MAXIMIZE | C::FULLSCREEN,
+            _=>common
+        }
+    }
+    fn capabilities(&self) -> WindowCapabilities {
+        use WindowCapabilities as C;
+        let common = C::APP_LIFECYCLE | self.0.host.capabilities.get();
+        cfg_select! {
+            target_os="tvos"=>common | C::KEYBOARD | C::DIRECTIONAL_FOCUS,
+            _=>common
+        }
+    }
+    fn system_preferences(&self) -> SystemPreferences {
+        self.0.host.preferences.borrow().clone()
+    }
+    fn insets(&self) -> WindowInsets {
+        self.0.host.insets.borrow().clone()
+    }
+    fn on_insets_changed(&self, f: Box<dyn FnMut(WindowInsets)>) {
+        self.0.insets.replace(Some(f));
+    }
+    fn set_back_enabled(&self, enabled: bool) {
+        if self.0.host.back.replace(enabled) != enabled {
+            self.0.host.invalidate()
+        }
+    }
+    fn set_text_input_configuration(&mut self, config: TextInputConfiguration) {
+        let host = &self.0.host;
+        // Changing the native editor invalidates callbacks from the old control.
+        let mode = (config.multiline, config.purpose);
+        let previous = host.configuration.replace(config);
+        if host.keyboard.get() && mode != (previous.multiline, previous.purpose) {
+            host.next_editor();
+        } else {
+            host.invalidate();
+        }
+    }
+    fn text_input_state_changed(&self, change: TextInputStateChange) {
+        match change {
+            TextInputStateChange::FocusLost => {
+                self.0.host.focus.set(None);
+                self.hide_soft_keyboard()
+            }
+            TextInputStateChange::FocusGained => self.show_soft_keyboard(),
+            _ => self.0.host.invalidate(),
+        }
+    }
+    fn show_soft_keyboard(&self) {
+        self.0.host.show_requested.set(true);
+        self.0.host.keyboard.set(true);
+        self.0.host.invalidate()
+    }
+    fn hide_soft_keyboard(&self) {
+        if self.0.host.keyboard.replace(false) {
+            self.0.host.show_requested.set(false);
+            self.0.host.next_editor();
+        }
+    }
+
     fn bounds(&self) -> Bounds<Pixels> {
         self.0.display.bounds()
     }
     fn is_maximized(&self) -> bool {
-        true
+        self.is_fullscreen() || self.0.host.maximized.get()
     }
     fn window_bounds(&self) -> WindowBounds {
-        WindowBounds::Fullscreen(self.bounds())
+        if self.is_fullscreen() {
+            WindowBounds::Fullscreen(self.bounds())
+        } else if self.is_maximized() {
+            WindowBounds::Maximized(self.bounds())
+        } else {
+            WindowBounds::Windowed(self.bounds())
+        }
     }
     fn content_size(&self) -> Size<Pixels> {
         self.bounds().size
     }
-    fn resize(&mut self, _: Size<Pixels>) {}
+    fn resize(&mut self, size: Size<Pixels>) {
+        let dims = [f32::from(size.width), f32::from(size.height)];
+        if self.capabilities().contains(WindowCapabilities::RESIZE)
+            && dims.iter().all(|x| x.is_finite() && *x > 0.)
+        {
+            self.0.host.requested_size.set(Some(dims));
+            self.0.host.invalidate();
+        }
+    }
     fn scale_factor(&self) -> f32 {
         self.0.display.0.get().scale
     }
@@ -566,6 +811,9 @@ impl PlatformWindow for MobileWindow {
         }
     }
     fn set_input_handler(&mut self, h: PlatformInputHandler) {
+        if self.0.host.focus.replace(h.focus_id()) != h.focus_id() {
+            self.0.host.next_editor();
+        }
         self.0.input_handler.replace(Some(h));
     }
     fn take_input_handler(&mut self) -> Option<PlatformInputHandler> {
@@ -585,7 +833,7 @@ impl PlatformWindow for MobileWindow {
         self.0.active.get()
     }
     fn visibility(&self) -> WindowVisibility {
-        if self.is_active() {
+        if self.0.visible.get() {
             WindowVisibility::Visible
         } else {
             WindowVisibility::Hidden
@@ -600,13 +848,38 @@ impl PlatformWindow for MobileWindow {
     fn background_appearance(&self) -> WindowBackgroundAppearance {
         WindowBackgroundAppearance::Opaque
     }
-    fn set_title(&mut self, _: &str) {}
+    fn set_title(&mut self, title: &str) {
+        self.0.host.title.replace(Some(title.to_owned()));
+        self.0.host.invalidate();
+    }
     fn set_background_appearance(&self, _: WindowBackgroundAppearance) {}
-    fn minimize(&self) {}
-    fn zoom(&self) {}
-    fn toggle_fullscreen(&self) {}
+    fn minimize(&self) {
+        if self.capabilities().contains(WindowCapabilities::MINIMIZE) {
+            self.0.host.window_action.set(Some("minimize"));
+            self.0.host.invalidate();
+        }
+    }
+    fn zoom(&self) {
+        if self.capabilities().contains(WindowCapabilities::MAXIMIZE) {
+            self.0.host.window_action.set(Some("zoom"));
+            self.0.host.invalidate();
+        }
+    }
+    fn toggle_fullscreen(&self) {
+        if self.capabilities().contains(WindowCapabilities::FULLSCREEN) {
+            self.0
+                .host
+                .window_action
+                .set(Some(if self.0.host.fullscreen.get() {
+                    "restore"
+                } else {
+                    "fullscreen"
+                }));
+            self.0.host.invalidate();
+        }
+    }
     fn is_fullscreen(&self) -> bool {
-        true
+        !self.capabilities().contains(WindowCapabilities::RESIZE) || self.0.host.fullscreen.get()
     }
     fn on_request_frame(&self, f: Box<dyn FnMut(RequestFrameOptions)>) {
         self.0.frame.replace(Some(f));
@@ -620,21 +893,37 @@ impl PlatformWindow for MobileWindow {
     fn on_visibility_change(&self, f: Box<dyn FnMut(WindowVisibility)>) {
         self.0.visibility.replace(Some(f));
     }
-    fn on_hover_status_change(&self, _: Box<dyn FnMut(bool)>) {}
+    fn on_hover_status_change(&self, f: Box<dyn FnMut(bool)>) {
+        self.0.hover.replace(Some(f));
+    }
     fn on_resize(&self, f: Box<dyn FnMut(Size<Pixels>, f32)>) {
         self.0.resize.replace(Some(f));
     }
     fn on_moved(&self, _: Box<dyn FnMut()>) {}
     fn on_display_changed(&self, _: Box<dyn FnMut()>) {}
-    fn on_should_close(&self, _: Box<dyn FnMut() -> bool>) {}
+    fn on_should_close(&self, f: Box<dyn FnMut() -> bool>) {
+        self.0.should_close.replace(Some(f));
+    }
     fn on_hit_test_window_control(&self, _: Box<dyn FnMut() -> Option<WindowControlArea>>) {}
-    fn on_close(&self, _: Box<dyn FnOnce()>) {}
-    fn on_appearance_changed(&self, _: Box<dyn FnMut()>) {}
+    fn on_close(&self, f: Box<dyn FnOnce()>) {
+        self.0.close.replace(Some(f));
+    }
+    fn on_appearance_changed(&self, f: Box<dyn FnMut()>) {
+        self.0.appearance.replace(Some(f));
+    }
     fn draw(&self, scene: &Scene) {
         if !self.0.surface.draw(scene) {
             self.0.dirty.set(true);
             self.schedule_frame();
         }
+    }
+    #[cfg(any(target_os = "android", target_env = "ohos"))]
+    fn frame_waker(&self) -> Option<Rc<dyn Fn()>> {
+        Some(Rc::new(host::wake))
+    }
+    #[cfg(any(target_os = "android", target_env = "ohos"))]
+    fn schedule_frame(&self) {
+        host::wake()
     }
     #[cfg(any(target_os = "tvos", target_os = "watchos"))]
     fn frame_waker(&self) -> Option<Rc<dyn Fn()>> {
@@ -665,13 +954,16 @@ pub use maui_platform_android::with_surface;
 #[macro_export]
 macro_rules! mobile_entry {
     ($launch:path) => {
+        $crate::mobile_entry!($launch, std::convert::identity);
+    };
+    ($launch:path,$configure:path) => {
         mod maui_entry {
             use super::*;
             use std::ffi::c_void;
             use $crate::mobile;
             fn attach(ptr: *mut c_void, w: i32, h: i32, scale: f32) -> bool {
                 // SAFETY: both entry points retain a native window until this call returns.
-                match unsafe { mobile::connect(ptr, w, h, scale, $launch) } {
+                match unsafe { mobile::connect(ptr, w, h, scale, $launch, $configure) } {
                     Ok(()) => true,
                     Err(error) => {
                         eprintln!("MAUI surface error: {error:#}");
@@ -690,6 +982,10 @@ macro_rules! mobile_entry {
                 h: i32,
                 scale: f32,
             ) -> u8 {
+                // SAFETY: connect is called from the Activity with a live JNIEnv.
+                unsafe {
+                    mobile::host::android::install(env);
+                }
                 // SAFETY: JNI supplies live local references for the duration of this call.
                 unsafe { mobile::with_surface(env, surface, |ptr| attach(ptr, w, h, scale)) as u8 }
             }
@@ -707,8 +1003,36 @@ macro_rules! mobile_entry {
             #[cfg(target_env = "ohos")]
             // SAFETY: unique symbol with the signature declared in the OHOS N-API module.
             #[unsafe(no_mangle)]
-            pub extern "C" fn maui_touch(action: i32, id: i32, x: f32, y: f32) {
-                mobile::touch(action, id, x, y)
+            pub extern "C" fn maui_should_close() -> bool {
+                mobile::should_close()
+            }
+            #[cfg(target_env = "ohos")]
+            // SAFETY: unique symbol declared in the N-API module.
+            #[unsafe(no_mangle)]
+            pub extern "C" fn maui_touch(action: i32, id: i32, x: f32, y: f32, age_ms: i64) {
+                mobile::touch(action, id, x, y, age_ms)
+            }
+            #[cfg(target_os = "android")]
+            // SAFETY: declared on MauiActivity, passing only local references.
+            #[unsafe(no_mangle)]
+            pub unsafe extern "system" fn Java_dev_maui_MauiActivity_host(
+                env: *mut c_void,
+                _: *mut c_void,
+                message: *mut c_void,
+            ) -> *mut c_void {
+                // SAFETY: the VM retains the arguments until this call returns.
+                unsafe { mobile::host::android::exchange(env, message) }
+            }
+            #[cfg(target_env = "ohos")]
+            // SAFETY: only called by the N-API adapter, which copies the response.
+            #[unsafe(no_mangle)]
+            pub unsafe extern "C" fn maui_host(
+                message: *const u8,
+                n: usize,
+                len: *mut usize,
+            ) -> *const u8 {
+                // SAFETY: the adapter supplies a valid buffer or null and a writable length.
+                unsafe { mobile::host::exchange(message, n, len) }
             }
             #[cfg(target_os = "android")]
             // SAFETY: JNI method declared by MauiActivity.
@@ -837,8 +1161,9 @@ macro_rules! mobile_entry {
                 id: i32,
                 x: f32,
                 y: f32,
+                age_ms: i64,
             ) {
-                mobile::touch(action, id, x, y)
+                mobile::touch(action, id, x, y, age_ms)
             }
         }
     };

@@ -3,6 +3,68 @@
 #include <stdlib.h>
 #include <stdbool.h>
 #include <errno.h>
+#include <pthread.h>
+#include <time.h>
+
+extern const char *maui_host(const char *, size_t, size_t *);
+static pthread_mutex_t wake_lock = PTHREAD_MUTEX_INITIALIZER;
+static napi_threadsafe_function wake_ui;
+static napi_env wake_env;
+
+// Called from Rust timer/worker threads. A full queue means a wake is pending.
+void maui_host_wake(void) {
+    pthread_mutex_lock(&wake_lock);
+    if (wake_ui) napi_call_threadsafe_function(wake_ui, NULL, napi_tsfn_nonblocking);
+    pthread_mutex_unlock(&wake_lock);
+}
+static void release_wake(void *env) {
+    pthread_mutex_lock(&wake_lock);
+    if (wake_env == env) {
+        napi_threadsafe_function old = wake_ui;
+        wake_ui = NULL;
+        wake_env = NULL;
+        if (old) napi_release_threadsafe_function(old, napi_tsfn_abort);
+    }
+    pthread_mutex_unlock(&wake_lock);
+}
+
+static napi_value register_wake(napi_env env, napi_callback_info info) {
+    napi_value arg, label;
+    size_t n = 1;
+    napi_threadsafe_function next;
+    if (napi_get_cb_info(env,info,&n,&arg,NULL,NULL)!=napi_ok || n!=1 ||
+        napi_create_string_utf8(env,"MAUI frame",NAPI_AUTO_LENGTH,&label)!=napi_ok ||
+        napi_create_threadsafe_function(env,arg,NULL,label,1,1,NULL,NULL,NULL,NULL,&next)!=napi_ok) {
+        napi_throw_error(env,NULL,"Cannot wake the MAUI foreground queue");
+        return NULL;
+    }
+    napi_unref_threadsafe_function(env,next);
+    pthread_mutex_lock(&wake_lock);
+    napi_threadsafe_function old = wake_ui;
+    wake_ui = next;
+    wake_env = env;
+    pthread_mutex_unlock(&wake_lock);
+    if (old) napi_release_threadsafe_function(old,napi_tsfn_abort);
+    return NULL;
+}
+
+static napi_value host(napi_env env, napi_callback_info info) {
+    napi_value arg, result;
+    size_t n = 1, len = 0;
+    if (napi_get_cb_info(env,info,&n,&arg,NULL,NULL)!=napi_ok) return NULL;
+    if (n) {
+        if (napi_get_value_string_utf8(env,arg,NULL,0,&len)!=napi_ok || len==SIZE_MAX) return NULL;
+        char *data=malloc(len+1);
+        if (!data) return NULL;
+        if (napi_get_value_string_utf8(env,arg,data,len+1,&len)==napi_ok) maui_host(data,len,NULL);
+        free(data);
+        return NULL;
+    }
+    const char *data=maui_host(NULL,0,&len);
+    if (!data || napi_create_string_utf8(env,data,len,&result)!=napi_ok) return NULL;
+    return result;
+}
+
 
 extern bool maui_connect(OHNativeWindow *, int32_t, int32_t, float);
 extern int32_t maui_frame(void);
@@ -12,8 +74,15 @@ extern void maui_crown(float delta);
 extern void maui_pointer(int32_t, int32_t, float, float, uint32_t, float, float);
 extern void maui_key(bool, uint32_t, uint32_t, uint32_t);
 extern void maui_reset_input(void);
+extern bool maui_should_close(void);
+static napi_value should_close(napi_env env, napi_callback_info info) {
+    (void)info;
+    napi_value result;
+    napi_get_boolean(env, maui_should_close(), &result);
+    return result;
+}
 extern void maui_lifecycle(int32_t);
-extern void maui_touch(int32_t, int32_t, float, float);
+extern void maui_touch(int32_t, int32_t, float, float, int64_t);
 
 static napi_value connect_surface(napi_env env, napi_callback_info info) {
     napi_value args[4], result;
@@ -77,16 +146,23 @@ static napi_value clipboard_result(napi_env env, napi_callback_info info) {
     return NULL;
 }
 static napi_value touch(napi_env env, napi_callback_info info) {
-    napi_value args[4];
-    size_t n = 4;
+    napi_value args[5];
+    size_t n = 5;
     int32_t action, id;
-    double x, y;
-    if (napi_get_cb_info(env,info,&n,args,NULL,NULL)==napi_ok && n==4 &&
+    double x, y, timestamp;
+    if (napi_get_cb_info(env,info,&n,args,NULL,NULL)==napi_ok && n==5 &&
         napi_get_value_int32(env,args[0],&action)==napi_ok &&
         napi_get_value_int32(env,args[1],&id)==napi_ok &&
         napi_get_value_double(env,args[2],&x)==napi_ok &&
-        napi_get_value_double(env,args[3],&y)==napi_ok) {
-        maui_touch(action,id,(float)x,(float)y);
+        napi_get_value_double(env,args[3],&y)==napi_ok &&
+        napi_get_value_double(env,args[4],&timestamp)==napi_ok) {
+        struct timespec now;
+        int64_t age_ms = 0;
+        if (timestamp > 0 && clock_gettime(CLOCK_MONOTONIC, &now) == 0) {
+            double elapsed = (now.tv_sec * 1e9 + now.tv_nsec - timestamp) / 1e6;
+            if (elapsed > 0 && elapsed < 60000) age_ms = (int64_t)elapsed;
+        }
+        maui_touch(action,id,(float)x,(float)y,age_ms);
     }
     return NULL;
 }
@@ -145,7 +221,10 @@ static napi_value lifecycle(napi_env env, napi_callback_info info) {
     return NULL;
 }
 static napi_value init(napi_env env, napi_value exports) {
+    napi_add_env_cleanup_hook(env,release_wake,env);
     napi_property_descriptor props[] = {
+        {.utf8name="registerWake", .method=register_wake},
+        {.utf8name="host", .method=host},
         {.utf8name="connect", .method=connect_surface},
         {.utf8name="frame", .method=frame},
         {.utf8name="clipboardText", .method=clipboard_text},
@@ -155,6 +234,7 @@ static napi_value init(napi_env env, napi_value exports) {
         {.utf8name="key", .method=key},
         {.utf8name="resetInput", .method=reset_input},
         {.utf8name="crown", .method=crown},
+        {.utf8name="shouldClose", .method=should_close},
         {.utf8name="lifecycle", .method=lifecycle},
     };
     return napi_define_properties(env,exports,sizeof(props)/sizeof(props[0]),props)==napi_ok ? exports : NULL;

@@ -80,6 +80,9 @@ pub(super) fn build(b: &Build, p: &Project) -> Result<PathBuf> {
         .env(flags, &p.min)
         .env("MAUI_BUILD_HOST", p.platform.name());
     if !android {
+        // Cargo dependencies distinguish the SDK root from its native toolchain.
+        cmd.env_remove("OHOS_NDK_HOME")
+            .env("OHOS_SDK_NATIVE", ohos());
         cmd.env("MAUI_OHOS_WEARABLE", if b.wearable { "1" } else { "0" });
     }
     let lib = b.artifact(p, Some(target), &mut cmd)?;
