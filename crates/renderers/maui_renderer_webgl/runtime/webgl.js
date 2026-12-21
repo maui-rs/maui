@@ -37,7 +37,7 @@ function textAtlas(gl, surface) {
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, side, side, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
   return (label, flush) => {
     const { font, color, text, width, height } = label
-    const key = font + '/' + color + '/' + width + '/' + height + '/' + text
+    const key = (label.fontRevision || 0) + '/' + font + '/' + color + '/' + width + '/' + height + '/' + text
     if (cache.has(key)) return cache.get(key)
     const w = width + 2,
       h = height + 2

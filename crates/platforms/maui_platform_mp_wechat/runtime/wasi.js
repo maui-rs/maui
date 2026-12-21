@@ -1,6 +1,7 @@
 // WASI Preview 1 host for a single reactor. The import allowlist in
 // maui_build rejects unsupported system calls before the package is published.
-async function instantiate(path) {
+async function instantiate(path, fontsChanged = () => {}) {
+  let fontRevision = 0
   let memory, context, random, pending
   const clock = typeof wx.getPerformance === 'function' ? wx.getPerformance() : null
   const view = () => new DataView(memory.buffer)
@@ -124,10 +125,41 @@ async function instantiate(path) {
   function label(glyph, size, id) {
     const style = fonts.get(id)
     return {
+      fontRevision,
       text: glyph <= 0x10ffff ? String.fromCodePoint(glyph) : clusters.get(glyph),
       font:
         (style ? style.prefix : '') + Math.max(1, size) + 'px ' + (style ? style.family : 'sans-serif'),
     }
+  }
+  function measure_vertical(id) {
+    if (!context) return 0
+    context.font = label(77, 100, id).font
+    const m = context.measureText('Hg')
+    const ascent = m.fontBoundingBoxAscent || m.actualBoundingBoxAscent
+    const descent = m.fontBoundingBoxDescent || m.actualBoundingBoxDescent
+    if (!(ascent > 0 && ascent < 300 && descent >= 0 && descent < 300)) return 0
+    return (Math.round(ascent * 10) << 16) | Math.round(descent * 10)
+  }
+  function install_font(name, length, ptr, size, weight, italic) {
+    if (!wx.loadFontFace || !wx.arrayBufferToBase64 || size > 16 * 1024 * 1024) return 0
+    try {
+      const family = readString(name, length)
+      const source = bytes(ptr, size).slice()
+      const format = source[0] === 79 && source[1] === 84 ? 'otf' : 'ttf'
+      wx.loadFontFace({
+        family,
+        source: 'url("data:font/' + format + ';base64,' + wx.arrayBufferToBase64(source.buffer) + '")',
+        desc: { weight: String(weight), style: italic ? 'italic' : 'normal' },
+        scopes: ['native', 'webview'],
+        success() {
+          fontRevision++
+          // Never re-enter a running Wasm dispatch from a host callback.
+          Promise.resolve().then(fontsChanged)
+        },
+        fail(e) { console.warn('MAUI font load failed', family, e.errMsg) },
+      })
+      return 1
+    } catch (_) { return 0 }
   }
   function measure(glyph, size, id) {
     if (!context) return -1
@@ -137,7 +169,7 @@ async function instantiate(path) {
   }
   const { instance } = await WXWebAssembly.instantiate(path, {
     wasi_snapshot_preview1: wasi,
-    maui: { measure, register_font, register_cluster },
+    maui: { measure, register_font, register_cluster, measure_vertical, install_font },
   })
   memory = instance.exports.memory
   instance.exports._initialize()
