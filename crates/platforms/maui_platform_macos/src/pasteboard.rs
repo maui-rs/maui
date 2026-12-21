@@ -303,12 +303,10 @@ pub struct TestPasteboard(Pasteboard);
 #[cfg(any(test, feature = "test-support"))]
 impl TestPasteboard {
     pub fn unique() -> Self {
-        // SAFETY: This class method takes no arguments and returns an autoreleased pasteboard.
-        let board: Option<Retained<NSPasteboard>> =
-            unsafe { msg_send![class!(NSPasteboard), pasteboardWithUniqueName] };
-        Self(Pasteboard::new(
-            board.expect("private pasteboard unavailable"),
-        ))
+        // Concurrent AppKit tests have observed the same board from
+        // pasteboardWithUniqueName. Allocate the name before asking AppKit.
+        let name = objc2_foundation::NSProcessInfo::processInfo().globallyUniqueString();
+        Self(Pasteboard::new(NSPasteboard::pasteboardWithName(&name)))
     }
 
     pub fn read(&self) -> Option<ClipboardItem> {
