@@ -46,7 +46,7 @@ if let Some(info) = cx.service::<dyn device_info::DeviceInfo>() {
 
 ```toml
 [dependencies]
-maui_plugin = ">=0.9.3"
+maui_plugin = ">=0.9.4"
 
 [package.metadata.maui.plugin]
 platforms = ["android", "ios", "ohos"]
