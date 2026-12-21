@@ -24,6 +24,7 @@ pub struct ThreadedExecutor {
     main_sender: PriorityQueueSender<RunnableVariant>,
     main_receiver: Mutex<PriorityQueueReceiver<RunnableVariant>>,
     main_thread_id: thread::ThreadId,
+    main_waker: std::sync::OnceLock<Arc<dyn Fn() + Send + Sync>>,
     run: PollTask,
 }
 
@@ -173,6 +174,7 @@ impl ThreadedExecutor {
             main_sender,
             main_receiver: Mutex::new(main_receiver),
             main_thread_id: thread::current().id(),
+            main_waker: std::sync::OnceLock::new(),
             run,
         }
     }
@@ -403,6 +405,16 @@ impl ThreadedExecutor {
         thread::current().id() == self.main_thread_id
     }
 
+    /// Connect the foreground queue to the host event loop. The callback may
+    /// run on any worker and must schedule a wake without calling back into Rust.
+    pub fn set_main_waker(&self, wake: Arc<dyn Fn() + Send + Sync>) {
+        if self.main_waker.set(wake).is_ok()
+            && let Some(wake) = self.main_waker.get()
+        {
+            wake();
+        }
+    }
+
     pub fn dispatch_on_main_thread(&self, runnable: RunnableVariant, priority: Priority) {
         if let Err(error) = self.main_sender.send(priority, runnable) {
             // The main receiver lives as long as this dispatcher, so a failed
@@ -414,5 +426,8 @@ impl ThreadedExecutor {
         }
         // Wake `run_until_idle` if it's waiting for main-thread work.
         self.pool.idle.notify_under_lock();
+        if let Some(wake) = self.main_waker.get() {
+            wake();
+        }
     }
 }
