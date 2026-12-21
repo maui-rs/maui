@@ -1159,17 +1159,36 @@ impl WaylandConnection {
         )?;
 
         client.register_source(
-            handle.insert_source(XDPEventSource::new(&background_executor), {
+            handle.insert_source(XDPEventSource::new(&background_executor, true), {
                 let client = pointer.clone();
                 move |event, _, _| match event {
-                    XDPEvent::WindowAppearance(appearance) => {
+                    XDPEvent::WindowAppearance(change) => {
                         if let Some(client) = client.0.upgrade() {
-                            let mut client = client.borrow_mut();
-
-                            client.common.borrow_mut().appearance = appearance;
-
-                            for window in client.windows.values_mut() {
-                                window.set_appearance(appearance);
+                            let common = client.borrow().common.clone();
+                            let (appearance, callback) = {
+                                let mut common = common.borrow_mut();
+                                let previous = common.appearance.text_scale.unwrap_or(1.0);
+                                let appearance = change.apply(&mut common.appearance);
+                                let callback =
+                                    if previous != common.appearance.text_scale.unwrap_or(1.0) {
+                                        common.callbacks.text_scale_factor_change.take()
+                                    } else {
+                                        None
+                                    };
+                                (appearance, callback)
+                            };
+                            if let Some(appearance) = appearance {
+                                for window in client.borrow_mut().windows.values_mut() {
+                                    window.set_appearance(appearance);
+                                }
+                            }
+                            if let Some(mut callback) = callback {
+                                callback();
+                                common
+                                    .borrow_mut()
+                                    .callbacks
+                                    .text_scale_factor_change
+                                    .get_or_insert(callback);
                             }
                         }
                     }
@@ -1209,27 +1228,6 @@ impl WaylandConnection {
                             {
                                 for window in client.windows.values() {
                                     window.request_redraw();
-                                }
-                            }
-                        }
-                    }
-                    XDPEvent::TextScaleFactor(scale) => {
-                        if let Some(client) = client.0.upgrade() {
-                            let common = client.borrow().common.clone();
-                            let callback = {
-                                let mut common = common.borrow_mut();
-                                if common.text_scale_factor == scale {
-                                    None
-                                } else {
-                                    common.text_scale_factor = scale;
-                                    common.callbacks.text_scale_factor_change.take()
-                                }
-                            };
-                            if let Some(mut callback) = callback {
-                                callback();
-                                let mut common = common.borrow_mut();
-                                if common.callbacks.text_scale_factor_change.is_none() {
-                                    common.callbacks.text_scale_factor_change = Some(callback);
                                 }
                             }
                         }

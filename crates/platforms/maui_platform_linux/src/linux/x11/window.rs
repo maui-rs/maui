@@ -313,7 +313,7 @@ pub(crate) struct X11WindowState {
     renderer: Option<WgpuRenderer>,
     display: Rc<dyn PlatformDisplay>,
     input_handler: Option<PlatformInputHandler>,
-    appearance: WindowAppearance,
+    appearance: crate::linux::DesktopAppearance,
     background_appearance: WindowBackgroundAppearance,
     wm_state: WmState,
     /// Owned by the client's `WindowRef`, which combines the mapped state with
@@ -509,7 +509,7 @@ impl X11WindowState {
         x_window: xproto::Window,
         atoms: &XcbAtoms,
         scale_factor: f32,
-        appearance: WindowAppearance,
+        appearance: crate::linux::DesktopAppearance,
         parent_window: Option<X11WindowStatePtr>,
         supports_xinput_gestures: bool,
         is_bgr: bool,
@@ -974,7 +974,7 @@ impl X11Window {
         x_window: xproto::Window,
         atoms: &XcbAtoms,
         scale_factor: f32,
-        appearance: WindowAppearance,
+        appearance: crate::linux::DesktopAppearance,
         parent_window: Option<X11WindowStatePtr>,
         supports_xinput_gestures: bool,
         is_bgr: bool,
@@ -1454,11 +1454,10 @@ impl X11WindowStatePtr {
         }
     }
 
-    pub(crate) fn set_appearance(&mut self, appearance: WindowAppearance) {
+    pub(crate) fn set_appearance(&mut self, appearance: crate::linux::DesktopAppearance) {
         let mut state = self.state.borrow_mut();
         state.appearance = appearance;
         state.update_transparency();
-        state.appearance = appearance;
         drop(state);
         let callback = self.callbacks.borrow_mut().appearance_changed.take();
         if let Some(mut fun) = callback {
@@ -1477,6 +1476,17 @@ impl X11WindowStatePtr {
 }
 
 impl PlatformWindow for X11Window {
+    fn system_preferences(&self) -> maui::SystemPreferences {
+        self.0.state.borrow().appearance.preferences()
+    }
+    fn pending_capabilities(&self) -> maui::WindowCapabilities {
+        // Xft.dpi already accounts for the user's text scaling preference.
+        self.0.state.borrow().appearance.pending() - maui::WindowCapabilities::TEXT_SCALE
+    }
+    fn capabilities(&self) -> maui::WindowCapabilities {
+        self.0.state.borrow().appearance.capabilities()
+    }
+
     fn bounds(&self) -> Bounds<Pixels> {
         self.0.state.borrow().bounds
     }
@@ -1621,7 +1631,7 @@ impl PlatformWindow for X11Window {
     }
 
     fn appearance(&self) -> WindowAppearance {
-        self.0.state.borrow().appearance
+        self.0.state.borrow().appearance.theme.unwrap_or_default()
     }
 
     fn display(&self) -> Option<Rc<dyn PlatformDisplay>> {

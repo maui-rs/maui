@@ -554,17 +554,20 @@ impl X11Client {
         self.0.borrow_mut().registrations.push(token);
 
         let token = handle
-            .insert_source(XDPEventSource::new(&background_executor), {
+            .insert_source(XDPEventSource::new(&background_executor, false), {
                 let this = this.clone();
                 move |event, _, _| {
                     let Some(client) = this.get_client() else {
                         return;
                     };
                     match event {
-                        XDPEvent::WindowAppearance(appearance) => {
-                            client.with_common(|common| common.appearance = appearance);
-                            for window in client.0.borrow_mut().windows.values_mut() {
-                                window.window.set_appearance(appearance);
+                        XDPEvent::WindowAppearance(change) => {
+                            if let Some(appearance) =
+                                client.with_common(|common| change.apply(&mut common.appearance))
+                            {
+                                for window in client.0.borrow_mut().windows.values_mut() {
+                                    window.window.set_appearance(appearance);
+                                }
                             }
                         }
                         XDPEvent::ButtonLayout(layout_str) => {
@@ -587,10 +590,6 @@ impl X11Client {
                                     window.window.request_redraw();
                                 }
                             }
-                        }
-                        XDPEvent::TextScaleFactor(_) => {
-                            // noop, the desktop already folds this into `Xft.dpi`, which
-                            // the scale factor comes from.
                         }
                     }
                 }

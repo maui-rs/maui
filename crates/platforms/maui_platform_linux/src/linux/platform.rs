@@ -28,14 +28,16 @@ use crate::linux::{
     Backend, DisplayConnection, HeadlessConnection, LinuxDispatcher, PriorityQueueCalloopReceiver,
     select_backend,
 };
+#[cfg(any(feature = "wayland", feature = "x11"))]
+use maui::BackgroundExecutor;
 use maui::{
     ActivityGuard, AnyWindowHandle, ClipboardImagePreferences, ClipboardItem, CursorStyle,
     ForegroundExecutor, GraphicalEnvironment, PathPromptOptions, Platform, PlatformDisplay,
     PlatformKeyboardLayout, PlatformTextSystem, PlatformWindow, PowerMode, Result, RunnableVariant,
     Task, WindowAppearance, WindowButtonLayout, WindowParams, WindowingModes, WindowingRequest,
 };
-#[cfg(any(feature = "wayland", feature = "x11"))]
-use maui::{BackgroundExecutor, Pixels, Point, px};
+#[cfg(any(test, feature = "wayland", feature = "x11"))]
+use maui::{Pixels, Point, px};
 
 #[cfg(any(feature = "wayland", feature = "x11"))]
 pub(crate) const SCROLL_LINES: f32 = 3.0;
@@ -44,7 +46,7 @@ pub(crate) const SCROLL_LINES: f32 = 3.0;
 // Taken from https://github.com/GNOME/gtk/blob/main/gtk/gtksettings.c#L320
 #[cfg(any(feature = "wayland", feature = "x11"))]
 pub(crate) const DOUBLE_CLICK_INTERVAL: Duration = Duration::from_millis(400);
-#[cfg(any(feature = "wayland", feature = "x11"))]
+#[cfg(any(test, feature = "wayland", feature = "x11"))]
 pub(crate) const DOUBLE_CLICK_DISTANCE: Pixels = px(5.0);
 pub(crate) const KEYRING_LABEL: &str = "zed-github-account";
 
@@ -109,13 +111,51 @@ pub(crate) type LinuxTextSystem = cfg_select! {
     _ => maui::NoopTextSystem,
 };
 
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(crate) struct DesktopAppearance {
+    pub theme: Option<WindowAppearance>,
+    pub text_scale: Option<f32>,
+    pub reduce_motion: Option<bool>,
+    #[cfg(any(feature = "wayland", feature = "x11"))]
+    pub contrast: Option<bool>,
+    #[cfg(any(feature = "wayland", feature = "x11"))]
+    pub received: bool,
+}
+
+#[cfg(any(feature = "wayland", feature = "x11"))]
+impl DesktopAppearance {
+    pub(crate) fn capabilities(self) -> maui::WindowCapabilities {
+        use maui::WindowCapabilities as C;
+        let mut caps = C::DESKTOP | C::LAUNCH_URLS;
+        caps.set(C::SYSTEM_THEME, self.theme.is_some());
+        caps.set(C::TEXT_SCALE, self.text_scale.is_some());
+        caps.set(C::HIGH_CONTRAST, self.contrast.is_some());
+        caps.set(C::REDUCE_MOTION, self.reduce_motion.is_some());
+        caps
+    }
+    pub(crate) fn pending(self) -> maui::WindowCapabilities {
+        use maui::WindowCapabilities as C;
+        if self.received {
+            C::empty()
+        } else {
+            C::HIGH_CONTRAST | C::REDUCE_MOTION | C::SYSTEM_THEME | C::TEXT_SCALE
+        }
+    }
+    pub(crate) fn preferences(self) -> maui::SystemPreferences {
+        maui::SystemPreferences {
+            high_contrast: self.contrast.unwrap_or_default(),
+            reduce_motion: self.reduce_motion.unwrap_or_default(),
+            ..crate::linux::system_preferences()
+        }
+    }
+}
+
 pub(crate) struct LinuxCommon {
     pub(crate) foreground_executor: ForegroundExecutor,
     pub(crate) text_system: Arc<LinuxTextSystem>,
-    pub(crate) appearance: WindowAppearance,
+    pub(crate) appearance: DesktopAppearance,
     pub(crate) auto_hide_scrollbars: bool,
     pub(crate) button_layout: WindowButtonLayout,
-    pub(crate) text_scale_factor: f32,
     pub(crate) callbacks: PlatformHandlers,
     pub(crate) signal: LoopSignal,
     app_name: Option<String>,
@@ -163,10 +203,9 @@ impl LinuxCommon {
         let common = LinuxCommon {
             foreground_executor,
             text_system,
-            appearance: WindowAppearance::Light,
+            appearance: DesktopAppearance::default(),
             auto_hide_scrollbars: false,
             button_layout: WindowButtonLayout::linux_default(),
-            text_scale_factor: 1.0,
             callbacks,
             signal,
             app_name: None,
@@ -1076,7 +1115,11 @@ impl Platform for LinuxPlatform {
     }
 
     fn window_appearance(&self) -> WindowAppearance {
-        self.with_common(|common| common.appearance)
+        self.with_common(|common| common.appearance.theme.unwrap_or_default())
+    }
+
+    fn reduce_motion(&self) -> bool {
+        self.with_common(|common| common.appearance.reduce_motion.unwrap_or_default())
     }
 
     fn button_layout(&self) -> Option<WindowButtonLayout> {
@@ -1084,7 +1127,7 @@ impl Platform for LinuxPlatform {
     }
 
     fn text_scale_factor(&self) -> f32 {
-        self.with_common(|common| common.text_scale_factor)
+        self.with_common(|common| common.appearance.text_scale.unwrap_or(1.0))
     }
 
     fn on_text_scale_factor_change(&self, callback: Box<dyn FnMut()>) {
@@ -1236,7 +1279,7 @@ pub(super) fn reveal_path_internal(
         .detach();
 }
 
-#[cfg(any(feature = "wayland", feature = "x11"))]
+#[cfg(any(test, feature = "wayland", feature = "x11"))]
 pub(super) fn is_within_click_distance(a: Point<Pixels>, b: Point<Pixels>) -> bool {
     let diff = a - b;
     diff.x.abs() <= DOUBLE_CLICK_DISTANCE && diff.y.abs() <= DOUBLE_CLICK_DISTANCE
@@ -1723,7 +1766,6 @@ async fn await_idle_sleep_prevention(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use maui::{Point, px};
 
     #[cfg(any(feature = "wayland", feature = "x11"))]
     #[test]
