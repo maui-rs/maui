@@ -297,9 +297,9 @@ fn query(case: &Case, cx: &mut BenchAppContext) {
 fn glyph_bounds(case: &&str, cx: &mut BenchAppContext) {
     let system = maui_platform::current_text_system();
     system
-        .add_fonts(vec![std::borrow::Cow::Borrowed(include_bytes!(
-            "../../../core/maui/assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf"
-        ))])
+        .add_fonts(vec![std::borrow::Cow::Borrowed(
+            maui::test_assets::IBM_PLEX,
+        )])
         .unwrap();
     let font_id = system.font_id(&font("IBM Plex Sans")).unwrap();
     let text = "The quick brown fox jumps over the lazy dog. ".repeat(4);

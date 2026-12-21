@@ -16,35 +16,29 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-const VARIABLE_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/MauiTestVariable.ttf");
+const VARIABLE_FONT: &[u8] = maui::test_assets::VARIABLE_FONT;
 /// A weight axis from 100 to 900 and no named instances; covers "m" and "l".
 #[cfg(not(target_os = "windows"))]
-const WEIGHT_AXIS_FONT: &[u8] =
-    include_bytes!("../../../core/maui/test_fonts/MauiTestWeightAxis.ttf");
-const IBM_PLEX: &[u8] =
-    include_bytes!("../../../core/maui/assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf");
-const NOTO_ARABIC: &[u8] =
-    include_bytes!("../../../../tools/maui_visual_tests/fonts/noto/NotoSansArabic-Regular.ttf");
-const NOTO_HEBREW: &[u8] =
-    include_bytes!("../../../../tools/maui_visual_tests/fonts/noto/NotoSansHebrew-Regular.ttf");
-const LILEX: &[u8] = include_bytes!("../../../core/maui/assets/fonts/lilex/Lilex-Regular.ttf");
-const LILEX_BOLD: &[u8] = include_bytes!("../../../core/maui/assets/fonts/lilex/Lilex-Bold.ttf");
-const FEATURES_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/MauiTestFeatures.ttf");
+const WEIGHT_AXIS_FONT: &[u8] = maui::test_assets::WEIGHT_AXIS_FONT;
+const IBM_PLEX: &[u8] = maui::test_assets::IBM_PLEX;
+const NOTO_ARABIC: &[u8] = maui::test_assets::NOTO_ARABIC;
+const NOTO_HEBREW: &[u8] = maui::test_assets::NOTO_HEBREW;
+const LILEX: &[u8] = maui::test_assets::LILEX;
+const LILEX_BOLD: &[u8] = maui::test_assets::LILEX_BOLD;
+const FEATURES_FONT: &[u8] = maui::test_assets::FEATURES_FONT;
 /// Covers "A" and "m" but not "b", with ascent 800 and descent 200 at 1000 units per em.
-const COLOR_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/MauiTestColor.ttf");
+const COLOR_FONT: &[u8] = maui::test_assets::COLOR_FONT;
 /// Covers "A" with a COLRv1 color glyph that also has a plain outline.
-const COLOR_V1_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/MauiTestColorV1.ttf");
+const COLOR_V1_FONT: &[u8] = maui::test_assets::COLOR_V1_FONT;
 /// Both faces cover "m" and "y", with a different glyph ID for "y"; only Bold covers "x".
-const FALLBACK_REGULAR: &[u8] =
-    include_bytes!("../../../core/maui/test_fonts/MauiTestFallback-Regular.ttf");
-const FALLBACK_BOLD: &[u8] =
-    include_bytes!("../../../core/maui/test_fonts/MauiTestFallback-Bold.ttf");
+const FALLBACK_REGULAR: &[u8] = maui::test_assets::FALLBACK_REGULAR;
+const FALLBACK_BOLD: &[u8] = maui::test_assets::FALLBACK_BOLD;
 /// Maps printable ASCII and the Private Use Area to one glyph with only a format 13 `cmap`
 /// subtable. See `crates/core/maui/test_fonts/make_test_format_13_font.py`.
-const FORMAT_13_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/MauiTestFormat13.ttf");
+const FORMAT_13_FONT: &[u8] = maui::test_assets::FORMAT_13_FONT;
 /// Has a glyph for "x" but none for "m", and 1024 units per em. See
 /// `crates/core/maui/test_fonts/make_test_without_m_font.py`.
-const WITHOUT_M_FONT: &[u8] = include_bytes!("../../../core/maui/test_fonts/MauiTestWithoutM.ttf");
+const WITHOUT_M_FONT: &[u8] = maui::test_assets::WITHOUT_M_FONT;
 
 /// Whether a text system applies an OpenType feature when the font doesn't mention it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

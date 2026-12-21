@@ -31,8 +31,8 @@ const FONTS: &[&[u8]] = &[
     maui_asset!("test_fonts/MauiTestColor.ttf"),
     maui_asset!("test_fonts/MauiTestFallback-Regular.ttf"),
     maui_asset!("test_fonts/MauiTestFallback-Bold.ttf"),
-    include_bytes!("../fonts/noto/NotoSansArabic-Regular.ttf"),
-    include_bytes!("../fonts/noto/NotoSansHebrew-Regular.ttf"),
+    maui_asset!("test_fonts/noto/NotoSansArabic-Regular.ttf"),
+    maui_asset!("test_fonts/noto/NotoSansHebrew-Regular.ttf"),
     include_bytes!("../fonts/noto/NotoSansDevanagari-Regular.ttf"),
     include_bytes!("../fonts/MauiVisualTofu.ttf"),
 ];

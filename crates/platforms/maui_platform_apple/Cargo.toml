@@ -48,7 +48,7 @@ thiserror.workspace = true
 objc2-quartz-core = { workspace = true, features = ["CADisplayLink", "objc2-core-foundation"] }
 
 [target.'cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos", target_os = "watchos"))'.dev-dependencies]
-maui = { workspace = true, features = ["test-support"] }
+maui = { workspace = true, features = ["test-assets", "test-support"] }
 
 [package.metadata.docs.rs]
 targets = ["aarch64-apple-darwin", "aarch64-apple-ios"]
