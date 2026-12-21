@@ -1,15 +1,15 @@
 #![doc = include_str!("../README.md")]
 
-mod clock;
 mod cooperative;
 mod deadline;
-mod executor;
 pub mod queue;
 pub use cooperative::CooperativeQueue;
 mod threaded;
 pub use threaded::{NativePool, ThreadedExecutor};
 mod worker;
 pub use worker::*;
+mod clock;
+mod executor;
 mod test_scheduler;
 #[cfg(test)]
 mod tests;
@@ -44,6 +44,18 @@ use std::{
     time::Duration,
 };
 
+/// When to poll a task on its local queue. The policy never changes its destination.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LocalDispatch {
+    /// Enqueue each poll as ordinary local work.
+    Normal,
+    /// Prefer idle time where supported. The timeout applies separately to each poll.
+    WhenIdle {
+        /// Maximum deferral before requesting an ordinary poll, if any.
+        timeout: Option<Duration>,
+    },
+}
+
 /// Task priority for background tasks.
 ///
 /// Higher priority tasks are more likely to be scheduled before lower priority tasks,
@@ -52,10 +64,6 @@ use std::{
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum Priority {
-    /// Realtime priority
-    ///
-    /// Spawning a task with this priority will spin it off on a separate thread dedicated just to that task. Only use for audio.
-    RealtimeAudio,
     /// High priority - use for tasks critical to user experience/responsiveness.
     High,
     /// Medium priority - suitable for most use cases.
@@ -73,10 +81,23 @@ impl Priority {
             Priority::High => 60,
             Priority::Medium => 30,
             Priority::Low => 10,
-            // realtime priorities are not considered for probability scheduling
-            Priority::RealtimeAudio => 0,
         }
     }
+}
+
+/// OS scheduling policy for a dedicated thread, ignored by the test scheduler
+/// and by platforms that don't support the requested policy.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ThreadPriority {
+    /// Use the platform default.
+    #[default]
+    Normal,
+    /// Request realtime scheduling for latency-sensitive audio processing.
+    High,
+    /// Prioritize work that directly affects input or rendering latency.
+    UserInteractive,
+    /// Run long-lived work that can yield to interactive tasks.
+    Utility,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -132,6 +153,12 @@ pub fn park_until_ready<G>(
 }
 
 pub trait Scheduler: Send + Sync {
+    /// Whether the current execution context is the scheduler's main thread.
+    fn is_main_thread(&self) -> bool;
+
+    /// Number of logical CPUs available for background work.
+    fn num_cpus(&self) -> usize;
+
     /// Block until the given future completes or timeout occurs.
     ///
     /// Returns `true` if the future completed, `false` if it timed out.
@@ -145,80 +172,38 @@ pub trait Scheduler: Send + Sync {
         timeout: Option<Duration>,
     ) -> bool;
 
-    /// Schedule a runnable on the local (session-pinned) queue for `session_id`.
-    /// Runnables scheduled here run in order on whichever thread drains the
-    /// session — the main thread for ordinary sessions, or a dedicated OS
-    /// thread for sessions created via `spawn_dedicated_thread`.
-    fn schedule_local(&self, session_id: SessionId, runnable: Runnable<RunnableMeta>);
-
-    /// Schedule a background task with the given priority.
-    fn schedule_background_with_priority(
+    /// Schedule a poll on the session's local queue. An idle preference may
+    /// affect when the poll runs, but never which session runs it.
+    fn schedule_local(
         &self,
+        session_id: SessionId,
         runnable: Runnable<RunnableMeta>,
-        priority: Priority,
+        policy: LocalDispatch,
     );
 
-    /// Only schedulers with blocking-capable threads can host the realtime receive loop.
-    fn supports_realtime_threads(&self) -> bool {
-        !cfg!(target_family = "wasm")
+    /// Remaining time in the current idle slice, if metered.
+    fn idle_time_remaining(&self) -> Option<Duration> {
+        None
     }
 
-    /// Spawn a closure on a dedicated realtime thread for audio processing.
-    fn spawn_realtime(&self, f: Box<dyn FnOnce() + Send>);
+    /// Schedule a background task with the given priority.
+    fn schedule_background(&self, runnable: Runnable<RunnableMeta>, priority: Priority);
 
-    /// Schedule a background task with default (medium) priority.
-    fn schedule_background(&self, runnable: Runnable<RunnableMeta>) {
-        self.schedule_background_with_priority(runnable, Priority::default());
-    }
+    /// Enqueue synchronous work that may occupy a worker until it returns.
+    fn schedule_blocking(&self, runnable: Runnable<RunnableMeta>);
 
     #[track_caller]
     fn timer(&self, timeout: Duration) -> Timer;
     fn clock(&self) -> Arc<dyn Clock>;
 
-    /// Spawn a closure on a fresh session pinned to its own [`LocalExecutor`].
-    ///
-    /// `PlatformScheduler` runs the closure on a new OS thread (see
-    /// [`spawn_dedicated_thread`]). `TestScheduler` runs it on the test
-    /// scheduler's loop alongside everything else so determinism under
-    /// `TestScheduler::many` is preserved.
-    ///
-    /// This is the dyn-safe entry point: the closure's output is type-erased
-    /// as `Box<dyn Any + Send + Sync>` so the trait stays object-safe.
-    /// Callers typically reach for the type-safe wrappers on
-    /// [`LocalExecutor::spawn_dedicated`] and
-    /// [`BackgroundExecutor::spawn_dedicated`], which compose this method
-    /// with [`Task::downcast`] to recover the closure's concrete return type.
+    /// Start a pinned session with the given thread options. Single-threaded
+    /// hosts and tests run it cooperatively. Use [`DedicatedBuilder::spawn`]
+    /// to retain the concrete result type.
     fn spawn_dedicated(
         self: Arc<Self>,
-        f: Box<
-            dyn FnOnce(
-                    LocalExecutor,
-                )
-                    -> Pin<Box<dyn Future<Output = Box<dyn Any + Send + Sync>> + 'static>>
-                + Send
-                + 'static,
-        >,
-    ) -> Task<Box<dyn Any + Send + Sync>>;
-
-    /// Like [`spawn_dedicated`](Self::spawn_dedicated), with options such as
-    /// the thread's name. Schedulers that create threads should override this
-    /// and have `spawn_dedicated` call it with default options. The default
-    /// ignores `options`.
-    fn spawn_dedicated_with(
-        self: Arc<Self>,
         options: DedicatedOptions,
-        f: Box<
-            dyn FnOnce(
-                    LocalExecutor,
-                )
-                    -> Pin<Box<dyn Future<Output = Box<dyn Any + Send + Sync>> + 'static>>
-                + Send
-                + 'static,
-        >,
-    ) -> Task<Box<dyn Any + Send + Sync>> {
-        let _ = options;
-        self.spawn_dedicated(f)
-    }
+        f: DedicatedJob,
+    ) -> Task<Box<dyn Any + Send + Sync>>;
 
     fn as_test(&self) -> Option<&TestScheduler> {
         None
@@ -232,56 +217,23 @@ pub struct DedicatedOptions {
     /// The name of the thread the work runs on. Without one, the thread is
     /// named after its session.
     pub name: Option<String>,
+    /// The scheduling priority of the dedicated thread.
+    pub priority: ThreadPriority,
 }
 
-/// Spawn an isolated session using the default platform launcher. Native
-/// sessions have a dedicated thread. Single-threaded hosts must yield and
-/// never issue a blocking syscall.
-///
-/// The supplied [`LocalExecutor`] pins child futures to this session. The future `f` returns may freely be `!Send`. The returned `Task`
-/// resolves to that future's output: dropping it cancels the root, but
-/// detached children keep running until they finish. The thread shuts down
-/// once the executor and every task on it are gone.
-///
-/// The platform chooses whether to run this session on its own thread or
-/// cooperatively on the current event loop. No UI thread waits for a task.
-/// The caller is responsible for supplying a `session_id` that's distinct from
-/// every other live session on `scheduler`. Concrete schedulers typically wrap
-/// this in an inherent method that allocates the id from their own counter.
-pub fn spawn_dedicated_thread<F, Fut>(
-    session_id: SessionId,
-    scheduler: Arc<dyn Scheduler>,
-    f: F,
-) -> Task<Fut::Output>
-where
-    F: FnOnce(LocalExecutor) -> Fut + Send + 'static,
-    Fut: Future + 'static,
-    Fut::Output: Send + 'static,
-{
-    spawn_dedicated_thread_with(session_id, scheduler, DedicatedOptions::default(), f)
-}
+/// A session's entry point. Only the closure crosses threads, so its future
+/// can own thread-local state.
+pub type DedicatedJob = Box<
+    dyn FnOnce(LocalExecutor) -> Pin<Box<dyn Future<Output = Box<dyn Any + Send + Sync>>>> + Send,
+>;
 
-/// Like [`spawn_dedicated_thread`], with options such as the thread's name.
-pub fn spawn_dedicated_thread_with<F, Fut>(
-    session_id: SessionId,
-    scheduler: Arc<dyn Scheduler>,
-    options: DedicatedOptions,
-    f: F,
-) -> Task<Fut::Output>
-where
-    F: FnOnce(LocalExecutor) -> Fut + Send + 'static,
-    Fut: Future + 'static,
-    Fut::Output: Send + 'static,
-{
-    spawn_session(session_id, scheduler, options, spawn_native_worker, f)
-}
-
-/// Run a session with a platform-provided worker launcher.
+/// Launch a session on a platform worker. The session ID must be unique on
+/// this scheduler. Detached child tasks may outlive the root task.
 pub fn spawn_session<F, Fut>(
     session_id: SessionId,
     scheduler: Arc<dyn Scheduler>,
     options: DedicatedOptions,
-    launch: impl FnOnce(String, WorkerJob),
+    launch: impl FnOnce(String, ThreadPriority, WorkerJob),
     f: F,
 ) -> Task<Fut::Output>
 where
@@ -295,6 +247,7 @@ where
         .unwrap_or_else(|| format!("maui-session-{session_id:?}"));
     launch(
         name,
+        options.priority,
         Box::new(move |mode| {
             if mode == WorkerMode::Cooperative {
                 let executor = LocalExecutor::for_session(scheduler, session_id);
@@ -303,7 +256,7 @@ where
                 return;
             }
             let (runnable_sender, runnable_receiver) = flume::unbounded::<Runnable<RunnableMeta>>();
-            let dispatch = move |runnable: Runnable<RunnableMeta>| {
+            let dispatch = move |runnable: Runnable<RunnableMeta>, _policy: LocalDispatch| {
                 let _ = runnable_sender.send(runnable);
             };
             let executor = LocalExecutor::new(session_id, scheduler, dispatch);
@@ -345,6 +298,7 @@ impl Timer {
         scheduler.timer(duration)
     }
 
+    /// Creates a timer that completes when the sender signals or is dropped.
     /// Register a single completion runnable with the host's delayed dispatch.
     #[track_caller]
     pub fn dispatch(schedule: impl Fn(Runnable<RunnableMeta>) + Send + Sync + 'static) -> Self {

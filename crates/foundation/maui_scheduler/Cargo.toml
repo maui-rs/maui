@@ -2,6 +2,7 @@
 name = "maui_scheduler"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 publish.workspace = true
 repository.workspace = true
 homepage.workspace = true
@@ -34,3 +35,4 @@ web-time.workspace = true
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 parking = "2.0.0"
 waker-fn = "1.2.0"
+blocking.workspace = true
