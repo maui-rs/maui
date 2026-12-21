@@ -392,6 +392,28 @@ impl Element for UniformList {
             handle.deferred_scroll_to_item.take()
         });
 
+        // Resolve the focused row before virtualization drops it when the viewport shrinks.
+        // An explicit scroll request from the application takes precedence.
+        struct FocusedRow(crate::FocusHandle, usize);
+        let shared_scroll_to_item = shared_scroll_to_item.or_else(|| {
+            if !window.reveal_focus {
+                return None;
+            }
+            window.with_element_state::<Option<FocusedRow>, _>(global_id?, |state, w| {
+                let target = state.flatten().and_then(|FocusedRow(handle, index)| {
+                    (handle.is_focused(w) && index < self.item_count).then_some(
+                        DeferredScrollToItem {
+                            item_index: index,
+                            strategy: ScrollStrategy::Nearest,
+                            offset: 0,
+                            scroll_strict: false,
+                        },
+                    )
+                });
+                (target, None)
+            })
+        });
+
         self.interactivity.uniform_scroll_max_y = Some(max_scroll_offset);
         self.interactivity.prepaint(
             global_id,
@@ -493,7 +515,17 @@ impl Element for UniformList {
                                 AvailableSpace::Definite(longest_item_size.height),
                             );
                             item.layout_as_root(available_space, window, cx);
-                            item.prepaint_at(item_origin, window, cx);
+                            let focus = item.prepaint_at(item_origin, window, cx);
+                            if let (Some(handle), Some(id)) = (focus, global_id) {
+                                let index = if y_flipped {
+                                    self.item_count - 1 - ix
+                                } else {
+                                    ix
+                                };
+                                window.with_element_state::<Option<FocusedRow>, _>(id, |_, _| {
+                                    ((), Some(FocusedRow(handle, index)))
+                                });
+                            }
                             frame_state.items.push(item);
                         }
 
