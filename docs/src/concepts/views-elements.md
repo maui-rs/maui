@@ -59,6 +59,8 @@ another entity, and pass the values the component needs as fields.
 Use `.when(condition, ...)` to apply a builder change when a condition is true,
 or `.when_some(option, ...)` to apply a change that needs an optional value.
 
+A linear gradient keeps its angle as the container changes shape. For a smooth transition, place the second stop after the first. If the stops coincide or are reversed, `linear_gradient` switches to the second color at the first stop.
+
 ## Handle input with `cx.listener` {#handle-input}
 
 An input handler normally receives the event, `&mut Window`, and `&mut App`.

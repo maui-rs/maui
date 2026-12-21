@@ -135,9 +135,9 @@ fn image_crop_and_pinned_pixels_survive_eviction_until_the_next_frame() {
         AtlasKey, DevicePixels, ImageId, PlatformAtlas, PolychromeSprite, RenderImageParams,
     };
     use maui_renderer_webgl::Atlas;
-    use std::{borrow::Cow, sync::Arc};
+    use std::{borrow::Cow, rc::Rc};
 
-    let atlas = Arc::new(Atlas::default());
+    let atlas = Rc::new(Atlas::default());
     let key = AtlasKey::Image(RenderImageParams {
         image_id: ImageId(83),
         frame_index: 0,
@@ -175,4 +175,36 @@ fn image_crop_and_pinned_pixels_survive_eviction_until_the_next_frame() {
     assert_eq!(frame.texture(0).unwrap().4, &[3, 2, 1, 255, 6, 5, 4, 180]);
     frame.encode(&scene);
     assert!(frame.instances().is_empty() && frame.texture(0).is_none());
+}
+
+#[test]
+fn gradients_preserve_their_angle_and_mark_hard_stops() {
+    use maui::{linear_color_stop, linear_gradient};
+    for (width, height) in [(100., 20.), (20., 100.)] {
+        let bounds = Bounds::new(
+            point(ScaledPixels(0.), ScaledPixels(0.)),
+            size(ScaledPixels(width), ScaledPixels(height)),
+        );
+        for end in [0.25, 0.5, 1.] {
+            let mut scene = Scene::default();
+            scene.insert_primitive(Quad {
+                bounds,
+                content_mask: ContentMask { bounds },
+                background: linear_gradient(
+                    45.,
+                    linear_color_stop(maui::red(), 0.5),
+                    linear_color_stop(maui::blue(), end),
+                ),
+                ..Default::default()
+            });
+            scene.finish();
+            let mut frame = Frame::default();
+            frame.encode(&scene);
+            let [x, y, offset, hard] = frame.effects()[0][2];
+            assert!(x > 0. && (x + y).abs() < 1e-6);
+            assert!((x * width * 0.5 + y * height * 0.5 + offset).abs() < 1e-6);
+            assert_eq!(hard, if end <= 0.5 { 1. } else { 0. });
+            assert!((x * width - y * height - if hard == 1. { 1. } else { 2. }).abs() < 1e-5);
+        }
+    }
 }

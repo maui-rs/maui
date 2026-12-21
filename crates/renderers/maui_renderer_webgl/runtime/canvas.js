@@ -35,7 +35,11 @@ function sampler(rgba, mode, e, offsetX, offsetY) {
     const color = [0, 1, 2].map((j) => start[j] * (1 - t) + end[j] * t)
     return [...(mode === 2 ? srgb(...color) : color), rgba[3] * (1 - t) + e[7] * t]
   })
-  return (x, y) => ramp[Math.round(sat((x + offsetX) * a + (y + offsetY) * b + c) * 511)]
+  const hard = e[11] === 1
+  return (x, y) => {
+    const t = (x + offsetX) * a + (y + offsetY) * b + c
+    return ramp[hard ? (t >= 0 ? 511 : 0) : Math.round(sat(t) * 511)]
+  }
 }
 function sdf(x, y, w, h, radii) {
   x -= w * 0.5
