@@ -16,13 +16,11 @@ mod system_notifications;
 mod system_settings;
 mod util;
 mod vsync;
+mod vsync_worker;
 mod wic;
 mod window;
 mod wrapper;
 
-#[cfg(feature = "test-support")]
-#[doc(hidden)]
-pub use clipboard::read_raw_clipboard_text;
 pub use platform::WindowsPlatform;
 pub use shell::{get_powershell, get_windows_system_shell};
 
