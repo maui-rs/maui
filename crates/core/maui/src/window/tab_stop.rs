@@ -1,4 +1,4 @@
-use std::{fmt::Debug, ops};
+use std::fmt::Debug;
 
 use maui_foundation::collections::FxHashMap;
 
@@ -21,8 +21,8 @@ pub(super) struct TabStopMap {
 }
 
 #[derive(Debug, Clone)]
-enum TabStopOperation {
-    Insert(FocusHandle),
+pub(super) enum TabStopOperation {
+    Insert(FocusHandle, Option<crate::Point<crate::Pixels>>),
     Group(TabIndex),
     GroupEnd,
 }
@@ -30,7 +30,7 @@ enum TabStopOperation {
 impl TabStopOperation {
     fn focus_handle(&self) -> Option<&FocusHandle> {
         match self {
-            TabStopOperation::Insert(focus_handle) => Some(focus_handle),
+            TabStopOperation::Insert(focus_handle, _) => Some(focus_handle),
             TabStopOperation::Group(_) | TabStopOperation::GroupEnd => None,
         }
     }
@@ -129,7 +129,7 @@ impl TabStopMap {
             path,
         });
         self.insertion_history
-            .push(TabStopOperation::Insert(focus_handle));
+            .push(TabStopOperation::Insert(focus_handle, None));
     }
 
     pub(super) fn begin_group(&mut self, tab_index: isize) {
@@ -201,27 +201,19 @@ impl TabStopMap {
         self.sorted = true;
     }
 
-    pub(super) fn replay(&mut self, source: &Self, range: ops::Range<usize>) {
-        for node in &source.insertion_history[range] {
-            match node {
-                TabStopOperation::Insert(focus_handle) => {
-                    if let Some(position) = source.positions.get(&focus_handle.id) {
-                        self.positions.insert(focus_handle.id, *position);
-                    }
-                    // Reuse the tab eligibility of this element, which may
-                    // temporarily override its registered handle's default.
-                    let mut replayed = focus_handle.clone();
-                    replayed.tab_stop = focus_handle.tab_stop;
-                    self.insert(replayed)
+    pub(super) fn apply(&mut self, op: &TabStopOperation) {
+        match op {
+            TabStopOperation::Insert(focus_handle, position) => {
+                if let Some(position) = position {
+                    self.record_position(focus_handle, *position);
                 }
-                TabStopOperation::Group(tab_index) => self.begin_group(*tab_index),
-                TabStopOperation::GroupEnd => self.end_group(),
+                let mut replayed = focus_handle.clone();
+                replayed.tab_stop = focus_handle.tab_stop;
+                self.insert(replayed);
             }
+            TabStopOperation::Group(tab_index) => self.begin_group(*tab_index),
+            TabStopOperation::GroupEnd => self.end_group(),
         }
-    }
-
-    pub(super) fn paint_index(&self) -> usize {
-        self.insertion_history.len()
     }
 
     pub(super) fn tab_stop_count(&self) -> usize {
@@ -248,7 +240,7 @@ impl TabStopMap {
         self.insertion_history
             .iter()
             .map(|op| match op {
-                TabStopOperation::Insert(handle) => TabStopSnapshot::Insert(
+                TabStopOperation::Insert(handle, _) => TabStopSnapshot::Insert(
                     focus_index(handle.id),
                     handle.tab_index,
                     handle.tab_stop,
