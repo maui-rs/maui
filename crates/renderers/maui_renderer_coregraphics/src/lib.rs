@@ -4,7 +4,7 @@ use maui::{
     Scene,
     canvas::{Atlas, Frame},
 };
-use std::{collections::HashMap, ffi::c_void, ptr::NonNull, sync::Arc};
+use std::{collections::HashMap, ffi::c_void, ptr::NonNull, rc::Rc};
 
 struct Image(NonNull<c_void>, u32);
 impl Drop for Image {
@@ -21,7 +21,7 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    pub fn new(atlas: Arc<Atlas>) -> Self {
+    pub fn new(atlas: Rc<Atlas>) -> Self {
         Self {
             frame: Frame::with_atlas(atlas),
             images: HashMap::new(),
