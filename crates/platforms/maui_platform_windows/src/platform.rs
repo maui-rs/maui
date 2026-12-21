@@ -510,6 +510,15 @@ impl Platform for WindowsPlatform {
             self.connect_initially();
         }
         on_finish_launching();
+        let urls = maui::PlatformInfo::launch_urls(std::env::args_os().skip(1));
+        let handler = &self.inner.state.callbacks.open_urls;
+        if !urls.is_empty()
+            && let Some(mut callback) = handler.take()
+        {
+            callback(urls);
+            let pending = handler.take();
+            handler.set(pending.or(Some(callback)));
+        }
 
         while self.inner.dispatch_next_message() {}
         self.inner.shutdown();
@@ -732,6 +741,22 @@ impl Platform for WindowsPlatform {
 
     fn on_quit(&self, callback: Box<dyn FnMut() -> bool>) {
         self.inner.state.callbacks.quit.set(Some(callback));
+    }
+
+    fn handle_relaunch(&self, urls: Vec<String>) {
+        let callbacks = &self.inner.state.callbacks;
+        if !urls.is_empty()
+            && let Some(mut f) = callbacks.open_urls.take()
+        {
+            f(urls);
+            let pending = callbacks.open_urls.take();
+            callbacks.open_urls.set(pending.or(Some(f)));
+        }
+        if let Some(mut f) = callbacks.reopen.take() {
+            f();
+            let pending = callbacks.reopen.take();
+            callbacks.reopen.set(pending.or(Some(f)));
+        }
     }
 
     fn on_reopen(&self, callback: Box<dyn FnMut()>) {

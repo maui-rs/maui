@@ -670,6 +670,15 @@ impl Platform for LinuxPlatform {
     fn run(&self, on_finish_launching: Box<dyn FnOnce()>) {
         self.connect_initially();
         on_finish_launching();
+        let urls = maui::PlatformInfo::launch_urls(std::env::args_os().skip(1));
+        if !urls.is_empty()
+            && let Some(mut callback) = self.with_common(|c| c.callbacks.open_urls.take())
+        {
+            callback(urls);
+            self.with_common(|c| {
+                c.callbacks.open_urls.get_or_insert(callback);
+            });
+        }
 
         let mut event_loop = self
             .event_loop
@@ -927,6 +936,23 @@ impl Platform for LinuxPlatform {
         self.with_common(|common| {
             common.callbacks.quit = Some(callback);
         });
+    }
+
+    fn handle_relaunch(&self, urls: Vec<String>) {
+        if !urls.is_empty()
+            && let Some(mut f) = self.with_common(|c| c.callbacks.open_urls.take())
+        {
+            f(urls);
+            self.with_common(|c| {
+                c.callbacks.open_urls.get_or_insert(f);
+            });
+        }
+        if let Some(mut f) = self.with_common(|c| c.callbacks.reopen.take()) {
+            f();
+            self.with_common(|c| {
+                c.callbacks.reopen.get_or_insert(f);
+            });
+        }
     }
 
     fn on_reopen(&self, callback: Box<dyn FnMut()>) {

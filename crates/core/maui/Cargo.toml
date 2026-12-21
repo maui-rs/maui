@@ -168,6 +168,7 @@ libc.workspace = true
 
 
 [target.'cfg(target_os = "windows")'.dependencies]
+uds_windows = "1.2.1"
 windows = { workspace = true, features = [
     "Win32_System_Power",
     "Win32_System_RemoteDesktop",
@@ -176,6 +177,7 @@ windows = { workspace = true, features = [
 
 
 [dev-dependencies]
+tempfile = "3"
 backtrace.workspace = true
 env_logger.workspace = true
 futures-concurrency.workspace = true
