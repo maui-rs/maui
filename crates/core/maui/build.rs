@@ -27,12 +27,20 @@ fn main() {
 
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
 
+    // HarmonyOS uses the Linux kernel but has its own window system.
+    let desktop_linux =
+        target_os == "linux" && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("ohos");
+    println!("cargo::rustc-check-cfg=cfg(maui_desktop_unix)");
+    if desktop_linux || target_os == "freebsd" {
+        println!("cargo::rustc-cfg=maui_desktop_unix");
+    }
+
     // Hot reloading is limited to debug builds so the feature can't ship in release binaries,
     // and to the platforms whose patch transport is implemented.
     println!("cargo::rustc-check-cfg=cfg(maui_hot_reload)");
     if std::env::var_os("CARGO_FEATURE_HOT_RELOAD").is_some()
         && std::env::var_os("CARGO_CFG_DEBUG_ASSERTIONS").is_some()
-        && matches!(target_os.as_str(), "macos" | "linux" | "windows" | "ios")
+        && (desktop_linux || matches!(target_os.as_str(), "macos" | "windows" | "ios"))
     {
         println!("cargo::rustc-cfg=maui_hot_reload");
     }

@@ -23,7 +23,7 @@ pub extern crate proptest;
     feature = "hot-reload",
     any(
         target_os = "macos",
-        target_os = "linux",
+        all(target_os = "linux", not(target_env = "ohos")),
         target_os = "windows",
         target_os = "ios"
     )
@@ -95,6 +95,10 @@ pub(crate) mod seeds;
 #[cfg(any(test, feature = "test-support", feature = "bench-support"))]
 pub use seeds::calculate_seeds;
 
+#[cfg(feature = "test-assets")]
+#[doc(hidden)]
+pub mod test_assets;
+
 #[cfg(any(test, feature = "test-support"))]
 pub mod test;
 #[cfg(any(test, feature = "test-support"))]
@@ -127,20 +131,24 @@ pub use action::{MacroActionBuilder, MacroActionData};
 pub use anyhow::Result;
 #[cfg(any(test, feature = "test-support", maui_leak_detection))]
 pub use app::LeakDetectorSnapshot;
+#[doc(hidden)]
+#[cfg(target_os = "macos")]
+pub use app::SystemWindowTab;
+#[cfg(target_os = "macos")]
+pub use app::SystemWindowTabController;
 #[cfg(all(target_os = "macos", any(test, feature = "test-support")))]
 pub use app::VisualTestAppContext;
 pub use app::{
     AnyDrag, AnyEntity, AnyTooltip, AnyWeakEntity, App, Application, ApplicationHandle, AsyncApp,
     AsyncWindowContext, Context, CursorHideMode, Entity, EntityId, ExternalDragPayloadSource,
-    InputPreference, KeystrokeEvent, MauiBorrow, QuitMode, SHUTDOWN_TIMEOUT,
-    SystemWindowTabController, WeakEntity,
+    InputPreference, KeystrokeEvent, MauiBorrow, QuitMode, SHUTDOWN_TIMEOUT, WeakEntity,
 };
 #[doc(hidden)]
-pub use app::{AppCell, AppRef, AppRefMut, SystemWindowTab};
+pub use app::{AppCell, AppRef, AppRefMut};
 #[cfg(feature = "bench-support")]
 pub use app::{
-    BenchAppContext, BenchMeasurement, BenchReport, BenchWindowContext, CountingAllocator,
-    MetricReport, bench_platform,
+    BenchAppContext, BenchMeasurement, BenchPlatform, BenchReport, BenchWindowContext,
+    CountingAllocator, MetricReport, bench_platform,
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use app::{HeadlessAppContext, TestApp, TestAppContext, TestAppWindow, VisualTestContext};
@@ -174,25 +182,26 @@ pub use elements::{
     Anchored, AnchoredFitMode, AnchoredPositionMode, AnchoredState, Animation, AnimationElement,
     AnimationExt, Canvas, ContainerQuery, Deferred, DeferredScrollToItem, Div, DivFrameState,
     DivInspectorState, DragMoveEvent, ElementClickedState, ElementHoverState, FollowMode,
-    GroupStyle, HoverListenerMode, ImageCacheElement, ImageStyle, Img, ImgLayoutState,
-    InteractiveElement, InteractiveElementState, InteractiveText, Interactivity, ItemSize,
-    LOADING_DELAY, List, ListAlignment, ListHorizontalSizingBehavior, ListMeasuringBehavior,
-    ListOffset, ListPrepaintState, ListScrollEvent, ListSizingBehavior, ListState, ScrollAnchor,
-    ScrollHandle, ScrollStrategy, SpringAnimationElement, Stateful, StatefulInteractiveElement,
-    StyledImage, StyledText, Surface, SurfaceSource, Svg, Text, TextLayout, UniformList,
-    UniformListDecoration, UniformListFrameState, UniformListScrollHandle, UniformListScrollState,
-    anchored, canvas, container_query, deferred, div, image_cache, img, list, svg, uniform_list,
+    HoverListenerMode, ImageCacheElement, ImageStyle, Img, ImgLayoutState, InteractiveElement,
+    InteractiveElementState, InteractiveText, Interactivity, ItemSize, LOADING_DELAY, List,
+    ListAlignment, ListHorizontalSizingBehavior, ListMeasuringBehavior, ListOffset,
+    ListPrepaintState, ListScrollEvent, ListSizingBehavior, ListState, ScrollAnchor, ScrollHandle,
+    ScrollStrategy, SpringAnimationElement, Stateful, StatefulInteractiveElement, StyledImage,
+    StyledText, Surface, SurfaceSource, Svg, Text, TextLayout, UniformList, UniformListDecoration,
+    UniformListFrameState, UniformListScrollHandle, UniformListScrollState, anchored, canvas,
+    container_query, deferred, div, image_cache, img, list, svg, uniform_list,
 };
 pub use executor::{
     BackgroundExecutor, DedicatedBuilder, DedicatedExecutor, FallibleTask, ForegroundExecutor,
-    Instant, Priority, SchedulerLocalExecutor, SendForegroundExecutor, Task, TaskExt, Timer,
+    Instant, LocalExecutor, Priority, SendForegroundExecutor, Task, TaskExt, ThreadPriority, Timer,
 };
 pub use focus::{FocusHandle, FocusId, WeakFocusHandle};
 pub use geometry::{
     AbsoluteLength, Along, Anchor, Axis, Bounds, BoundsRefinement, Corners, CornersRefinement,
     DefiniteLength, DevicePixels, Edges, EdgesRefinement, GridLocation, GridPlacement, Half,
-    IsZero, Length, Percentage, Pixels, Point, PointRefinement, Radians, Rems, ScaledPixels, Size,
-    SizeRefinement, auto, bounds, percentage, phi, point, px, radians, relative, rems, size,
+    IsZero, Length, Pixels, Point, PointRefinement, Radians, Rems, ScaledPixels, Size,
+    SizeRefinement, auto, bounds, degrees, gradians, phi, point, px, radians, relative, rems, size,
+    turns,
 };
 pub use gestures::{
     GestureKinds, GestureTuning, NullPlatformGestures, OngoingScroll, PlatformGestures,
@@ -227,10 +236,10 @@ pub use path::{
     FillOptions, FillRule, LineCap, LineJoin, Path, PathBuilder, PathCurve, PathStyle, PathTile,
     StrokeOptions, Transform,
 };
+#[cfg(target_os = "macos")]
+pub use platform::ActivationPolicy;
 #[cfg(any(test, feature = "headless-renderer"))]
 pub use platform::PlatformHeadlessRenderer;
-#[cfg(any(test, feature = "test-support"))]
-pub use platform::TestDispatcher;
 #[cfg(any(
     target_os = "android",
     target_env = "ohos",
@@ -241,31 +250,31 @@ pub use platform::TestDispatcher;
 pub use platform::ThreadedDispatcher;
 #[cfg(all(target_os = "macos", any(test, feature = "test-support")))]
 pub use platform::VisualTestPlatform;
-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+#[cfg(maui_desktop_unix)]
 pub use platform::WindowingModes;
 #[doc(hidden)]
 pub use platform::host_clipboard::HostClipboard;
-#[cfg(all(any(target_os = "linux", target_os = "freebsd"), feature = "wayland"))]
+#[cfg(all(maui_desktop_unix, feature = "wayland"))]
 pub use platform::layer_shell;
 pub use platform::{
-    A11yCallbacks, ActivationPolicy, ActivityGuard, AppLifecyclePhase, AsKeystroke, AtlasEntry,
-    AtlasKey, Autocapitalize, CapabilityState, CapabilityStatus, Capslock, ClipboardEntry,
-    ClipboardError, ClipboardItem, ClipboardString, CursorStyle, CursorStyleIter, Decorations,
-    DisplayChanges, DisplayEvent, DisplayId, DummyKeyboardMapper, FontData, FrameRequestSource,
+    A11yCallbacks, ActivityGuard, AppLifecyclePhase, AsKeystroke, AtlasEntry, AtlasKey,
+    Autocapitalize, CapabilityState, CapabilityStatus, Capslock, ClipboardEntry, ClipboardError,
+    ClipboardItem, ClipboardString, CursorStyle, CursorStyleIter, Decorations, DisplayChanges,
+    DisplayEvent, DisplayId, DrawOutcome, DummyKeyboardMapper, FontData, FrameRequestSource,
     GenericFontFamily, GraphicalEnvironment, HeadlessAtlas, HostEdit, HostSemantics, InputHandler,
     InvalidKeystrokeError, KEYSTROKE_PARSE_EXPECTED_MESSAGE, KeybindingKeystroke, Keystroke,
-    KeystrokeDisplay, MAX_BUTTONS_PER_SIDE, Menu, MenuItem, Modifiers, NoopTextSystem,
-    OperatingSystem, OsAction, OsMenu, PathPromptOptions, Platform, PlatformAtlas, PlatformDisplay,
-    PlatformFrameSignal, PlatformInfo, PlatformInputHandler, PlatformKeyboardLayout,
-    PlatformKeyboardMapper, PlatformTarget, PlatformTextSystem, PlatformWindow, PowerMode,
-    PromptButton, PromptLevel, RequestFrameOptions, ResizeEdge, RunnableMeta, SemanticNode,
-    SystemMenuType, SystemNotification, SystemNotificationAction, SystemNotificationResponse,
-    SystemPreferences, TextInputAction, TextInputConfiguration, TextInputPurpose,
-    TextInputStateChange, TextRenderingMode, ThermalState, Tiling, TitlebarOptions, UTF16Selection,
-    WindowAppearance, WindowBackgroundAppearance, WindowBounds, WindowButton, WindowButtonLayout,
-    WindowCapabilities, WindowControls, WindowDecorations, WindowInsets, WindowKind, WindowOptions,
-    WindowParams, WindowVisibility, WindowingRequest, WorkerJob, WorkerMode,
-    get_gamma_correction_ratios, popup, refresh_interval_from_hz,
+    KeystrokeDisplay, MAX_BUTTONS_PER_SIDE, Menu, MenuCommandState, MenuItem, Modifiers,
+    NoopTextSystem, OperatingSystem, OsAction, OsMenu, PathPromptOptions, Platform, PlatformAtlas,
+    PlatformDisplay, PlatformFrameSignal, PlatformInfo, PlatformInputHandler,
+    PlatformKeyboardLayout, PlatformKeyboardMapper, PlatformTarget, PlatformTextSystem,
+    PlatformWindow, PowerMode, PromptButton, PromptLevel, RequestFrameOptions, ResizeEdge,
+    RunnableMeta, SemanticNode, SystemMenuType, SystemNotification, SystemNotificationAction,
+    SystemNotificationResponse, SystemPreferences, TextInputAction, TextInputConfiguration,
+    TextInputPurpose, TextInputStateChange, TextRenderingMode, ThermalState, Tiling,
+    TitlebarOptions, UTF16Selection, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
+    WindowButton, WindowButtonLayout, WindowCapabilities, WindowControls, WindowDecorations,
+    WindowInsets, WindowKind, WindowOptions, WindowParams, WindowVisibility, WindowingRequest,
+    WorkerJob, WorkerMode, get_gamma_correction_ratios, popup, refresh_interval_from_hz,
 };
 #[doc(hidden)]
 pub use platform::{
@@ -276,13 +285,15 @@ pub use platform::{
 pub use platform::{GpuStats, GpuStatsUnsupported};
 #[doc(inline)]
 pub use platform::{RunnableVariant, TimerResolutionGuard};
+#[cfg(any(test, feature = "test-support"))]
+pub use platform::{TestDispatcher, TestPlatform, TestWindow};
 pub use profiler::{
-    ActionStatistics, ActionTiming, ActiveTiming, GLOBAL_THREAD_TIMINGS, GlobalThreadTimings,
-    GuardedTaskTimings, ProfilingCollector, SerializedLocation, SerializedTaskTiming,
-    SerializedThreadTaskTimings, TaskStatistics, TaskTiming, ThreadTaskStatistics,
-    ThreadTaskTimings, ThreadTimings, ThreadTimingsDelta, YieldTime, get_all_timings,
-    get_current_thread_task_timings, get_current_thread_timings, save_task_timing,
-    set_trace_enabled, take_action_stats, take_all_stats, trace_enabled, update_running_task,
+    ActionTiming, ActiveTiming, GLOBAL_THREAD_TIMINGS, GlobalThreadTimings, GuardedTaskTimings,
+    ProfilingCollector, SerializedLocation, SerializedTaskTiming, SerializedThreadTaskTimings,
+    TaskStatistics, TaskTiming, ThreadTaskStatistics, ThreadTaskTimings, ThreadTimings,
+    ThreadTimingsDelta, YieldTime, get_all_timings, get_current_thread_task_timings,
+    get_current_thread_timings, save_task_timing, set_trace_enabled, take_all_stats, trace_enabled,
+    update_running_task,
 };
 #[cfg(feature = "profiler")]
 pub use profiler::{
@@ -345,12 +356,12 @@ pub use view::{AnyView, AnyWeakView, EmptyView, View};
 #[cfg(debug_assertions)]
 pub use window::DebugBelow;
 pub use window::{
-    A11ySubtreeBuilder, AnyWindowHandle, ArenaClearNeeded, DEFAULT_ADDITIONAL_WINDOW_SIZE,
-    DEFAULT_WINDOW_SIZE, DismissEvent, DispatchEventResult, DispatchPhase, ElementId,
-    FallbackPromptRenderer, FocusOutEvent, Focusable, Hitbox, HitboxBehavior, ManagedView,
-    NativeView, PaintQuad, PendingInputStatus, PendingInputTimeoutStatus, Prompt, PromptHandle,
-    PromptResponse, RenderablePromptHandle, TooltipId, Window, WindowControlArea, WindowHandle,
-    WindowId, fallback_prompt_renderer, fill, outline, quad,
+    A11ySubtreeBuilder, AnyWindowHandle, ArenaClearNeeded, DEFAULT_WINDOW_SIZE, DismissEvent,
+    DispatchEventResult, DispatchPhase, ElementId, FallbackPromptRenderer, FocusOutEvent,
+    Focusable, Hitbox, HitboxBehavior, ManagedView, NativeView, PaintQuad, PendingInputStatus,
+    PendingInputTimeoutStatus, Prompt, PromptHandle, PromptResponse, RenderablePromptHandle,
+    TooltipId, Window, WindowControlArea, WindowHandle, WindowId, fallback_prompt_renderer, fill,
+    outline, quad,
 };
 
 #[cfg(not(target_family = "wasm"))]
@@ -542,10 +553,10 @@ where
 pub struct GpuSpecs {
     /// Whether the GPU is really a fake (like `llvmpipe`) running on the CPU.
     pub is_software_emulated: bool,
-    /// The name of the device, as reported by Vulkan.
+    /// The name of the device used by the renderer.
     pub device_name: String,
-    /// The name of the driver, as reported by Vulkan.
+    /// The driver or graphics backend name.
     pub driver_name: String,
-    /// Further information about the driver, as reported by Vulkan.
+    /// Driver version information, or the OS version for Metal.
     pub driver_info: String,
 }
