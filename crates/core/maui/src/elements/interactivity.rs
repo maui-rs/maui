@@ -1916,6 +1916,8 @@ pub struct Interactivity {
     pub(crate) tab_index: Option<isize>,
     pub(crate) tab_group: bool,
     pub(crate) tab_stop: bool,
+    // An editor may temporarily be read-only. Keep the application's handle unchanged.
+    pub(crate) skip_tab_stop: bool,
 
     pub(crate) a11y_action_listeners:
         Vec<(accesskit::Action, crate::window::a11y::A11yActionListener)>,
@@ -2050,6 +2052,9 @@ impl Interactivity {
 
         if let Some(focus_handle) = self.tracked_focus_handle.as_ref() {
             window.set_focus_handle(focus_handle, cx);
+            if window.reveal_focus && focus_handle.is_focused(window) {
+                window.request_autoscroll(bounds);
+            }
 
             if window.a11y.is_active() {
                 if let Some(global_id) = global_id {
@@ -2139,6 +2144,13 @@ impl Interactivity {
                                 window,
                                 cx,
                             );
+                            // Only consume requests from descendants of this scroll container.
+                            let reveal = window.reveal_focus && self.scroll_offset.is_some();
+                            let outside = if reveal {
+                                window.take_autoscroll()
+                            } else {
+                                None
+                            };
                             let result = window.with_element_opacity(style.opacity, |window| {
                                 let prepaint = |window: &mut Window| {
                                     f(&style, scroll_offset, hitbox, window, cx)
@@ -2149,12 +2161,66 @@ impl Interactivity {
                                     prepaint(window)
                                 }
                             });
+                            if reveal {
+                                if let Some(mut target) = window.take_autoscroll() {
+                                    // Pass the adjusted target to outer scroll containers.
+                                    let delta = self.reveal_descendant(bounds, target, &style);
+                                    if delta != Point::default() {
+                                        target.origin += delta;
+                                        window.on_next_frame(|window, _| window.refresh());
+                                    }
+                                    window.request_autoscroll(target);
+                                } else if let Some(target) = outside {
+                                    window.request_autoscroll(target);
+                                }
+                            }
                             (result, element_state)
                         },
                     )
                 })
             },
         )
+    }
+
+    fn reveal_descendant(
+        &self,
+        bounds: Bounds<Pixels>,
+        target: Bounds<Pixels>,
+        style: &Style,
+    ) -> Point<Pixels> {
+        let Some(offset) = self.scroll_offset.as_ref() else {
+            return Point::default();
+        };
+        let mut offset = offset.borrow_mut();
+        let before = *offset;
+        let shift = |lo: Pixels, hi: Pixels, start: Pixels, end: Pixels| {
+            if start < lo || end - start > hi - lo {
+                lo - start
+            } else {
+                (hi - end).min(Pixels::ZERO)
+            }
+        };
+        if style.overflow.x == Overflow::Scroll {
+            offset.x = (offset.x
+                + PrecisePixels::from(shift(
+                    bounds.left(),
+                    bounds.right(),
+                    target.left(),
+                    target.right(),
+                )))
+            .clamp(-self.scroll_max.x, PrecisePixels::ZERO);
+        }
+        if style.overflow.y == Overflow::Scroll {
+            offset.y = (offset.y
+                + PrecisePixels::from(shift(
+                    bounds.top(),
+                    bounds.bottom(),
+                    target.top(),
+                    target.bottom(),
+                )))
+            .clamp(-self.scroll_max.y, PrecisePixels::ZERO);
+        }
+        (*offset - before).map(Pixels::from)
     }
 
     // Hover and drag styles are finalized after prepaint. Only bypass child paint
@@ -2361,7 +2427,12 @@ impl Interactivity {
                             window.with_content_mask(
                                 style.overflow_mask(bounds, window.rem_size()),
                                 |window| {
-                                    let focus_handle = self.tracked_focus_handle.clone();
+                                    let mut focus_handle = self.tracked_focus_handle.clone();
+                                    if self.skip_tab_stop
+                                        && let Some(handle) = &mut focus_handle
+                                    {
+                                        handle.tab_stop = false;
+                                    }
                                     let paint = |window: &mut Window| {
                                         if let Some(hitbox) = hitbox {
                                             #[cfg(debug_assertions)]
@@ -2403,6 +2474,29 @@ impl Interactivity {
 
                                         if window.a11y.is_active() {
                                             if let Some(global_id) = global_id {
+                                                if let Some(offset) = self.scroll_offset.as_ref() {
+                                                    for (action, delta) in
+                                                        self.accessible_scroll_actions(bounds.size)
+                                                    {
+                                                        let offset = offset.clone();
+                                                        let max = self.scroll_max;
+                                                        window.on_a11y_action(
+                                                            global_id.accesskit_node_id(),
+                                                            action,
+                                                            move |_, window, _| {
+                                                                let mut position =
+                                                                    offset.borrow_mut();
+                                                                position.x = (position.x
+                                                                    + PrecisePixels::from(delta.x))
+                                                                .clamp(-max.x, PrecisePixels::ZERO);
+                                                                position.y = (position.y
+                                                                    + PrecisePixels::from(delta.y))
+                                                                .clamp(-max.y, PrecisePixels::ZERO);
+                                                                window.refresh();
+                                                            },
+                                                        );
+                                                    }
+                                                }
                                                 if !self.a11y_action_listeners.is_empty() {
                                                     let node_id = global_id.accesskit_node_id();
                                                     for (action, listener) in
@@ -2431,7 +2525,20 @@ impl Interactivity {
                                             }
                                         }
                                     };
-                                    window.with_element_tab_group(tab_group, focus_handle, paint)
+                                    let position = if focus_handle.is_some()
+                                        && window
+                                            .supports(crate::WindowCapabilities::DIRECTIONAL_FOCUS)
+                                    {
+                                        Some(bounds.center())
+                                    } else {
+                                        None
+                                    };
+                                    window.with_element_tab_group(
+                                        tab_group,
+                                        focus_handle,
+                                        position,
+                                        paint,
+                                    )
                                 },
                             );
                         });
@@ -3355,6 +3462,33 @@ impl Interactivity {
         style
     }
 
+    fn accessible_scroll_actions(
+        &self,
+        viewport: Size<Pixels>,
+    ) -> impl Iterator<Item = (accesskit::Action, Point<Pixels>)> {
+        use accesskit::Action::*;
+        let position = self
+            .scroll_offset
+            .as_ref()
+            .map(|p| *p.borrow())
+            .unwrap_or_default();
+        let zero = Pixels::ZERO;
+        let x = viewport.width * 0.85;
+        let y = viewport.height * 0.85;
+        [
+            (position.y > -self.scroll_max.y, ScrollDown, point(zero, -y)),
+            (position.y < PrecisePixels::ZERO, ScrollUp, point(zero, y)),
+            (
+                position.x > -self.scroll_max.x,
+                ScrollRight,
+                point(-x, zero),
+            ),
+            (position.x < PrecisePixels::ZERO, ScrollLeft, point(x, zero)),
+        ]
+        .into_iter()
+        .filter_map(|(can, action, step)| can.then_some((action, step)))
+    }
+
     pub(crate) fn write_a11y_info(&self, node: &mut accesskit::Node) {
         if let Some(id) = &self.aria.author_id {
             node.set_author_id(id.to_string());
@@ -3427,6 +3561,11 @@ impl Interactivity {
         }
         if self.tracked_focus_handle.is_some() || self.focusable {
             node.add_action(accesskit::Action::Focus);
+        }
+        if self.scroll_offset.is_some() {
+            for (action, _) in self.accessible_scroll_actions(Size::default()) {
+                node.add_action(action)
+            }
         }
         for (action, _) in &self.a11y_action_listeners {
             node.add_action(*action);

@@ -1,8 +1,13 @@
 mod app_menu;
 pub(crate) mod host_clipboard;
+mod host_editor;
 mod keyboard;
 mod keystroke;
 mod platform_info;
+pub use host_editor::HostEdit;
+mod host_semantics;
+#[doc(hidden)]
+pub use host_semantics::{HostSemantics, SemanticNode};
 
 #[cfg(all(any(target_os = "linux", target_os = "freebsd"), feature = "wayland"))]
 #[expect(missing_docs)]
@@ -359,7 +364,10 @@ bitflags::bitflags! {
     }
 }
 
-pub use platform_info::{OperatingSystem, PlatformInfo, PlatformTarget};
+pub use platform_info::{
+    CapabilityState, CapabilityStatus, OperatingSystem, PlatformInfo, PlatformTarget,
+    SystemPreferences, WindowCapabilities,
+};
 
 #[expect(missing_docs)]
 pub trait Platform: 'static {
@@ -438,7 +446,12 @@ pub trait Platform: 'static {
         None
     }
 
-    /// Returns the factor by which text should be scaled, on top of the window's scale factor.
+    /// Whether the operating system requests reduced motion.
+    fn reduce_motion(&self) -> bool {
+        false
+    }
+
+    /// Scale for logical font sizing, independent of screen density.
     fn text_scale_factor(&self) -> f32 {
         1.0
     }
@@ -469,6 +482,8 @@ pub trait Platform: 'static {
 
     fn on_quit(&self, callback: Box<dyn FnMut() -> bool>);
     fn on_reopen(&self, callback: Box<dyn FnMut()>);
+    /// Forward a subsequent launch to the existing instance on its event thread.
+    fn handle_relaunch(&self, _urls: Vec<String>) {}
     /// Registers the callback invoked when the system is about to sleep.
     fn on_system_sleep(&self, _callback: Box<dyn FnMut()>) {}
     /// Registers the callback invoked when the system resumes from sleep.
@@ -1237,7 +1252,8 @@ pub enum AppLifecyclePhase {
 /// Mobile applications often share space in their window with system-specific
 /// geometry, from keyboards to camera notches. In MAUI, all this is abstracted
 /// into a single "inset" which should be overlaid on the window's bounds.
-/// It is up to the application develop to determine how to handle these cases.
+/// The root layout avoids keyboard overlap by default. Applications can opt out
+/// with [`crate::Window::set_keyboard_avoidance`].
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct WindowInsets {
     /// Regions covered by system UI or hardware: status bar, display
@@ -1257,6 +1273,64 @@ pub struct WindowInsets {
 }
 
 impl WindowInsets {
+    /// Whether the display fills a circular viewport, allowing for pixel rounding.
+    pub fn is_round(&self, viewport: Size<Pixels>) -> bool {
+        let radius = viewport.width.min(viewport.height) * 0.5;
+        let corners = self.corner_radii;
+        radius > px(0.)
+            && (viewport.width - viewport.height).abs() <= px(1.)
+            && [
+                corners.top_left,
+                corners.top_right,
+                corners.bottom_left,
+                corners.bottom_right,
+            ]
+            .into_iter()
+            .all(|r| r >= radius)
+    }
+
+    /// Largest centered square inside the display, or the full viewport for rectangular displays.
+    pub(crate) fn content_rect(&self, viewport: Size<Pixels>) -> Bounds<Pixels> {
+        let full = Bounds::new(Point::default(), viewport);
+        if !self.is_round(viewport) {
+            return full;
+        }
+        let side = viewport.width.min(viewport.height) * std::f32::consts::FRAC_1_SQRT_2;
+        let origin = point(
+            (viewport.width - side) * 0.5,
+            (viewport.height - side) * 0.5,
+        );
+        Bounds::new(origin, size(side, side))
+    }
+
+    /// Horizontal interval inside all four corner arcs throughout a vertical band.
+    /// Coordinates are in logical window pixels, before safe area and keyboard insets.
+    pub fn horizontal_span(
+        &self,
+        viewport: Size<Pixels>,
+        band: std::ops::Range<Pixels>,
+    ) -> std::ops::Range<Pixels> {
+        let zero = px(0.);
+        if band.start < zero || band.end > viewport.height || band.end <= band.start {
+            return zero..zero;
+        }
+        let inset = |radius: Pixels, distance: Pixels| {
+            let r = f32::from(
+                radius
+                    .min(viewport.width * 0.5)
+                    .min(viewport.height * 0.5)
+                    .max(zero),
+            );
+            let dy = (r - f32::from(distance)).max(0.);
+            px(r - (r * r - dy * dy).max(0.).sqrt())
+        };
+        let r = self.corner_radii;
+        let bottom = viewport.height - band.end;
+        let left = inset(r.top_left, band.start).max(inset(r.bottom_left, bottom));
+        let right = inset(r.top_right, band.start).max(inset(r.bottom_right, bottom));
+        left..(viewport.width - right).max(left)
+    }
+
     /// The combined inset content should avoid.
     pub fn effective(&self) -> Edges<Pixels> {
         Edges {
@@ -1283,6 +1357,24 @@ pub enum TextInputStateChange {
 
 #[expect(missing_docs)]
 pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
+    /// Return only services that are wired to this particular native window.
+    /// Signal changes through `on_appearance_changed` to refresh idle views.
+    fn capabilities(&self) -> WindowCapabilities {
+        WindowCapabilities::empty()
+    }
+    /// Capabilities still being negotiated with an asynchronous host.
+    fn pending_capabilities(&self) -> WindowCapabilities {
+        WindowCapabilities::empty()
+    }
+    /// Restrictions known without requesting a user permission.
+    fn inactive_capabilities(&self) -> WindowCapabilities {
+        WindowCapabilities::empty()
+    }
+    /// Host preferences. Appearance changes also invalidate this snapshot.
+    fn system_preferences(&self) -> SystemPreferences {
+        SystemPreferences::default()
+    }
+
     /// Returns the window's bounds; see [`crate::Window::bounds`] for what they
     /// cover on each platform.
     fn bounds(&self) -> Bounds<Pixels>;
@@ -1546,10 +1638,6 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     /// `WindowInsetsAnimation` progress; on iOS the platform interpolates
     /// the keyboard animation curve on frame ticks) and is exact at rest.
     fn on_insets_changed(&self, _callback: Box<dyn FnMut(WindowInsets)>) {}
-
-    /// Sets the handler for the system back action (Android back
-    /// button/gesture; no source on iOS or desktop).
-    fn set_back_handler(&self, _callback: Box<dyn FnMut()>) {}
 
     /// Declares whether the application would currently handle the system
     /// back action (e.g. navigation depth > 0).
@@ -2426,6 +2514,10 @@ impl PlatformInputHandler {
     pub fn replace_text_in_range(&mut self, replacement_range: Option<Range<usize>>, text: &str) {
         self.cx
             .update(|window, cx| {
+                if self.focus_id.is_some_and(|id| !id.is_focused(window)) {
+                    return;
+                }
+
                 self.handler
                     .replace_text_in_range(replacement_range, text, window, cx);
             })
@@ -2440,6 +2532,10 @@ impl PlatformInputHandler {
     ) {
         self.cx
             .update(|window, cx| {
+                if self.focus_id.is_some_and(|id| !id.is_focused(window)) {
+                    return;
+                }
+
                 self.handler.replace_and_mark_text_in_range(
                     range_utf16,
                     new_text,
@@ -2460,7 +2556,12 @@ impl PlatformInputHandler {
 
     pub fn paste(&mut self, item: ClipboardItem) {
         self.cx
-            .update(|window, cx| self.handler.paste(item, window, cx))
+            .update(|window, cx| {
+                if self.focus_id.is_some_and(|id| !id.is_focused(window)) {
+                    return;
+                }
+                self.handler.paste(item, window, cx);
+            })
             .ok();
     }
 
@@ -2483,6 +2584,19 @@ impl PlatformInputHandler {
     #[allow(dead_code)]
     pub fn apple_press_and_hold_enabled(&mut self) -> bool {
         self.handler.apple_press_and_hold_enabled()
+    }
+
+    pub(crate) fn is_composing(&mut self, window: &mut Window, cx: &mut App) -> bool {
+        self.handler.marked_text_range(window, cx).is_some()
+    }
+
+    pub(crate) fn perform_input_action(
+        &mut self,
+        action: TextInputAction,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> bool {
+        self.handler.perform_input_action(action, window, cx)
     }
 
     /// Ends a composition from inside an update, where [`Self::unmark_text`]
@@ -2558,6 +2672,10 @@ impl PlatformInputHandler {
     pub fn set_selected_text_range(&mut self, range_utf16: Range<usize>) {
         self.cx
             .update(|window, cx| {
+                if self.focus_id.is_some_and(|id| !id.is_focused(window)) {
+                    return;
+                }
+
                 self.handler
                     .set_selected_text_range(range_utf16, window, cx)
             })
@@ -2866,6 +2984,17 @@ pub trait InputHandler: 'static {
         false
     }
 
+    /// Handle an unconsumed keyboard confirmation. Return true to consume it.
+    /// Next and Previous use the window's tab order when this returns false.
+    fn perform_input_action(
+        &mut self,
+        _action: TextInputAction,
+        _window: &mut Window,
+        _cx: &mut App,
+    ) -> bool {
+        false
+    }
+
     /// Get this handler's preferences for platform text assistance.
     ///
     /// MAUI re-queries this every frame and forwards it to the platform window
@@ -2891,14 +3020,53 @@ pub trait InputHandler: 'static {
 /// key presentation.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TextInputConfiguration {
+    /// Selects the editor's keyboard layout.
+    pub purpose: TextInputPurpose,
+
     /// Whether the platform may automatically correct entered text.
     pub autocorrect: bool,
     /// How software keyboards automatically capitalize entered text.
     pub autocapitalize: Autocapitalize,
     /// Whether software keyboards may offer word suggestions and spellcheck.
     pub suggestions: bool,
+    /// Allow line breaks and a multiline native editor.
+    pub multiline: bool,
     /// The action advertised on a software keyboard's confirm ("enter") key.
     pub input_action: TextInputAction,
+}
+
+/// Keyboard layout and editing purpose requested by the focused editor.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum TextInputPurpose {
+    /// Ordinary text.
+    #[default]
+    Text,
+    /// Digits.
+    Number,
+    /// Decimal number.
+    Decimal,
+    /// Email address.
+    Email,
+    /// Telephone number.
+    Phone,
+    /// URL.
+    Url,
+    /// Obscured input with no suggestions or copying.
+    Password,
+}
+
+impl TextInputPurpose {
+    /// The inputmode name for web and embedded hosts.
+    pub fn input_mode(self) -> &'static str {
+        match self {
+            Self::Number => "numeric",
+            Self::Decimal => "decimal",
+            Self::Email => "email",
+            Self::Phone => "tel",
+            Self::Url => "url",
+            Self::Text | Self::Password => "text",
+        }
+    }
 }
 
 /// Automatic capitalization applied by software keyboards.
@@ -2917,8 +3085,9 @@ pub enum Autocapitalize {
 
 /// The action a software keyboard advertises on its confirm ("enter") key.
 ///
-/// This affects only how the key is presented (icon or label); pressing it is
-/// still delivered as ordinary input.
+/// MAUI dispatches Enter to application bindings and key listeners first.
+/// Unhandled confirmations are offered to the focused editor. Next and
+/// Previous follow the window's tab order unless the editor handles them.
 ///
 /// The variants are the HTML `enterkeyhint` attribute's value set
 /// (<https://html.spec.whatwg.org/multipage/interaction.html#input-modalities:-the-enterkeyhint-attribute>),
@@ -4145,4 +4314,31 @@ mod tests {
         assert_eq!(layout.left, [None, None, None]);
         assert_eq!(layout.right, [Some(WindowButton::Close), None, None]);
     }
+}
+
+#[test]
+fn round_display_keeps_rectangular_layout_safe_and_exposes_the_outer_arcs() {
+    let viewport = size(px(200.), px(200.));
+    let screen = WindowInsets {
+        corner_radii: Corners::all(px(100.)),
+        ..Default::default()
+    };
+    assert!(screen.is_round(viewport));
+    assert_eq!(
+        screen.horizontal_span(viewport, px(40.)..px(160.)),
+        px(20.)..px(180.)
+    );
+    assert_eq!(
+        screen.horizontal_span(viewport, px(0.)..px(2.)),
+        px(100.)..px(100.)
+    );
+    let rect = screen.content_rect(viewport);
+    assert!((rect.size.width - px(141.42136)).abs() < px(0.001));
+    assert_eq!(rect.center(), point(px(100.), px(100.)));
+    let flat = WindowInsets::default();
+    assert_eq!(
+        flat.horizontal_span(viewport, px(0.)..px(200.)),
+        px(0.)..px(200.)
+    );
+    assert_eq!(flat.content_rect(viewport).size, viewport);
 }

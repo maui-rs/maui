@@ -191,6 +191,7 @@ impl Window {
 
         self.end_composition_before_focusing_native_view(handle.id, cx);
         self.focus = Some(handle.id);
+        self.reveal_focus = true;
         self.sync_native_view_focus();
         self.focus_generation.advance();
         self.clear_pending_keystrokes(cx);
