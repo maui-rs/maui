@@ -81,7 +81,7 @@ jobs:
     if: fromJSON(inputs.plan).mobile[0] != null
     name: ${{ matrix.os == 'ohos' && 'HarmonyOS' || 'Android' }} (arm64)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -102,18 +102,45 @@ jobs:
           components: native
       - name: Check the mobile backend and its native TLS dependencies
         env:
-          OHOS_NDK_HOME: ${{ steps.ohos.outputs.ohos_sdk_native }}
+          OHOS_SDK_NATIVE: ${{ steps.ohos.outputs.ohos_sdk_native }}
         run: |
           if [[ "$TARGET" == aarch64-linux-android ]]; then
             bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
             export CC_aarch64_linux_android="$bin/aarch64-linux-android21-clang"
             export AR_aarch64_linux_android="$bin/llvm-ar"
           else
-            bin="$OHOS_NDK_HOME/llvm/bin"
+            unset OHOS_NDK_HOME
+            bin="$OHOS_SDK_NATIVE/llvm/bin"
             export CC_aarch64_unknown_linux_ohos="$bin/aarch64-unknown-linux-ohos-clang"
             export AR_aarch64_unknown_linux_ohos="$bin/llvm-ar"
           fi
           cargo check --locked --target "$TARGET" -p "$BACKEND" -p maui_platform -p maui_plugin
+          if [[ "$TARGET" == aarch64-unknown-linux-ohos ]]; then
+            "$CC_aarch64_unknown_linux_ohos" -fsyntax-only crates/tooling/maui_build/templates/native/ohos.c
+          fi
+      - name: Build a generated Android app
+        if: matrix.os == 'android'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export MAUI_SDK="$PWD" CARGO_TARGET_DIR="$PWD/target"
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          cargo build --locked -p maui_cli
+          cli="$CARGO_TARGET_DIR/debug/maui"
+          app="$RUNNER_TEMP/maui_android"
+          "$cli" new "$app" --platforms android
+          cd "$RUNNER_TEMP"
+          dist=gradle-9.3.1-bin.zip
+          base=https://services.gradle.org/distributions
+          curl -fsSL --retry 3 "$base/$dist" -o "$dist"
+          digest=$(curl -fsSL --retry 3 "$base/$dist.sha256")
+          echo "$digest  $dist" | sha256sum --check
+          unzip -q "$dist"
+          export PATH="$RUNNER_TEMP/gradle-9.3.1/bin:$PATH"
+          cd "$app"
+          "$cli" build android
+          test -s build/android/debug/app-debug.apk
 
   linux:
     if: contains(fromJSON(inputs.plan).checks, 'linux')
@@ -146,6 +173,9 @@ jobs:
         env:
           BACKEND: ${{ matrix.backend }}
         run: cargo check --locked -p maui_platform --no-default-features --features "$BACKEND"
+      - name: Run Linux tests without a display backend
+        if: matrix.backend == 'x11'
+        run: cargo test --locked -p maui_platform_linux --no-default-features --lib
       - name: Run native window and lifecycle tests
         env:
           BACKEND: ${{ matrix.backend }}
