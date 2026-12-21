@@ -21,7 +21,7 @@ use crate::{
     key_dispatch::DispatchNodeId,
     scene::{OpenLayer, PaintOperation, Primitive, SpriteAnimation},
 };
-use maui_foundation::collections::{FxBuildHasher, FxHashSet};
+use maui_foundation::collections::{FxBuildHasher, FxHashMap, FxHashSet};
 use slotmap::{SlotMap, SparseSecondaryMap, new_key_type};
 
 type SparseMap<V> = SparseSecondaryMap<FrameRecordId, V, FxBuildHasher>;
@@ -145,6 +145,7 @@ pub(crate) struct FrameRecordsCheckpoint {
     native_view_hitboxes: usize,
     allocated_in_tx: usize,
     reused_in_tx: usize,
+    view_mounts_in_tx: usize,
     touched_states_in_tx: usize,
 }
 
@@ -164,6 +165,8 @@ pub(crate) struct FrameRecords {
     tx_depth: u32,
     allocated_in_tx: Vec<FrameRecordId>,
     reused_in_tx: Vec<(FrameRecordId, u64, bool)>,
+    view_counts: FxHashMap<PathHash, usize>,
+    view_mounts_in_tx: Vec<PathHash>,
     touched_states_in_tx: Vec<(ElementStateId, FrameRecordId)>,
     sweep_stack: Vec<(FrameRecordId, bool)>,
     taken_input_handler: Option<(FrameRecordId, usize)>,
@@ -200,6 +203,8 @@ impl Default for FrameRecords {
             tx_depth: 0,
             allocated_in_tx: Vec::new(),
             reused_in_tx: Vec::new(),
+            view_counts: FxHashMap::default(),
+            view_mounts_in_tx: Vec::new(),
             touched_states_in_tx: Vec::new(),
             sweep_stack: Vec::new(),
             taken_input_handler: None,
@@ -249,6 +254,16 @@ impl FrameRecords {
 
     pub(crate) fn get(&self, id: FrameRecordId) -> Option<&FrameRecord> {
         self.records.get(id)
+    }
+
+    pub(crate) fn next_view_index(&mut self, path: PathHash) -> usize {
+        if self.tx_depth > 0 {
+            self.view_mounts_in_tx.push(path);
+        }
+        let count = self.view_counts.entry(path).or_default();
+        let index = *count;
+        *count += 1;
+        index
     }
 
     pub(crate) fn is_reusable(&self, id: FrameRecordId) -> bool {
@@ -446,9 +461,11 @@ impl FrameRecords {
         self.open.clear();
         self.open_layers.clear();
         self.tx_depth = 0;
+        self.view_counts.clear();
         self.allocated_in_tx.clear();
         self.reused_in_tx.clear();
         self.touched_states_in_tx.clear();
+        self.view_mounts_in_tx.clear();
         prev_root
     }
 
@@ -847,6 +864,7 @@ impl FrameRecords {
                 .map_or(0, |v| v.len()),
             allocated_in_tx: self.allocated_in_tx.len(),
             reused_in_tx: self.reused_in_tx.len(),
+            view_mounts_in_tx: self.view_mounts_in_tx.len(),
             touched_states_in_tx: self.touched_states_in_tx.len(),
         }
     }
@@ -857,6 +875,7 @@ impl FrameRecords {
             self.allocated_in_tx.clear();
             self.reused_in_tx.clear();
             self.touched_states_in_tx.clear();
+            self.view_mounts_in_tx.clear();
         }
     }
 
@@ -868,6 +887,10 @@ impl FrameRecords {
         checkpoint: FrameRecordsCheckpoint,
     ) -> FreedRecords {
         self.tx_depth = self.tx_depth.saturating_sub(1);
+        // A speculative list layout must not consume slots belonging to its retry.
+        for path in self.view_mounts_in_tx.drain(checkpoint.view_mounts_in_tx..) {
+            *self.view_counts.get_mut(&path).unwrap() -= 1;
+        }
         let record_id = checkpoint.record;
         let mut freed = FreedRecords::default();
         if let Some(record) = self.records.get_mut(record_id) {
@@ -935,6 +958,7 @@ impl FrameRecords {
             self.allocated_in_tx.clear();
             self.reused_in_tx.clear();
             self.touched_states_in_tx.clear();
+            self.view_mounts_in_tx.clear();
         }
         freed
     }
@@ -1389,6 +1413,22 @@ impl FrameRecords {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn speculative_layout_does_not_consume_view_indices() {
+        let mut records = FrameRecords::default();
+        let path = PathHash::EMPTY;
+        assert_eq!(records.next_view_index(path), 0);
+        let checkpoint = records.checkpoint();
+        assert_eq!(records.next_view_index(path), 1);
+        records.checkpoint();
+        assert_eq!(records.next_view_index(path), 2);
+        records.commit_checkpoint();
+        records.rollback_checkpoint(checkpoint);
+        assert_eq!(records.next_view_index(path), 1);
+        records.begin_frame();
+        assert_eq!(records.next_view_index(path), 0);
+    }
 
     #[test]
     fn rollback_preserves_reused_child_inside_newly_allocated_parent() {

@@ -827,6 +827,30 @@ impl ElementIdStack {
         self.hashes.last().copied().unwrap_or(PathHash::EMPTY)
     }
 
+    pub(crate) fn push_for_layout(&mut self, id: ElementId, records: &mut FrameRecords) {
+        self.push(id);
+        // Unkeyed parents add nothing to the path. Only disambiguate subsequent
+        // mounts of the same view, leaving unrelated and explicitly keyed paths alone.
+        if let Some(ElementId::View(entity)) = self.ids.last() {
+            let index = records.next_view_index(self.hash());
+            if index != 0 {
+                let instance = ElementId::ViewInstance(*entity, index);
+                self.pop();
+                self.push(instance);
+            }
+        }
+    }
+
+    /// Reuse the instance selected during layout even if paint order changes.
+    pub(crate) fn push_resolved(&mut self, id: &GlobalElementId) {
+        self.push(
+            id.last()
+                .expect("an element path includes its own ID")
+                .clone(),
+        );
+        debug_assert_eq!(&**id, &**self);
+    }
+
     pub(crate) fn global_id(&self) -> GlobalElementId {
         GlobalElementId::with_hash(&self.ids, self.hash())
     }
@@ -8899,8 +8923,10 @@ impl HasDisplayHandle for Window {
 /// as other internal representations.
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub enum ElementId {
-    /// The ID of a View element
+    /// The first occurrence of a view under an element path.
     View(EntityId),
+    /// A subsequent occurrence of the same view under that path, in layout order.
+    ViewInstance(EntityId, usize),
     /// An integer ID.
     Integer(u64),
     /// A string based ID.
@@ -8932,6 +8958,7 @@ impl Display for ElementId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ElementId::View(entity_id) => write!(f, "view-{}", entity_id)?,
+            ElementId::ViewInstance(id, index) => write!(f, "view-{id}-{index}")?,
             ElementId::Integer(ix) => write!(f, "{}", ix)?,
             ElementId::Name(name) => write!(f, "{}", name)?,
             ElementId::FocusHandle(_) => write!(f, "FocusHandle")?,

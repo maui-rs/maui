@@ -452,9 +452,8 @@ impl<E: Element> Drawable<E> {
                 mut request_layout,
                 ..
             } => {
-                if let Some(element_id) = self.element.id() {
-                    window.element_id_stack.push(element_id);
-                    debug_assert_eq!(&**global_id.as_ref().unwrap(), &*window.element_id_stack);
+                if let Some(id) = &global_id {
+                    window.element_id_stack.push_resolved(id);
                 }
 
                 let bounds = window.layout_bounds(layout_id);
@@ -561,9 +560,8 @@ impl<E: Element> Drawable<E> {
                 mut prepaint,
                 ..
             } => {
-                if let Some(element_id) = self.element.id() {
-                    window.element_id_stack.push(element_id);
-                    debug_assert_eq!(&**global_id.as_ref().unwrap(), &*window.element_id_stack);
+                if let Some(id) = &global_id {
+                    window.element_id_stack.push_resolved(id);
                 }
 
                 window.paint_dispatch_node(node_id, |window| {
@@ -932,7 +930,9 @@ impl Element for Empty {
 
 #[inline(never)]
 fn prepare_element_id(element_id: ElementId, window: &mut Window) -> GlobalElementId {
-    window.element_id_stack.push(element_id);
+    window
+        .element_id_stack
+        .push_for_layout(element_id, &mut window.rendered_frame.records);
     window.element_id_stack.global_id()
 }
 
