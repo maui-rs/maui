@@ -2,6 +2,28 @@
 
 use std::{env, ops::AddAssign, sync::OnceLock, time::Instant};
 
+/// Resolves a single helper filename beside the running executable, without
+/// searching `PATH` or checking the filesystem for the helper.
+#[cfg(feature = "diagnostics")]
+pub fn sibling_executable(name: &str) -> anyhow::Result<std::path::PathBuf> {
+    let filename = std::path::Path::new(name);
+    anyhow::ensure!(
+        filename.file_name() == Some(filename.as_os_str()) && !name.contains('\0'),
+        "expected an executable filename, got {name:?}"
+    );
+    #[cfg(target_os = "windows")]
+    {
+        anyhow::ensure!(!name.contains(':'), "invalid executable filename {name:?}");
+        if !filename
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+        {
+            return Ok(env::current_exe()?.with_file_name(format!("{name}.exe")));
+        }
+    }
+    Ok(env::current_exe()?.with_file_name(filename))
+}
+
 pub mod arc_cow;
 #[cfg(feature = "collections")]
 pub mod collections;
