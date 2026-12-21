@@ -81,13 +81,46 @@ pub struct MauiEvent {
     pub reserved: u32,
 }
 
+/// Per-window snapshot. An unmounted view has not yet produced a frame.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct MauiCapabilityState {
+    pub mounted: u32,
+    pub supported: u32,
+    pub pending: u32,
+    pub inactive: u32,
+}
+
+/// Detailed records share the same bounded event stream as MauiEvent.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MauiDetailedEvent {
+    pub event: MauiEvent,
+    pub phase: u32,
+    pub modifiers: u32,
+    pub x: f32,
+    pub y: f32,
+    pub delta: f32,
+    pub key_len: u32,
+    pub key: [u8; 32],
+}
+
+impl From<MauiEvent> for MauiDetailedEvent {
+    fn from(event: MauiEvent) -> Self {
+        Self {
+            event,
+            ..Default::default()
+        }
+    }
+}
 struct Surface {
     id: u64,
     scene: Mutex<Scene>,
-    tx: Sender<MauiEvent>,
-    rx: Receiver<MauiEvent>,
+    tx: Sender<MauiDetailedEvent>,
+    rx: Receiver<MauiDetailedEvent>,
     #[cfg(feature = "view")]
     bound: AtomicBool,
+    capabilities: Mutex<MauiCapabilityState>,
     overflow: AtomicBool,
     redraw: Sender<()>,
     frames: Receiver<()>,
@@ -103,34 +136,45 @@ impl Surface {
     }
 
     fn close(&self) {
+        if let Ok(mut state) = self.capabilities.lock() {
+            *state = MauiCapabilityState::default();
+        }
         self.tx.close();
         self.redraw.close();
     }
 
     fn activate(&self, event: Activation) -> Result<(), Status> {
+        self.publish(event, 1)
+    }
+
+    fn publish(&self, event: Activation, kind: u32) -> Result<(), Status> {
         self.tx
-            .try_send(MauiEvent {
-                window: self.id,
-                revision: event.revision,
-                request: event.request.0.get(),
-                node: event.node.get(),
-                binding: event.binding.get(),
-                kind: 1,
-                reserved: 0,
-            })
+            .try_send(
+                MauiEvent {
+                    window: self.id,
+                    revision: event.revision,
+                    request: event.request.0.get(),
+                    node: event.node.get(),
+                    binding: event.binding.get(),
+                    kind,
+                    reserved: 0,
+                }
+                .into(),
+            )
             .map_err(|err| match err {
                 TrySendError::Full(_) => Status::QueueFull,
                 TrySendError::Closed(_) => Status::Closed,
             })
     }
 
-    fn event(&self, wait: bool) -> Result<MauiEvent, Status> {
+    fn event(&self, wait: bool) -> Result<MauiDetailedEvent, Status> {
         if self.overflow.swap(false, Ordering::AcqRel) {
             return Ok(MauiEvent {
                 window: self.id,
                 kind: 3,
                 ..Default::default()
-            });
+            }
+            .into());
         }
         if wait {
             #[cfg(not(target_family = "wasm"))]
@@ -222,6 +266,7 @@ pub extern "C" fn maui_window_create() -> u64 {
             rx,
             #[cfg(feature = "view")]
             bound: AtomicBool::new(false),
+            capabilities: Default::default(),
             overflow: AtomicBool::new(false),
             redraw,
             frames,
@@ -283,6 +328,44 @@ pub unsafe extern "C" fn maui_window_revision(id: u64, out: *mut u64) -> i32 {
     })
 }
 
+/// Read all masks under one lock so a frame transition cannot mix their values.
+/// # Safety
+/// The result must be an aligned exclusive output location.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn maui_window_capability_state(
+    id: u64,
+    out: *mut MauiCapabilityState,
+) -> i32 {
+    boundary(|| {
+        check_output(out)?;
+        let snapshot = *lookup(id)?
+            .capabilities
+            .lock()
+            .map_err(|_| Status::InternalError)?;
+        // SAFETY: the caller provided an exclusive writable output.
+        unsafe { out.write(snapshot) };
+        Ok(())
+    })
+}
+
+/// Current WindowCapabilities bits. Returns zero until the view is mounted.
+/// # Safety
+/// The output must be aligned, writable and exclusively accessible.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn maui_window_capabilities(id: u64, out: *mut u32) -> i32 {
+    boundary(|| {
+        check_output(out)?;
+        let bits = lookup(id)?
+            .capabilities
+            .lock()
+            .map_err(|_| Status::InternalError)?
+            .supported;
+        // SAFETY: caller provided an exclusive writable u32.
+        unsafe { out.write(bits) };
+        Ok(())
+    })
+}
+
 /// # Safety
 /// `length` must be a writable usize. A non-null `out` must refer to a disjoint,
 /// writable buffer of at least `capacity` bytes. Neither pointer is retained.
@@ -336,6 +419,24 @@ pub unsafe extern "C" fn maui_poll_event(id: u64, out: *mut MauiEvent) -> i32 {
         check_output(out)?;
         let event = lookup(id)?.event(false)?;
         // SAFETY: The caller supplied a valid, exclusive event output.
+        unsafe { out.write(event.event) };
+        Ok(())
+    })
+}
+
+/// Consume one record with keyboard, focus and gesture data.
+/// Set wait to 1 only on a foreign worker thread, or 0 to poll.
+/// # Safety
+/// The result must be an aligned exclusive output location.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn maui_next_event(id: u64, wait: u32, out: *mut MauiDetailedEvent) -> i32 {
+    boundary(|| {
+        check_output(out)?;
+        if wait > 1 {
+            return Err(Status::InvalidArgument);
+        }
+        let event = lookup(id)?.event(wait == 1)?;
+        // SAFETY: the caller retains exclusive access through the wait.
         unsafe { out.write(event) };
         Ok(())
     })
@@ -350,7 +451,7 @@ pub unsafe extern "C" fn maui_wait_event(id: u64, out: *mut MauiEvent) -> i32 {
         check_output(out)?;
         let event = lookup(id)?.event(true)?;
         // SAFETY: The caller retains exclusive access throughout the wait.
-        unsafe { out.write(event) };
+        unsafe { out.write(event.event) };
         Ok(())
     })
 }
