@@ -41,12 +41,16 @@ impl Surface {
         if self.layer.get() != ptr {
             // SAFETY: TVSurface uses CAMetalLayer as its backing layer. MetalRenderer retains it.
             let layer = unsafe { &*ptr.cast::<objc2_quartz_core::CAMetalLayer>() };
-            let renderer = maui_renderer_metal::MetalRenderer::from_layer(
-                maui_renderer_metal::Context::default(),
-                layer,
-                false,
-            )?;
-            self.renderer.replace(Some(renderer));
+            let mut slot = self.renderer.borrow_mut();
+            if let Some(renderer) = slot.as_mut() {
+                renderer.set_view_layer(Some(layer));
+            } else {
+                *slot = Some(maui_renderer_metal::MetalRenderer::from_layer(
+                    maui_renderer_metal::Context::default(),
+                    layer,
+                    false,
+                )?);
+            }
             self.layer.set(ptr);
         }
         if let Some(renderer) = self.renderer.borrow_mut().as_mut() {
@@ -59,9 +63,11 @@ impl Surface {
     }
     pub(super) fn detach(&self) {
         self.layer.set(std::ptr::null_mut());
-        self.renderer.take();
+        if let Some(renderer) = self.renderer.borrow_mut().as_mut() {
+            renderer.set_view_layer(None);
+        }
     }
-    pub(super) fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
+    pub(super) fn sprite_atlas(&self) -> Rc<dyn PlatformAtlas> {
         self.renderer
             .borrow()
             .as_ref()
@@ -69,19 +75,18 @@ impl Surface {
             .sprite_atlas()
             .clone()
     }
-    pub(super) fn draw(&self, scene: &Scene) -> bool {
+    pub(super) fn draw(&self, scene: &Scene) -> DrawOutcome {
         let mut renderer = self.renderer.borrow_mut();
         let Some(renderer) = renderer.as_mut() else {
-            return false;
+            return DrawOutcome::Suspended;
         };
-        renderer.draw(scene);
-        true
+        renderer.draw(scene)
     }
 }
 
 #[cfg(target_os = "watchos")]
 pub(super) struct Surface {
-    atlas: Arc<maui::canvas::Atlas>,
+    atlas: Rc<maui::canvas::Atlas>,
     renderer: RefCell<maui_renderer_coregraphics::Renderer>,
     attached: Cell<bool>,
 }
@@ -89,8 +94,8 @@ pub(super) struct Surface {
 #[cfg(target_os = "watchos")]
 impl Default for Surface {
     fn default() -> Self {
-        let atlas = Arc::default();
-        let renderer = RefCell::new(maui_renderer_coregraphics::Renderer::new(Arc::clone(
+        let atlas = Rc::default();
+        let renderer = RefCell::new(maui_renderer_coregraphics::Renderer::new(Rc::clone(
             &atlas,
         )));
         Self {
@@ -109,18 +114,28 @@ impl Surface {
     pub(super) fn detach(&self) {
         self.attached.set(false);
     }
-    pub(super) fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
+    pub(super) fn sprite_atlas(&self) -> Rc<dyn PlatformAtlas> {
         self.atlas.clone()
     }
-    pub(super) fn draw(&self, scene: &Scene) -> bool {
+    pub(super) fn draw(&self, scene: &Scene) -> DrawOutcome {
+        if !self.is_attached() {
+            return DrawOutcome::Suspended;
+        }
         self.renderer.borrow_mut().draw(scene);
-        true
+        DrawOutcome::Presented
     }
 }
 
 impl Surface {
     pub(super) fn gpu_specs(&self) -> Option<GpuSpecs> {
-        None
+        #[cfg(target_os = "tvos")]
+        {
+            self.renderer.borrow().as_ref().map(|renderer| renderer.gpu_specs())
+        }
+        #[cfg(target_os = "watchos")]
+        {
+            None
+        }
     }
 }
 

@@ -37,6 +37,9 @@ pub mod ohos;
 
 #[doc(hidden)]
 pub mod host;
+mod state;
+use state::FrameChanges;
+
 struct Host {
     // The dispatcher owns a worker pool. Keep it across Activity recreation.
     dispatcher: Arc<Dispatcher>,
@@ -118,7 +121,7 @@ struct Mobile {
     handle: Cell<Option<AnyWindowHandle>>,
     active: Cell<bool>,
     foreground: Cell<bool>,
-    dirty: Cell<bool>,
+    changes: Cell<FrameChanges>,
     pending: RefCell<Vec<PlatformInput>>,
     input_handler: RefCell<Option<PlatformInputHandler>>,
     #[cfg(target_env = "ohos")]
@@ -163,7 +166,10 @@ impl Mobile {
             handle: Cell::new(None),
             active: Cell::new(false),
             foreground: Cell::new(false),
-            dirty: Cell::new(true),
+            changes: Cell::new(FrameChanges {
+                resized: true,
+                redraw: true,
+            }),
             pending: RefCell::default(),
             input_handler: RefCell::default(),
             #[cfg(target_env = "ohos")]
@@ -179,8 +185,8 @@ impl Mobile {
     }
 
     fn resize_surface(&self, metrics: Metrics) {
-        self.display.0.set(metrics);
-        self.dirty.set(true);
+        let resized = self.display.0.replace(metrics) != metrics;
+        FrameChanges::request(&self.changes, resized);
     }
 
     fn phase(&self, phase: AppLifecyclePhase) {
@@ -241,7 +247,7 @@ impl Mobile {
             f(active);
         }
         if changed || focus_changed {
-            self.dirty.set(true);
+            FrameChanges::request(&self.changes, false);
         }
     }
     fn tick(&self) {
@@ -249,9 +255,11 @@ impl Mobile {
         if !self.visible.get() || !self.foreground.get() {
             return;
         }
-        let dirty = self.dirty.replace(false);
+        let changes = self.changes.take();
         let metrics = self.display.0.get();
-        if dirty && let Some(f) = self.resize.borrow_mut().as_mut() {
+        if changes.resized
+            && let Some(f) = self.resize.borrow_mut().as_mut()
+        {
             f(metrics.logical(), metrics.scale)
         }
         let mut events = self.pending.take();
@@ -271,8 +279,8 @@ impl Mobile {
         }
         if let Some(f) = self.frame.borrow_mut().as_mut() {
             f(RequestFrameOptions {
-                force_render: dirty,
-                require_presentation: dirty,
+                force_render: changes.redraw,
+                require_presentation: changes.redraw,
                 ..Default::default()
             });
         }
@@ -490,7 +498,12 @@ impl Platform for Mobile {
     }
     fn restart(&self, _: Option<PathBuf>, _: Vec<OsString>) {}
     fn activate(&self, _: bool) {}
-    fn hide(&self) {}
+    fn prevent_app_nap(&self, _reason: &str) -> ActivityGuard {
+        #[cfg(any(target_os = "watchos", target_os = "tvos"))]
+        return maui_platform_apple::AppleActivity::prevent_app_nap(_reason);
+        #[cfg(not(any(target_os = "watchos", target_os = "tvos")))]
+        ActivityGuard::noop()
+    }
     fn displays(&self) -> Vec<Rc<dyn PlatformDisplay>> {
         vec![self.display.clone()]
     }
@@ -515,7 +528,7 @@ impl Platform for Mobile {
             "a native mobile surface must be attached first"
         );
         if let Some(title) = params.titlebar.and_then(|bar| bar.title) {
-            self.host.title.replace(Some(title.to_string()));
+            self.host.title.set(&title);
             self.host.invalidate();
         }
         self.handle.set(Some(handle));
@@ -620,12 +633,6 @@ impl Platform for Mobile {
         let _ = item;
         Task::ready(Err(ClipboardError::Unavailable))
     }
-    #[cfg(target_env = "ohos")]
-    fn read_from_primary(&self) -> Option<ClipboardItem> {
-        None
-    }
-    #[cfg(target_env = "ohos")]
-    fn write_to_primary(&self, _: ClipboardItem) {}
     fn write_credentials(&self, _: &str, _: &str, _: &[u8]) -> Task<Result<()>> {
         unsupported()
     }
@@ -811,7 +818,7 @@ impl PlatformWindow for MobileWindow {
         }
     }
     fn set_input_handler(&mut self, h: PlatformInputHandler) {
-        if self.0.host.focus.replace(h.focus_id()) != h.focus_id() {
+        if self.0.host.focus.replace(Some(h.focus_id())) != Some(h.focus_id()) {
             self.0.host.next_editor();
         }
         self.0.input_handler.replace(Some(h));
@@ -848,8 +855,11 @@ impl PlatformWindow for MobileWindow {
     fn background_appearance(&self) -> WindowBackgroundAppearance {
         WindowBackgroundAppearance::Opaque
     }
+    fn get_title(&self) -> String {
+        self.0.host.title.get()
+    }
     fn set_title(&mut self, title: &str) {
-        self.0.host.title.replace(Some(title.to_owned()));
+        self.0.host.title.set(title);
         self.0.host.invalidate();
     }
     fn set_background_appearance(&self, _: WindowBackgroundAppearance) {}
@@ -904,18 +914,14 @@ impl PlatformWindow for MobileWindow {
     fn on_should_close(&self, f: Box<dyn FnMut() -> bool>) {
         self.0.should_close.replace(Some(f));
     }
-    fn on_hit_test_window_control(&self, _: Box<dyn FnMut() -> Option<WindowControlArea>>) {}
     fn on_close(&self, f: Box<dyn FnOnce()>) {
         self.0.close.replace(Some(f));
     }
     fn on_appearance_changed(&self, f: Box<dyn FnMut()>) {
         self.0.appearance.replace(Some(f));
     }
-    fn draw(&self, scene: &Scene) {
-        if !self.0.surface.draw(scene) {
-            self.0.dirty.set(true);
-            self.schedule_frame();
-        }
+    fn draw(&self, scene: &Scene) -> DrawOutcome {
+        self.0.surface.draw(scene)
     }
     #[cfg(any(target_os = "android", target_env = "ohos"))]
     fn frame_waker(&self) -> Option<Rc<dyn Fn()>> {
@@ -933,7 +939,7 @@ impl PlatformWindow for MobileWindow {
     fn schedule_frame(&self) {
         apple::invalidate()
     }
-    fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
+    fn sprite_atlas(&self) -> Rc<dyn PlatformAtlas> {
         self.0.surface.sprite_atlas()
     }
     fn is_subpixel_rendering_supported(&self) -> bool {
