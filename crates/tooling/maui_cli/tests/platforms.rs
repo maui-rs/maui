@@ -4,7 +4,7 @@
 )]
 use std::{
     fs,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Output},
 };
 
@@ -26,6 +26,15 @@ fn ok(dir: &Path, args: &[&str]) -> String {
         String::from_utf8_lossy(&output.stderr)
     );
     String::from_utf8(output.stdout).unwrap()
+}
+
+// CI fetches the workspace lockfile. Let Cargo prune it for each standalone
+// app instead of picking newer versions from a partially populated cache.
+fn offline_app(parent: &Path, name: &str) -> PathBuf {
+    let app = parent.join(name);
+    let lock = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../Cargo.lock");
+    fs::copy(lock, app.join("Cargo.lock")).unwrap();
+    app
 }
 
 fn report(app: &Path, platform: &str) -> serde_json::Value {
@@ -175,7 +184,7 @@ fn mp_wechat_and_web_get_distinct_cargo_scopes() {
         &["new", "-t", "plugin", "--platforms=web,mp-wechat", "media"],
     );
     ok(root, &["new", "consumer", "--platforms=web,mp-wechat"]);
-    let app = root.join("consumer");
+    let app = offline_app(root, "consumer");
     for (platform, expected, other) in [
         ("mp-wechat", "supported", "web"),
         ("web", "supported", "mp-wechat"),
@@ -606,7 +615,7 @@ fn builds_real_registrant_with_renames_features_and_conflict_diagnostics() {
         ok(root, &["create", "-t", "plugin", dep]);
     }
     ok(root, &["create", "sample"]);
-    let app = root.join("sample");
+    let app = offline_app(root, "sample");
     // Exercise the generated build script and registrant without linking a GUI.
     let path = app.join("Cargo.toml");
     let manifest = registrant_manifest(&path).replace(
@@ -672,7 +681,7 @@ fn app_builds_only_selected_hosts() {
         &["create", "demo", "--platforms=android,ohos,mp-wechat"],
     );
     assert!(hint.contains("maui run android"), "{hint}");
-    let root = tmp.path().join("demo");
+    let root = offline_app(tmp.path(), "demo");
     for file in [
         "platforms/android/app/build.gradle.kts",
         "platforms/ohos/entry/src/main/module.json5",
@@ -707,7 +716,7 @@ fn mp_wechat_build_is_local_preserves_sources_and_checks_upload_credentials() {
     let tmp = tempfile::tempdir().unwrap();
     let hint = ok(tmp.path(), &["create", "mini", "--platforms=mp-wechat"]);
     assert!(hint.contains("maui build mp-wechat"), "{hint}");
-    let app = tmp.path().join("mini");
+    let app = offline_app(tmp.path(), "mini");
     let host = app.join("platforms/mp-wechat");
     fs::write(host.join("private.key"), "do not copy").unwrap();
     fs::write(host.join("project.private.config.json"), "private").unwrap();
@@ -746,7 +755,7 @@ fn mp_wechat_build_is_local_preserves_sources_and_checks_upload_credentials() {
 fn launch_requires_a_compatible_device_and_format() {
     let tmp = tempfile::tempdir().unwrap();
     ok(tmp.path(), &["create", "demo"]);
-    let app = tmp.path().join("demo");
+    let app = offline_app(tmp.path(), "demo");
     for args in [
         &["run", "android", "--format", "aab"][..],
         &["run", "ios", "--physical"],
@@ -845,7 +854,7 @@ fn federated_defaults_and_renamed_providers_use_the_same_interface() {
         ],
     );
     ok(root, &["new", "sample"]);
-    let app = root.join("sample");
+    let app = offline_app(root, "sample");
     let path = app.join("Cargo.toml");
     let manifest = registrant_manifest(&path).replace(
         "[dependencies]",
@@ -1014,7 +1023,7 @@ fn plugin_workspace_versions_and_publication_order_stay_together() {
 fn unknown_app_platforms_are_rejected_before_export() {
     let tmp = tempfile::tempdir().unwrap();
     ok(tmp.path(), &["new", "sample", "--platforms=mp-wechat"]);
-    let app = tmp.path().join("sample");
+    let app = offline_app(tmp.path(), "sample");
     let manifest = app.join("Cargo.toml");
     fs::write(
         &manifest,
@@ -1123,7 +1132,7 @@ fn mini_program_runs_the_same_render_view_in_separate_windows() {
         tmp.path(),
         &["new", "counter_app", "--platforms=web,mp-wechat"],
     );
-    let app = tmp.path().join("counter_app");
+    let app = offline_app(tmp.path(), "counter_app");
     let host = app.join("platforms/mp-wechat");
     let old = Command::new(env!("CARGO_BIN_EXE_maui"))
         .current_dir(&app)
@@ -1195,7 +1204,7 @@ fn rust_page_receives_async_plugin_replies_and_ignores_late_completion() {
             "phone-info",
         ],
     );
-    let app = tmp.path().join("demo");
+    let app = offline_app(tmp.path(), "demo");
     ok(
         &app,
         &[
@@ -1357,7 +1366,7 @@ async function tap(page) {
 fn builds_main_pages_and_subpackages_without_modifying_user_sources() {
     let tmp = tempfile::tempdir().unwrap();
     ok(tmp.path(), &["new", "shop", "--platforms=mp-wechat"]);
-    let app = tmp.path().join("shop");
+    let app = offline_app(tmp.path(), "shop");
     let host = app.join("platforms/mp-wechat");
     let out = app.join("build/mp-wechat");
     let manifest = host.join("app.json");
@@ -1391,7 +1400,7 @@ fn builds_main_pages_and_subpackages_without_modifying_user_sources() {
 fn mini_program_ci_uses_the_release_export_and_propagates_errors_offline() {
     let tmp = tempfile::tempdir().unwrap();
     ok(tmp.path(), &["new", "delivery", "--platforms=mp-wechat"]);
-    let app = tmp.path().join("delivery");
+    let app = offline_app(tmp.path(), "delivery");
     let sdk = app.join("platforms/mp-wechat/node_modules/miniprogram-ci");
     fs::create_dir_all(&sdk).unwrap();
     fs::write(sdk.join("index.js"), include_str!("mp-wechat-ci.cjs")).unwrap();
@@ -1533,7 +1542,7 @@ fn registration_checks_the_resolved_sdk_for_active_providers_only() {
             "--platforms=android,ios",
         ],
     );
-    let app = root.join("app");
+    let app = offline_app(root, "app");
     let manifest = app.join("Cargo.toml");
     let original = fs::read_to_string(&manifest).unwrap();
     fs::write(
@@ -1607,7 +1616,7 @@ fn harmonyos_plugin_devices_follow_the_package_and_the_provider() {
         ],
     );
     ok(root, &["new", "app", "--platforms=ohos"]);
-    let app = root.join("app");
+    let app = offline_app(root, "app");
     let module = app.join("platforms/ohos/entry/src/main/module.json5");
     let original = fs::read_to_string(&module).unwrap();
     assert!(original.contains("\"2in1\""));
@@ -1681,7 +1690,7 @@ fn native_plugins_keep_their_own_namespace_in_a_different_app() {
             "android",
         ],
     );
-    let app = root.join("notes");
+    let app = offline_app(root, "notes");
     for (name, org, extra, provider) in [
         ("local-time", "dev.clock", &[][..], "local_time"),
         (
