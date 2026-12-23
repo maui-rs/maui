@@ -1,3 +1,7 @@
+## 0.9.7
+
+- The `package` template now includes the `maui` keyword by default.
+
 ## 0.9.6
 
 - Added shared interaction handling for buttons, toggles, choice groups and sliders.
