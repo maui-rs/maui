@@ -1,7 +1,6 @@
 # Workspace
 /target/
 /FORME/
-/plugins/
 
 # Local files and Python caches
 .DS_Store
