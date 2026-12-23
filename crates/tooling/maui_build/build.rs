@@ -10,12 +10,12 @@ fn collect(root: &Path, dir: &Path, code: &mut String) {
         if path.is_dir() {
             collect(root, &path, code)
         } else {
-            let name = path
-                .strip_prefix(root)
-                .unwrap()
-                .to_str()
-                .unwrap()
-                .replace('\\', "/");
+            let mut relative = path.strip_prefix(root).unwrap().to_owned();
+            // Cargo can omit dotfiles from a package. Keep the template name visible.
+            if relative.ends_with("gitignore") {
+                relative.set_file_name(".gitignore");
+            }
+            let name = relative.to_str().unwrap().replace('\\', "/");
             code.push_str(&format!(
                 "({name:?},include_str!({:?})),\n",
                 path.canonicalize().unwrap()
