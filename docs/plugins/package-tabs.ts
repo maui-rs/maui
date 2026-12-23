@@ -52,12 +52,6 @@ export function mountTabs() {
   }
 
   function restore() {
-    if (location.hash === "#readme")
-      history.replaceState(
-        history.state,
-        "",
-        location.pathname + location.search,
-      );
     select(
       Math.max(
         0,

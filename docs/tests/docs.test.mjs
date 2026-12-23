@@ -115,12 +115,6 @@ test("builds the bilingual MAUI book with working chapter links, anchors, snippe
     );
     assert.ok((await readFile(new URL(`.${image}`, dist))).length > 0);
   }
-  for (const href of ["/get-started", "/docs/quick-start"]) {
-    assert.match(
-      await page(href),
-      /<meta[^>]+http-equiv="refresh"[^>]+url=\/docs"/i,
-    );
-  }
 });
 
 test("lists the introductory pages under Getting Started", async () => {
@@ -192,11 +186,6 @@ test("keeps the filterable example catalog and docs in one gallery", async () =>
     );
   }
   assert.ok(html.includes('href="/docs/patterns"'));
-  const old = await readFile(new URL("examples/index.html", dist), "utf8");
-  assert.match(
-    old,
-    /<meta[^>]+http-equiv="refresh"[^>]+url=\/docs\/examples"/i,
-  );
 });
 
 test("indexes both guide languages without including plugin files", async () => {
@@ -270,7 +259,7 @@ test("shares one social card with page-specific metadata across the docs", async
 
   for (const path of paths) {
     const html = await readFile(new URL(path, dist), "utf8");
-    if (/<meta[^>]+http-equiv="refresh"/i.test(html)) continue;
+    assert.doesNotMatch(html, /<meta[^>]+http-equiv="refresh"/i, path);
     const head = html.split("</head>", 1)[0];
     const meta = new Map(
       Array.from(
@@ -537,17 +526,12 @@ test("platform tables share guides and minimum versions, with graphics requireme
       }
     }
     const ios = `/docs/${locale}platforms/ios`;
-    const legacy = await readFile(
-      new URL(`docs/${locale}platforms/ipados/index.html`, dist),
-      "utf8",
-    );
-    assert.ok(legacy.includes(`url=${ios}`));
     const nav = await readFile(
       new URL(`docs/${locale}index.html`, dist),
       "utf8",
     );
     assert.ok(nav.includes(`href="${ios}"`));
-    assert.doesNotMatch(nav, /platforms\/ipados\//);
+    assert.doesNotMatch(nav, /platforms\/ipados\b/);
     const plugins = await readFile(
       new URL(`docs/${locale}extensions/index.html`, dist),
       "utf8",

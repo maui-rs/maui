@@ -13,7 +13,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now maui-plugin-cache
 ```
 
-Use `import /etc/caddy/maui.caddy` as the body of the `maui.rs` site block. It serves the guides, plugin pages and API. The page redirect and `disable_canonical_uris` settings must be applied together to prevent redirect loops.
+Use `import /etc/caddy/maui.caddy` as the body of the `maui.rs` site block. It serves the guides, plugin pages and API. Keep `disable_canonical_uris` enabled so Caddy serves each directory’s `index.html` without adding a trailing slash to the URL.
 
 ```sh
 sudo caddy validate --config /etc/caddy/Caddyfile

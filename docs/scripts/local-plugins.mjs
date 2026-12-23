@@ -1,20 +1,6 @@
 import sirv from "sirv";
 import { request } from "node:http";
 
-// Keep redirects on the current origin and preserve the query string.
-export function redirectPage(req, res) {
-  const { pathname, search } = new URL(req.url, "http://localhost");
-  if (
-    !/^\/(?:docs|zh|plugins|demos|examples|community|get-started)(?:\/[\w-]+)*\/$/.test(
-      pathname,
-    )
-  )
-    return false;
-  res.writeHead(308, { Location: pathname.slice(0, -1) + search });
-  res.end();
-  return true;
-}
-
 // Mirror Caddy's same-origin route. Preview remains usable without the cache.
 export function pluginApi(req, res) {
   if (!req.url?.startsWith("/plugin-api/")) return false;
@@ -57,7 +43,7 @@ export function localPlugins() {
         const docs = sirv("dist", { dev: true });
         const plugins = sirv("dist-plugins", { dev: true });
         server.middlewares.use((req, res, next) => {
-          if (redirectPage(req, res) || pluginApi(req, res)) return;
+          if (pluginApi(req, res)) return;
           if (req.url?.startsWith("/pagefind/")) return docs(req, res, next);
           if (req.url?.startsWith("/plugin-search/"))
             return plugins(req, res, next);

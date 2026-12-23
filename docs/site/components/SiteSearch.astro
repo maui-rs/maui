@@ -200,9 +200,7 @@ const scopes = [
         continue;
 
       const link = document.createElement("a");
-      link.href =
-        pagePath(url.pathname) +
-        (plugin && url.hash === "#readme" ? "" : url.hash);
+      link.href = pagePath(url.pathname) + url.hash;
       link.id = `docs-search-hit-${links.length}`;
       link.role = "option";
       link.tabIndex = -1;

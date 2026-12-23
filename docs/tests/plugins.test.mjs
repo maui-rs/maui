@@ -137,7 +137,7 @@ test("publishes just plugin pages, assets, package metadata and bilingual search
       assert.ok(trend.includes('max="' + (days.length - 1) + '"'));
       assert.doesNotMatch(trend, /NaN|Infinity/);
       assert.ok(page.includes('id="tab-readme" href="' + href + '"'));
-      assert.doesNotMatch(page, /href="#readme"/);
+      assert.ok(page.includes('id="panel-readme"'));
       const ids = ["readme"];
       if ((zh && content?.changelogZh) || content?.changelog)
         ids.push("changelog");

@@ -13,7 +13,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now maui-plugin-cache
 ```
 
-将 `maui.rs` 站点块的内容设为 `import /etc/caddy/maui.caddy`，统一处理文档、插件页和接口。页面重定向和 `disable_canonical_uris` 需要同时生效，避免循环跳转。
+将 `maui.rs` 站点块的内容设为 `import /etc/caddy/maui.caddy`，统一处理文档、插件页和接口。保留 `disable_canonical_uris`，让 Caddy 直接返回目录中的 `index.html`，避免在网址末尾添加 `/`。
 
 ```sh
 sudo caddy validate --config /etc/caddy/Caddyfile
