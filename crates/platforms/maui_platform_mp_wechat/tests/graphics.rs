@@ -4,17 +4,17 @@ mod ui;
 
 use maui_platform_mp_wechat::{Page, Session};
 
-impl Page for ui::Counter {}
+impl Page for ui::AppView {}
 
 #[test]
 fn unchanged_artwork_reuses_textures_after_viewport_resize() {
-    let mut page = Session::<ui::Counter>::default();
+    let mut page = Session::<ui::AppView>::default();
     page.input(2)
         .unwrap()
         .copy_from_slice(&[b'{' as u16, b'}' as u16]);
     page.dispatch(1, 320, 480).unwrap();
 
-    let textures = |page: &Session<ui::Counter>| {
+    let textures = |page: &Session<ui::AppView>| {
         let frame = page.drawing();
         (0..)
             .map_while(|slot| frame.texture(slot))
