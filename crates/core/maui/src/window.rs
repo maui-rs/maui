@@ -868,6 +868,7 @@ pub(crate) struct DeferredDraw {
     current_view: EntityId,
     priority: usize,
     parent_node: DispatchNodeId,
+    a11y_parent: Option<accesskit::NodeId>,
     element_id_stack: ElementIdStack,
     text_style_stack: Vec<TextStyleRefinement>,
     pub(crate) inherited: Vec<crate::ui::Inherited>,
@@ -1360,6 +1361,9 @@ pub struct Window {
     focus_listeners: SingleSubscriberSet<AnyWindowFocusListener>,
     focus_lost_listeners: SingleSubscriberSet<AnyObserver>,
     focus_lost_path: SmallVec<[FocusId; 8]>,
+    modal_stack: Vec<(FocusId, Option<FocusId>)>,
+    app_handles_back: Cell<bool>,
+    overlay_handles_back: bool,
     default_prevented: bool,
     mouse_position: Point<Pixels>,
     mouse_hit_test: HitTest,
@@ -2555,6 +2559,9 @@ impl Window {
             focus_listeners: SingleSubscriberSet::new(),
             focus_lost_listeners: SingleSubscriberSet::new(),
             focus_lost_path: SmallVec::new(),
+            modal_stack: Vec::new(),
+            app_handles_back: Cell::new(false),
+            overlay_handles_back: false,
             default_prevented: true,
             mouse_position,
             mouse_hit_test: HitTest::default(),
@@ -3307,11 +3314,14 @@ impl Window {
 
     /// Let the focused application handle system back through on_back_gesture.
     /// Disable this at the root of a navigation stack to restore the OS default.
+    /// While a dismissible overlay is open, MAUI keeps interception on and remembers this setting.
     pub fn set_back_enabled(&self, enabled: bool) -> bool {
         if !self.supports(crate::WindowCapabilities::BACK_INTERCEPTION) {
             return false;
         }
-        self.platform_window.set_back_enabled(enabled);
+        self.app_handles_back.set(enabled);
+        self.platform_window
+            .set_back_enabled(enabled || self.overlay_handles_back);
         true
     }
 
@@ -4339,6 +4349,11 @@ impl Window {
             .records
             .first_dispatch_node(self.rendered_frame.records.root());
         self.rendered_frame.dispatch_tree.publish(root_dispatch);
+        // Ancestry is only valid after publishing this frame's dispatch tree.
+        let dispatch = &self.rendered_frame.dispatch_tree;
+        self.rendered_frame
+            .tab_stops
+            .restrict_modal(|root, id| dispatch.focus_contains(root, id));
         for dd_id in self.freed_records.deferred_draws.drain(..) {
             self.rendered_frame.deferred_draws.remove(dd_id);
         }
@@ -4647,6 +4662,9 @@ impl Window {
                 tab_stop_count: self.rendered_frame.tab_stops.tab_stop_count(),
             };
             // clear the builder state regardless
+            if let Some(modal) = self.rendered_frame.tab_stops.modal {
+                self.a11y.restrict_modal(modal);
+            }
             let tree_update = self.a11y.end_frame(frame_info);
 
             if should_send_a11y_update {
@@ -4766,6 +4784,9 @@ impl Window {
                         .set_active_node(parent_node);
                     let layout_start = self.text_system.layout_index();
                     let record_id = self.rendered_frame.records.begin_standalone_prepaint();
+                    let parent = self.rendered_frame.deferred_draws[draw_id]
+                        .a11y_parent
+                        .and_then(|id| self.a11y.resume_parent(id));
                     let ((), accessed_entities) = cx.detect_accessed_entities(|cx| {
                         self.with_rendered_view(current_view, |window| {
                             window.with_rem_size(Some(rem_size), |window| {
@@ -4777,6 +4798,9 @@ impl Window {
                             });
                         });
                     });
+                    if let Some(index) = parent {
+                        self.a11y.finish_parent(index);
+                    }
                     self.rendered_frame.records.end_record();
                     let prepaint_layouts = (
                         self.rendered_frame.records.generation(),
@@ -5406,6 +5430,12 @@ impl Window {
         })
     }
 
+    pub(crate) fn register_overlay(&mut self, modal: Option<&FocusHandle>) {
+        self.rendered_frame
+            .records
+            .push_tab_stop(tab_stop::TabStopOperation::Overlay(modal.map(|h| h.id)));
+    }
+
     /// Executes the given closure within the context of a tab group.
     #[inline]
     pub fn with_tab_group<R>(&mut self, index: Option<isize>, f: impl FnOnce(&mut Self) -> R) -> R {
@@ -5443,6 +5473,7 @@ impl Window {
         let draw_id = self.rendered_frame.deferred_draws.insert(DeferredDraw {
             current_view: self.current_view(),
             parent_node,
+            a11y_parent: self.a11y.deferred_parent(),
             element_id_stack: self.element_id_stack.clone(),
             text_style_stack: self.text_style_stack.clone(),
             inherited: self.inherited.clone(),

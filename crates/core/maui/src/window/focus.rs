@@ -284,6 +284,57 @@ impl Window {
         subscription
     }
 
+    // Resolve focus against the published tree, including cached and deferred
+    // children. Store IDs only, so closing a window never retains the opener.
+    fn sync_modal_focus(&mut self, cx: &mut App) {
+        let intercept = self.rendered_frame.tab_stops.overlay_handles_back
+            && self.supports(crate::WindowCapabilities::BACK_INTERCEPTION);
+        if intercept != self.overlay_handles_back {
+            self.overlay_handles_back = intercept;
+            self.platform_window
+                .set_back_enabled(intercept || self.app_handles_back.get());
+        }
+        let active = self.rendered_frame.tab_stops.modal;
+        if !self.focus_enabled || (active.is_none() && self.modal_stack.is_empty()) {
+            return;
+        }
+        let tree = &self.rendered_frame.dispatch_tree;
+        let mut target = self.focus;
+        while let Some(&(last, previous)) = self.modal_stack.last() {
+            if Some(last) == active || (active.is_some() && tree.focusable_node_id(last).is_some())
+            {
+                break;
+            }
+            self.modal_stack.pop();
+            if target.is_none_or(|id| id == last || tree.focusable_node_id(id).is_none()) {
+                target = previous;
+            }
+        }
+        if let Some(root) = active {
+            if self.modal_stack.last().is_none_or(|(id, _)| *id != root) {
+                self.modal_stack.push((root, target));
+            }
+            if target.is_none_or(|id| !tree.focus_contains(root, id)) {
+                target = self
+                    .rendered_frame
+                    .tab_stops
+                    .next(None)
+                    .map(|h| h.id)
+                    .or(Some(root));
+            }
+        }
+        if target != self.focus {
+            if let Some(handle) = target
+                .and_then(|id| cx.focus_handle_for_id(id))
+                .filter(|h| h.is_rendered(self))
+            {
+                self.focus(&handle, cx)
+            } else {
+                self.blur(cx)
+            }
+        }
+    }
+
     pub(super) fn dispatch_focus_events(
         &mut self,
         previous_focus_path: SmallVec<[FocusId; 8]>,
@@ -326,6 +377,7 @@ impl Window {
                 .clone()
                 .retain(|listener| listener(&event, self, cx));
         }
+        self.sync_modal_focus(cx);
         focus_before_listeners
     }
 }

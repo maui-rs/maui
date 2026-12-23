@@ -9,6 +9,7 @@ pub use presentation::{Presentation, Response};
 mod contour;
 pub use contour::{Contour, ContourMorph};
 pub use motion::spring_value;
+mod overlay;
 mod range;
 mod scope;
 mod scroll;
@@ -23,6 +24,7 @@ use crate::{
 };
 pub use controls::{ChoiceGroup, ControlState, Selection, pressable, toggle};
 use layout::EditorLayout;
+pub use overlay::{Dropdown, Modal, ModalPlacement, dropdown};
 pub use range::{RangeControl, ValueRange};
 pub use scroll::Scrollbar;
 use std::ops::Range;
