@@ -253,7 +253,7 @@ jobs:
             "$app/build/mp-wechat"
           fixture="$PWD/crates/platforms/maui_platform_mp_wechat/tests/form"
           form="$RUNNER_TEMP/mp_wechat_form"
-          maui create "$form" --platforms=mp-wechat
+          maui create "$form" --platforms=mp-wechat --empty
           cp "$fixture/ui.rs" "$form/src/ui.rs"
           cp "$fixture/page.rs" "$form/platforms/mp-wechat/wasm/lib.rs"
           cp "$fixture"/{app.json,logo.svg} "$form/platforms/mp-wechat/"
@@ -262,7 +262,7 @@ jobs:
             "$form/build/mp-wechat" form
           PATH="$tools/node_modules/.bin:$PATH" cargo test --locked -p maui_cli --test platforms rust_page_receives_async_plugin_replies_and_ignores_late_completion -- --ignored --exact
           graphics="$RUNNER_TEMP/mp_wechat_graphics"
-          maui create "$graphics" --platforms=mp-wechat
+          maui create "$graphics" --platforms=mp-wechat --empty
           cp crates/platforms/maui_platform_mp_wechat/tests/graphics/ui.rs "$graphics/src/ui.rs"
           (cd "$graphics" && maui build mp-wechat --release)
       - name: Install Trunk and Chromium

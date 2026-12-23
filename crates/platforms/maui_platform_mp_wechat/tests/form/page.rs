@@ -1,8 +1,8 @@
-use crate::ui::Form;
+use crate::RootView;
 use maui::Context;
 use maui_platform::mp_wechat::{self, Event, Host, Navigation, Page};
 
-impl Page for Form {
+impl Page for RootView {
     fn event(&mut self, event: Event, host: &mut Host) {
         match event {
             Event::Loaded { query, .. } => {
@@ -17,7 +17,7 @@ impl Page for Form {
     }
 }
 
-impl Form {
+impl RootView {
     pub(crate) fn navigate(&mut self, cx: &mut Context<Self>) {
         cx.global_mut::<Host>().navigate(if self.detail {
             Navigation::Back
@@ -26,4 +26,4 @@ impl Form {
         });
     }
 }
-mp_wechat::entry!(Form, crate::maui_register_plugins);
+mp_wechat::entry!(RootView, crate::maui_register_plugins);

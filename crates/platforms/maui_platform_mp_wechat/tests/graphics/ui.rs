@@ -6,8 +6,8 @@ use maui::{
 };
 use std::sync::Arc;
 
-pub(crate) struct Counter(Arc<RenderImage>);
-impl Default for Counter {
+pub(crate) struct AppView(Arc<RenderImage>);
+impl Default for AppView {
     fn default() -> Self {
         let pixels = vec![
             0, 64, 240, 255, 224, 96, 0, 255, 12, 168, 50, 255, 14, 45, 197, 255,
@@ -16,7 +16,7 @@ impl Default for Counter {
         Self(Arc::new(RenderImage::from_frames([frame])))
     }
 }
-impl Render for Counter {
+impl Render for AppView {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let image = self.0.clone();
         div()

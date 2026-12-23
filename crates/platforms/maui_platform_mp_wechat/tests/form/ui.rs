@@ -1,14 +1,14 @@
 use maui::{Window, div, prelude::*, px, rgb, ui::input, uniform_list};
 
 #[derive(Default)]
-pub struct Form {
+pub struct AppView {
     pub name: String,
     pub detail: bool,
     pub opened: bool,
     enabled: bool,
 }
 
-impl Render for Form {
+impl Render for AppView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let owner = cx.entity().downgrade();
         let field = input(
