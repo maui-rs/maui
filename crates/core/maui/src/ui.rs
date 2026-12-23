@@ -4,6 +4,7 @@ mod controls;
 mod layout;
 mod range;
 mod scroll;
+mod suggestions;
 use crate::{
     App, Bounds, ClipboardItem, Context, CursorStyle, ElementInputHandler, EntityInputHandler,
     FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Point, TextInputAction,
@@ -15,6 +16,7 @@ use layout::EditorLayout;
 pub use range::{RangeControl, ValueRange};
 pub use scroll::Scrollbar;
 use std::ops::Range;
+pub use suggestions::{ListBoxState, SuggestionMatches, Suggestions};
 use unicode_segmentation::UnicodeSegmentation;
 
 type Edit = Box<dyn Fn(String, &mut App)>;
