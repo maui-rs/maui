@@ -1,7 +1,7 @@
 import Foundation
 
 struct SemanticPeer: Decodable, Identifiable {
-    let id, label, role, value: String
+    let id, label, role, value, description: String
     let x, y, width, height: Double
     let click, focus, disabled: Bool
     let actions: [String]
