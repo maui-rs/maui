@@ -15,6 +15,8 @@
     cursor="{{editor.end}}" selection-start="{{editor.start}}" selection-end="{{editor.end}}"
     maxlength="-1" bindinput="onMauiEdit" bindblur="onMauiBlur" bindconfirm="onMauiConfirm" />
 </block>
-<view wx:for="{{semantics}}" wx:key="id" aria-role="{{item.role}}" aria-label="{{item.label}} {{item.value}}"
+<view wx:for="{{semantics}}" wx:key="id" aria-role="{{item.role}}" aria-label="{{item.label}} {{item.value}} {{item.description}}"
+  aria-checked="{{item.mixed ? 'mixed' : item.checked}}" aria-selected="{{item.selected}}"
+  aria-invalid="{{item.invalid}}" aria-expanded="{{item.expanded}}" aria-disabled="{{item.disabled}}"
   data-node="{{item.id}}" bindtap="onMauiAction"
   style="position:fixed;pointer-events:none;left:{{item.x}}px;top:{{item.y}}px;width:{{item.width}}px;height:{{item.height}}px"/>
