@@ -204,8 +204,8 @@ pub use geometry::{
     turns,
 };
 pub use gestures::{
-    GestureKinds, GestureTuning, NullPlatformGestures, OngoingScroll, PlatformGestures,
-    ScrollPhysics,
+    DragDirection, GestureKinds, GestureTuning, NullPlatformGestures, OngoingScroll,
+    PlatformGestures, ScrollPhysics,
 };
 pub use global::{Global, ReadGlobal, UpdateGlobal};
 pub use image_format::{ClipboardImagePreferences, ImageFormat, ImageFormatIter};

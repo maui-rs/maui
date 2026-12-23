@@ -458,6 +458,35 @@ pub(crate) enum RecognizedTouchGesture {
     LongPress(LongPressEvent),
 }
 
+/// Direction in which a touch gesture may take precedence over scrolling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DragDirection {
+    /// Decreasing horizontal coordinates.
+    Left,
+    /// Increasing horizontal coordinates.
+    Right,
+    /// Decreasing vertical coordinates.
+    Up,
+    /// Increasing vertical coordinates.
+    Down,
+}
+impl DragDirection {
+    fn from_delta(axis: Axis, delta: Point<Pixels>) -> Self {
+        match axis {
+            Axis::Horizontal if delta.x < px(0.) => Self::Left,
+            Axis::Horizontal => Self::Right,
+            Axis::Vertical if delta.y < px(0.) => Self::Up,
+            Axis::Vertical => Self::Down,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DragConstraint {
+    Axis(Axis),
+    Direction(DragDirection),
+}
+
 enum TouchGestureState {
     Idle,
     /// The touch is still within `touch_slop` of where it started: it can
@@ -467,6 +496,7 @@ enum TouchGestureState {
         deadline: Instant,
         long_press_offered: bool,
         touch_drag_offered: bool,
+        drag_axis: Option<DragConstraint>,
     },
     /// The touch exceeded `touch_slop`: it is a pan until it ends, and its
     /// movement flows out as scroll events.
@@ -540,14 +570,12 @@ impl TouchGestureRecognizer {
         }
     }
 
-    pub(crate) fn handle_event(
-        &mut self,
-        event: &TouchEvent,
-    ) -> SmallVec<[RecognizedTouchGesture; 2]> {
+    #[cfg(test)]
+    fn handle_event(&mut self, event: &TouchEvent) -> SmallVec<[RecognizedTouchGesture; 2]> {
         self.handle_event_at(event, Instant::now())
     }
 
-    fn handle_event_at(
+    pub(crate) fn handle_event_at(
         &mut self,
         event: &TouchEvent,
         now: Instant,
@@ -664,6 +692,7 @@ impl TouchGestureRecognizer {
                             deadline: now + self.tuning.long_press_duration,
                             long_press_offered: false,
                             touch_drag_offered: false,
+                            drag_axis: None,
                         };
                     }
                 }
@@ -674,6 +703,7 @@ impl TouchGestureRecognizer {
                     deadline,
                     long_press_offered,
                     touch_drag_offered,
+                    drag_axis,
                 } if touch.id == event.id => {
                     touch.velocity_tracker.push(sampled_at, event.position);
                     touch.last_position = event.position;
@@ -684,6 +714,21 @@ impl TouchGestureRecognizer {
                         // of losing the slop distance.
                         let mut target = event.predicted_position.unwrap_or(event.position);
                         let axis = dominant_axis(accumulated);
+                        if drag_axis == Some(DragConstraint::Axis(axis))
+                            || drag_axis
+                                == Some(DragConstraint::Direction(DragDirection::from_delta(
+                                    axis,
+                                    accumulated,
+                                )))
+                        {
+                            recognized.push(RecognizedTouchGesture::TouchDrag(TouchDragEvent {
+                                phase: TouchPhase::Moved,
+                                start_position: touch.start_position,
+                                position: event.position,
+                            }));
+                            self.state = TouchGestureState::TouchDragging(touch);
+                            return recognized;
+                        }
                         let mut delta = target - touch.start_position;
                         lock_delta_to_axis(&mut delta, axis);
                         touch.last_movement = accumulated;
@@ -706,6 +751,7 @@ impl TouchGestureRecognizer {
                             deadline,
                             long_press_offered,
                             touch_drag_offered,
+                            drag_axis,
                         };
                     }
                 }
@@ -940,7 +986,7 @@ impl TouchGestureRecognizer {
         recognized
     }
 
-    pub(crate) fn pending_long_press(&self) -> Option<(TouchId, Duration)> {
+    pub(crate) fn pending_long_press(&self) -> Option<(TouchId, Instant)> {
         let TouchGestureState::Pending {
             touch,
             deadline,
@@ -950,7 +996,7 @@ impl TouchGestureRecognizer {
         else {
             return None;
         };
-        Some((touch.id, deadline.saturating_duration_since(Instant::now())))
+        Some((touch.id, *deadline))
     }
 
     pub(crate) fn offer_long_press(&mut self, id: TouchId) -> Option<RecognizedTouchGesture> {
@@ -1013,6 +1059,17 @@ impl TouchGestureRecognizer {
         }))
     }
 
+    pub(crate) fn claim_touch_drag(&mut self, axis: DragConstraint) {
+        if let TouchGestureState::Pending {
+            touch_drag_offered: true,
+            drag_axis,
+            ..
+        } = &mut self.state
+        {
+            *drag_axis = Some(axis);
+        }
+    }
+
     pub(crate) fn resolve_touch_drag(&mut self, claimed: bool) {
         if !claimed {
             return;
@@ -1040,11 +1097,7 @@ impl TouchGestureRecognizer {
     /// Advances post-fling momentum by one frame, returning the scroll step
     /// to dispatch, or `None` when no momentum is in progress. The final step
     /// carries [`TouchPhase::Ended`] to close the synthetic scroll stream.
-    pub(crate) fn tick_momentum(&mut self) -> Option<RecognizedTouchGesture> {
-        self.tick_momentum_at(Instant::now())
-    }
-
-    fn tick_momentum_at(&mut self, now: Instant) -> Option<RecognizedTouchGesture> {
+    pub(crate) fn tick_momentum_at(&mut self, now: Instant) -> Option<RecognizedTouchGesture> {
         let momentum = self.momentum.as_mut()?;
         let elapsed = now.duration_since(momentum.started_at);
         let distance = self
