@@ -556,6 +556,12 @@ pub trait Styled: Sized {
         self
     }
 
+    /// Extra horizontal space between shaped clusters, inherited by text elements.
+    fn letter_spacing(mut self, spacing: crate::Pixels) -> Self {
+        self.text_style().letter_spacing = Some(spacing);
+        self
+    }
+
     /// Sets the text size of this element.
     ///
     /// This value cascades to its child elements.
