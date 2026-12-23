@@ -1,4 +1,24 @@
 import sirv from "sirv";
+import { request } from "node:http";
+
+// Mirror Caddy's same-origin route. Preview remains usable without the cache.
+export function pluginApi(req, res) {
+  if (!req.url?.startsWith("/plugin-api/")) return false;
+  const upstream = request(
+    { hostname: "127.0.0.1", port: 4381, method: req.method, path: req.url },
+    (response) => {
+      res.writeHead(response.statusCode, response.headers);
+      response.pipe(res);
+    },
+  );
+  upstream.setTimeout(8500, () => upstream.destroy());
+  upstream.once("error", () => {
+    if (!res.headersSent) res.writeHead(204);
+    res.end();
+  });
+  upstream.end();
+  return true;
+}
 
 // Only the development server combines the two sets of Astro routes.
 export function localPlugins() {
@@ -23,6 +43,7 @@ export function localPlugins() {
         const docs = sirv("dist", { dev: true });
         const plugins = sirv("dist-plugins", { dev: true });
         server.middlewares.use((req, res, next) => {
+          if (pluginApi(req, res)) return;
           if (req.url?.startsWith("/pagefind/")) return docs(req, res, next);
           if (req.url?.startsWith("/plugin-search/"))
             return plugins(req, res, next);

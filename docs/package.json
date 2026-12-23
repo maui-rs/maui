@@ -7,6 +7,7 @@
   },
   "scripts": {
     "dev": "astro dev",
+    "plugins:serve": "python3 -m scripts.cache_plugins",
     "plugins:sync": "python3 scripts/sync_plugins.py",
     "fmt": "prettier --write '{site,plugins}/**/*.{ts,mjs,astro,css}' 'tests/*.mjs' 'scripts/*.mjs' 'astro*.mjs' src/ zh/ README.md",
     "build": "astro build && pagefind --site dist --include-characters _",
