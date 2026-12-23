@@ -1031,6 +1031,23 @@ impl VisualTestContext {
         self.background_executor.run_until_parked();
     }
 
+    /// Send an assistive technology action through the window's platform adapter.
+    pub fn simulate_accessibility_action(
+        &mut self,
+        target: accesskit::NodeId,
+        action: accesskit::Action,
+        data: Option<accesskit::ActionData>,
+    ) {
+        self.platform_window()
+            .simulate_accessibility_action(accesskit::ActionRequest {
+                target_tree: accesskit::TreeId::ROOT,
+                target_node: target,
+                action,
+                data,
+            });
+        self.background_executor.run_until_parked();
+    }
+
     /// Draw an element to the window. Useful for simulating events or actions
     pub fn draw<E>(
         &mut self,

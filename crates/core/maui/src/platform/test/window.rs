@@ -69,6 +69,8 @@ pub(super) struct TestWindowState {
     is_fullscreen: bool,
     scale_factor: f32,
     appearance: WindowAppearance,
+    preferences: crate::SystemPreferences,
+    back: Option<bool>,
     decorations: Decorations,
     external_drag_files: Vec<(PathBuf, bool)>,
     start_external_drag_result: bool,
@@ -152,6 +154,18 @@ impl TestWindow {
         }
     }
 
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn simulate_accessibility_action(&self, request: accesskit::ActionRequest) {
+        let callbacks = self
+            .0
+            .lock()
+            .a11y_callbacks
+            .take()
+            .expect("accessibility not initialized");
+        (callbacks.action)(request);
+        self.0.lock().a11y_callbacks = Some(callbacks);
+    }
+
     pub(crate) fn new(
         handle: AnyWindowHandle,
         params: WindowParams,
@@ -218,6 +232,8 @@ impl TestWindow {
             // Preserve the test platform's historical 2x default.
             scale_factor: 2.0,
             appearance: WindowAppearance::Light,
+            preferences: crate::SystemPreferences::default(),
+            back: None,
             decorations: Decorations::default(),
             external_drag_files: Vec::new(),
             start_external_drag_result: false,
@@ -310,8 +326,9 @@ impl TestWindow {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn simulate_insets_change(&self, insets: WindowInsets) {
+    /// Simulate system bars, safe areas and keyboard occlusion.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn simulate_insets_change(&self, insets: WindowInsets) {
         let callback = {
             let mut state = self.0.lock();
             state.insets = insets.clone();
@@ -427,8 +444,28 @@ impl TestWindow {
 
     #[cfg(test)]
     pub(crate) fn simulate_appearance_change(&self, appearance: WindowAppearance) {
+        self.0.lock().appearance = appearance;
+        self.notify_appearance_changed();
+    }
+
+    /// Simulate a host which can register for system back events.
+    pub fn simulate_back_support(&self, available: bool) {
+        self.0.lock().back = available.then_some(false);
+        self.notify_appearance_changed();
+    }
+    /// Whether the host currently forwards system back to the application.
+    pub fn back_enabled(&self) -> bool {
+        self.0.lock().back == Some(true)
+    }
+
+    /// Simulate live changes to the system locale and accessibility settings.
+    pub fn simulate_preferences_change(&self, preferences: crate::SystemPreferences) {
+        self.0.lock().preferences = preferences;
+        self.notify_appearance_changed();
+    }
+
+    fn notify_appearance_changed(&self) {
         let mut lock = self.0.lock();
-        lock.appearance = appearance;
         let Some(mut callback) = lock.appearance_change_callback.take() else {
             return;
         };
@@ -440,14 +477,8 @@ impl TestWindow {
     /// Changes the window decorations and notifies the application.
     #[cfg(any(test, feature = "test-support"))]
     pub fn simulate_decorations_change(&self, decorations: Decorations) {
-        let mut lock = self.0.lock();
-        lock.decorations = decorations;
-        let Some(mut callback) = lock.appearance_change_callback.take() else {
-            return;
-        };
-        drop(lock);
-        callback();
-        self.0.lock().appearance_change_callback = Some(callback);
+        self.0.lock().decorations = decorations;
+        self.notify_appearance_changed();
     }
 
     /// Returns how many times this window's frame waker has been invoked.
@@ -648,6 +679,23 @@ impl PlatformWindow for TestWindow {
 
     fn scale_factor(&self) -> f32 {
         self.0.lock().scale_factor
+    }
+
+    fn capabilities(&self) -> crate::WindowCapabilities {
+        if self.0.lock().back.is_some() {
+            crate::WindowCapabilities::BACK_INTERCEPTION
+        } else {
+            crate::WindowCapabilities::empty()
+        }
+    }
+    fn set_back_enabled(&self, enabled: bool) {
+        if let Some(back) = &mut self.0.lock().back {
+            *back = enabled
+        }
+    }
+
+    fn system_preferences(&self) -> crate::SystemPreferences {
+        self.0.lock().preferences.clone()
     }
 
     fn appearance(&self) -> WindowAppearance {
