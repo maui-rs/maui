@@ -3,6 +3,7 @@ import { defineConfig, passthroughImageService } from "astro/config";
 // Keep all generated files outside the guide's routes, assets, and search index.
 export default defineConfig({
   srcDir: "./plugins",
+  trailingSlash: "never",
   publicDir: "./plugins/public",
   outDir: "./dist-plugins",
   cacheDir: "./node_modules/.astro-plugins",

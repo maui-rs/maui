@@ -22,7 +22,7 @@ export function chapterSegment(id) {
 
 export function chapterHref(id) {
   const segment = chapterSegment(id);
-  return segment ? `/docs/${segment}/` : "/docs/";
+  return segment ? `/docs/${segment}` : "/docs";
 }
 
 export function parseSummary(markdown, prefix = "") {

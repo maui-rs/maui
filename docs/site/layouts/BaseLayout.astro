@@ -1,7 +1,7 @@
 ---
 import "@/styles/globals.css";
 import Header from "@/components/Header.astro";
-import { isChinese, alternatePath } from "@/lib/locale";
+import { isChinese, alternatePath, pagePath } from "@/lib/locale";
 
 interface Props {
   title?: string;
@@ -13,7 +13,7 @@ const {
   description = "Build native user interfaces in Rust with MAUI.",
 } = Astro.props;
 
-const pageUrl = new URL(Astro.url.pathname, Astro.site);
+const pageUrl = new URL(pagePath(Astro.url.pathname), Astro.site);
 const socialImage = new URL("/og.png", pageUrl).href;
 const zh = isChinese(Astro.url.pathname);
 const socialImageAlt = "MAUI • Native UI in Rust";

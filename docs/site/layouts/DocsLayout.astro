@@ -5,7 +5,7 @@ import ChapterList from "@/components/docs/ChapterList.astro";
 import PageOutline from "@/components/docs/PageOutline.astro";
 import BaseLayout from "./BaseLayout.astro";
 import { docsNavigationGroups } from "@/lib/docs-navigation";
-import { isChinese } from "@/lib/locale";
+import { isChinese, pagePath } from "@/lib/locale";
 
 interface Props {
   title: string;
@@ -14,7 +14,7 @@ interface Props {
 }
 
 const { title, description, outline = [] } = Astro.props;
-const path = Astro.url.pathname;
+const path = pagePath(Astro.url.pathname);
 const zh = isChinese(path);
 const groups = docsNavigationGroups(zh);
 const group = groups.find((g) => g.links.some(({ href }) => href === path));
@@ -31,7 +31,7 @@ const next = links[index + 1];
     </aside>
     <div class="reading-column">
       <div class="crumbs">
-        <a href={zh ? "/docs/zh/" : "/docs/"}>{zh ? "文档" : "Docs"}</a>
+        <a href={zh ? "/docs/zh" : "/docs"}>{zh ? "文档" : "Docs"}</a>
         <ChevronRight size={13} />
         {group?.title}
       </div>

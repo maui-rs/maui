@@ -51,7 +51,7 @@ function syncLanguageLinks() {
   }
 }
 syncLanguageLinks();
-language.addEventListener("toggle", syncLanguageLinks);
+languageTrigger.addEventListener("click", syncLanguageLinks);
 window.addEventListener("hashchange", syncLanguageLinks);
 function closeLanguageMenu(event: Event) {
   if (language.open && !event.composedPath().includes(language))
@@ -66,6 +66,7 @@ language.addEventListener("keydown", (event) => {
   }
   if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
   event.preventDefault();
+  syncLanguageLinks();
   language.open = true;
   const index = options.findIndex((link) => link === document.activeElement);
   const step = event.key === "ArrowDown" ? 1 : -1;

@@ -22,7 +22,7 @@ import { isChinese } from "@/lib/locale";
 import Artwork from "./Artwork.astro";
 
 const zh = isChinese(Astro.url.pathname);
-const docs = zh ? "/docs/zh/" : "/docs/";
+const docs = zh ? "/docs/zh" : "/docs";
 const ohosManifest = readFileSync(
   "../crates/platforms/maui_platform_ohos/Cargo.toml",
   "utf8",
@@ -40,7 +40,7 @@ const description = text(
 );
 const guides = [
   {
-    href: "concepts/overview/",
+    href: "concepts/overview",
     icon: Layers,
     name: text("Core concepts", "核心概念"),
     body: text(
@@ -49,7 +49,7 @@ const guides = [
     ),
   },
   {
-    href: "patterns/",
+    href: "patterns",
     icon: CodeXml,
     name: text("UI patterns", "界面示例"),
     body: text(
@@ -58,7 +58,7 @@ const guides = [
     ),
   },
   {
-    href: "extensions/",
+    href: "extensions",
     icon: Puzzle,
     name: text("Plugins", "插件与服务"),
     body: text(
@@ -73,21 +73,21 @@ const platformGroups = [
   {
     category: null,
     rows: [
-      [Monitor, "Windows", "10+", "Direct3D", "windows/"],
-      [Monitor, "Linux", anyVersion, "X11 / Wayland", "linux/"],
-      [Monitor, "FreeBSD", anyVersion, "X11 / Wayland", "freebsd/"],
-      [Smartphone, "Android", "API 21+", "Vulkan / OpenGL ES", "android/"],
-      [Globe, text("Web", "浏览器"), anyVersion, "WebGPU / WebGL", "web/"],
+      [Monitor, "Windows", "10+", "Direct3D", "windows"],
+      [Monitor, "Linux", anyVersion, "X11 / Wayland", "linux"],
+      [Monitor, "FreeBSD", anyVersion, "X11 / Wayland", "freebsd"],
+      [Smartphone, "Android", "API 21+", "Vulkan / OpenGL ES", "android"],
+      [Globe, text("Web", "浏览器"), anyVersion, "WebGPU / WebGL", "web"],
     ],
   },
   {
     category: "Apple",
     rows: [
-      [Monitor, "macOS", "12.0+", "Metal", "macos/"],
-      [Smartphone, "iOS", "15.0+", "Metal", "ios/"],
-      [Tablet, "iPadOS", "15.0+", "Metal", "ios/"],
-      [Tv, "tvOS", "15.0+", "Metal", "tvos/"],
-      [Watch, "watchOS", "26.0+", "Core Graphics", "watchos/"],
+      [Monitor, "macOS", "12.0+", "Metal", "macos"],
+      [Smartphone, "iOS", "15.0+", "Metal", "ios"],
+      [Tablet, "iPadOS", "15.0+", "Metal", "ios"],
+      [Tv, "tvOS", "15.0+", "Metal", "tvos"],
+      [Watch, "watchOS", "26.0+", "Core Graphics", "watchos"],
     ],
   },
   {
@@ -98,28 +98,28 @@ const platformGroups = [
         text("Phone", "手机"),
         ohosMinimum,
         "Vulkan / OpenGL ES",
-        "harmonyos/",
+        "harmonyos",
       ],
       [
         Tablet,
         text("Tablet", "平板"),
         ohosMinimum,
         "Vulkan / OpenGL ES",
-        "harmonyos/",
+        "harmonyos",
       ],
       [
         Monitor,
         text("PC", "电脑"),
         ohosMinimum,
         "Vulkan / OpenGL ES",
-        "harmonyos/",
+        "harmonyos",
       ],
       [
         Watch,
         text("Smartwatch", "智能手表"),
         `API ${minWatchApi}+`,
         "Vulkan / OpenGL ES",
-        "harmonyos/#wearable",
+        "harmonyos#wearable",
       ],
     ],
   },
@@ -131,7 +131,7 @@ const platformGroups = [
         text("WeChat", "微信"),
         text("Base library 3.7.1+", "基础库 3.7.1+"),
         "WebGL / Canvas 2D",
-        "mp-wechat/",
+        "mp-wechat",
       ],
     ],
   },
@@ -170,7 +170,7 @@ const commands = [
               {text("Get started", "快速开始")}
               <ArrowRight size={18} />
             </a>
-            <a class="action secondary-action" href={docs + "examples/"}>
+            <a class="action secondary-action" href={docs + "/examples"}>
               <BookOpen size={18} />
               {text("Browse examples", "浏览示例")}
             </a>
@@ -190,7 +190,7 @@ const commands = [
           <ChevronRight size={16} />
         </a>
         {demo && (
-          <a class="inline-arrow" href="/demos/counter/">
+          <a class="inline-arrow" href="/demos/counter">
             {text("Try the Rust counter", "试用 Rust 计数器")}
             <ArrowUpRight size={16} />
           </a>
@@ -227,7 +227,7 @@ const commands = [
     </section>
     <section class="guide-cards wrap" aria-label={text("Guides", "开发指南")}>
       {guides.map(({ href, icon: Icon, name, body }) => (
-        <a href={docs + href}>
+        <a href={docs + "/" + href}>
           <>
             <Icon size={31} stroke-width={1.8} />
             <h3>
@@ -267,7 +267,7 @@ const commands = [
                       </th>
                     )}
                     <th scope="row" colspan={category ? undefined : 2}>
-                      <a href={docs + "platforms/" + guide}>
+                      <a href={docs + "/platforms/" + guide}>
                         <Icon size={19} />
                         <span>{label}</span>
                         <ChevronRight class="target-arrow" size={16} />
@@ -286,7 +286,7 @@ const commands = [
     <footer class="wrap">
       <span lang="en">Multi-platform App UI for Rust</span>
       <a href="https://github.com/maui-rs/maui">GitHub</a>
-      <a href={docs + "community/"}>{text("Help", "帮助与反馈")}</a>
+      <a href={docs + "/community"}>{text("Help", "帮助与反馈")}</a>
     </footer>
   </main>
 </BaseLayout>
