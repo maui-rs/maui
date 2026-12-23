@@ -37,9 +37,9 @@ test("publishes just plugin pages, assets, package metadata and bilingual search
     );
   }
   for (const lang of ["en", "zh"]) {
-    const path = lang === "zh" ? "/zh/plugins/" : "/plugins/";
-    const other = lang === "zh" ? "/plugins/" : "/zh/plugins/";
-    const dir = new URL("." + path, dist);
+    const path = lang === "zh" ? "/zh/plugins" : "/plugins";
+    const other = lang === "zh" ? "/plugins" : "/zh/plugins";
+    const dir = new URL("." + path + "/", dist);
     const listing = await readFile(new URL("index.html", dir), "utf8");
     checkHeader(listing, path, other, lang);
     assert.doesNotMatch(
@@ -54,7 +54,7 @@ test("publishes just plugin pages, assets, package metadata and bilingual search
     assert.equal(cards.length, dirs.length);
     assert.deepEqual(
       cards.map(([, href]) => href),
-      catalog.plugins.map(({ name }) => path + name + "/"),
+      catalog.plugins.map(({ name }) => path + "/" + name),
     );
     assert.equal(listing.includes('class="empty-plugins"'), !dirs.length);
     if (cards.length) {
@@ -62,9 +62,9 @@ test("publishes just plugin pages, assets, package metadata and bilingual search
       assert.match(listing, /id="plugin-category"/);
     }
     for (const [i, [, href]] of cards.entries()) {
-      assert.ok(href.startsWith(path));
+      assert.ok(href.startsWith(path + "/"));
       const page = await readFile(
-        new URL("." + href + "index.html", dist),
+        new URL("." + href + "/index.html", dist),
         "utf8",
       );
       const { kind, name, sdk, categories } = catalog.plugins[i];
@@ -94,7 +94,7 @@ test("publishes just plugin pages, assets, package metadata and bilingual search
         );
       }
       assert.ok(
-        page.includes("extensions/#" + (library ? "libraries" : "services")),
+        page.includes("extensions#" + (library ? "libraries" : "services")),
       );
       if (library)
         assert.doesNotMatch(
@@ -136,6 +136,8 @@ test("publishes just plugin pages, assets, package metadata and bilingual search
       assert.ok(trend.includes('type="range"'));
       assert.ok(trend.includes('max="' + (days.length - 1) + '"'));
       assert.doesNotMatch(trend, /NaN|Infinity/);
+      assert.ok(page.includes('id="tab-readme" href="' + href + '"'));
+      assert.doesNotMatch(page, /href="#readme"/);
       const ids = ["readme"];
       if ((zh && content?.changelogZh) || content?.changelog)
         ids.push("changelog");
@@ -167,7 +169,7 @@ test("publishes just plugin pages, assets, package metadata and bilingual search
       if (content?.example) assert.ok(page.includes('data-language="rust"'));
       for (const dep of content?.dependencies ?? []) {
         const link = catalog.plugins.some((p) => p.name === dep)
-          ? path + dep + "/"
+          ? path + "/" + dep
           : "https://crates.io/crates/" + dep;
         assert.ok(page.includes('href="' + link + '"'));
       }

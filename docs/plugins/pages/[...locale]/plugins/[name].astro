@@ -1,4 +1,5 @@
 ---
+import { pagePath } from "@/lib/locale";
 import BaseLayout from "@/layouts/BaseLayout.astro";
 import {
   catalog,
@@ -117,7 +118,10 @@ const recent = plugin.downloadHistory.daily.reduce(
       >
         <span class="tab-indicator glass-selection" aria-hidden="true"></span>
         {sections.map(([key, label]) => (
-          <a id={"tab-" + key} href={"#" + key}>
+          <a
+            id={"tab-" + key}
+            href={key === "readme" ? pagePath(Astro.url.pathname) : "#" + key}
+          >
             {label}
           </a>
         ))}
@@ -169,11 +173,11 @@ const recent = plugin.downloadHistory.daily.reduce(
           </p>
           <pre data-language="toml"><code>{`[dependencies]\n${plugin.name} = "${plugin.version}"`}</code></pre>
           {library ? (
-            <a href={docs + "extensions/#libraries"}>
+            <a href={docs + "extensions#libraries"}>
               {t("Use a Rust library", "使用 Rust 库")}
             </a>
           ) : (
-            <a href={docs + "extensions/#services"}>
+            <a href={docs + "extensions#services"}>
               {t("Use a plugin from Rust", "在 Rust 中调用插件")}
             </a>
           )}
