@@ -1,7 +1,5 @@
 ---
-import { ArrowRight, Download, Package } from "@lucide/astro";
 import BaseLayout from "@/layouts/BaseLayout.astro";
-import PluginIcon from "@plugins/PluginIcon.astro";
 import {
   catalog,
   formatDate,
@@ -17,7 +15,7 @@ export function getStaticPaths() {
 
 const zh = Astro.params.locale === "zh";
 const t = (en: string, cn: string) => (zh ? cn : en);
-const { plugins, updated } = catalog;
+const { plugins } = catalog;
 const base = zh ? "/zh/plugins/" : "/plugins/";
 const docs = zh ? "/docs/zh/" : "/docs/";
 const title = t("Plugins", "插件");
@@ -45,49 +43,55 @@ const ids = [...new Set([...Object.keys(platforms), ...supported])].filter(
         id="plugin-browser"
         aria-label={t("Plugin directory", "插件目录")}
       >
-        <div class="plugin-controls" hidden>
-          <select
-            id="plugin-kind"
-            aria-label={t("Type", "类型")}
-            hidden={kinds.size < 2}
-          >
-            <option value="">{t("All types", "全部类型")}</option>
-            {(["ui", "service"] as const)
-              .filter((kind) => kinds.has(kind))
-              .map((kind) => (
-                <option value={kind}>{kindLabel(kind, zh)}</option>
-              ))}
-          </select>
-          <select
-            id="plugin-platform"
-            aria-label={t("Platform", "平台")}
-            hidden={!ids.length}
-          >
-            <option value="">{t("All platforms", "全部平台")}</option>
-            {ids.map((id) => (
-              <option value={id}>{platformLabel(id, zh)}</option>
-            ))}
-          </select>
-          <select id="plugin-sort" aria-label={t("Sort", "排序")}>
-            <option value="downloads">{t("Most downloads", "下载最多")}</option>
-            <option value="published">
-              {t("Recently updated", "最近更新")}
-            </option>
-            <option value="name">{t("Name", "按名称")}</option>
-          </select>
-        </div>
-        <div class="catalog-meta">
+        <div class="catalog-toolbar">
           <span role="status">
-            {t(`${plugins.length} plugins`, `共 ${plugins.length} 个插件`)}
+            {t(
+              plugins.length === 1 ? "1 plugin" : `${plugins.length} plugins`,
+              `共 ${plugins.length} 个插件`,
+            )}
           </span>
-          {updated && (
-            <span>
-              {t("Updated ", "更新于 ")}
-              <time datetime={updated}>{formatDate(updated, zh)}</time>
-            </span>
-          )}
+          <div class="plugin-controls" hidden>
+            <select
+              class="glass-control"
+              id="plugin-kind"
+              aria-label={t("Type", "类型")}
+              hidden={kinds.size < 2}
+            >
+              <option value="">{t("All types", "全部类型")}</option>
+              {(["ui", "service"] as const)
+                .filter((kind) => kinds.has(kind))
+                .map((kind) => (
+                  <option value={kind}>{kindLabel(kind, zh)}</option>
+                ))}
+            </select>
+            <select
+              class="glass-control"
+              id="plugin-platform"
+              aria-label={t("Platform", "平台")}
+              hidden={!ids.length}
+            >
+              <option value="">{t("All platforms", "全部平台")}</option>
+              {ids.map((id) => (
+                <option value={id}>{platformLabel(id, zh)}</option>
+              ))}
+            </select>
+            <select
+              class="glass-control"
+              hidden={plugins.length < 2}
+              id="plugin-sort"
+              aria-label={t("Sort", "排序")}
+            >
+              <option value="downloads">
+                {t("Most downloads", "下载最多")}
+              </option>
+              <option value="published">
+                {t("Recently updated", "最近更新")}
+              </option>
+              <option value="name">{t("Name", "按名称")}</option>
+            </select>
+          </div>
         </div>
-        <ul class="plugin-grid">
+        <ul class="plugin-list">
           {plugins.map((plugin) => (
             <li
               data-kind={plugin.kind}
@@ -97,29 +101,32 @@ const ids = [...new Set([...Object.keys(platforms), ...supported])].filter(
               data-downloads={plugin.downloads}
             >
               <a class="plugin-card" href={base + plugin.name + "/"}>
-                <div class="card-title">
-                  <PluginIcon name={plugin.name} />
-                  <div>
+                <div class="plugin-summary">
+                  <div class="package-title">
                     <h2>{plugin.name}</h2>
                     <span>{plugin.version}</span>
                   </div>
-                  <ArrowRight size={17} />
+                  {plugin.description && <p>{plugin.description}</p>}
+                  <div class="package-meta">
+                    <time datetime={plugin.published}>
+                      {formatDate(plugin.published, zh)}
+                    </time>
+                    {plugin.publisher && <span>{plugin.publisher}</span>}
+                    {plugin.license && <span>{plugin.license}</span>}
+                  </div>
+                  <div class="plugin-tags">
+                    <span>{kindLabel(plugin.kind, zh)}</span>
+                    {plugin.platforms.map((id) => (
+                      <span>{platformLabel(id, zh)}</span>
+                    ))}
+                  </div>
                 </div>
-                <p>{plugin.description}</p>
-                <div class="plugin-tags">
-                  <span>{kindLabel(plugin.kind, zh)}</span>
-                  {plugin.platforms.map((id) => (
-                    <span>{platformLabel(id, zh)}</span>
-                  ))}
-                </div>
-                <div class="card-stats">
-                  <span>
-                    <Download size={14} />
-                    {number.format(plugin.downloads)}
-                  </span>
-                  <time datetime={plugin.published}>
-                    {formatDate(plugin.published, zh)}
-                  </time>
+                <div class="plugin-downloads">
+                  <strong>{number.format(plugin.downloads)}</strong>
+                  {t(
+                    plugin.downloads === 1 ? "download" : "downloads",
+                    "次下载",
+                  )}
                 </div>
               </a>
             </li>
@@ -128,15 +135,13 @@ const ids = [...new Set([...Object.keys(platforms), ...supported])].filter(
       </section>
     ) : (
       <section class="empty-plugins">
-        <Package size={34} />
         <h2>{t("No plugins yet", "暂无插件")}</h2>
         <div class="install-command code-frame">
           <pre>maui new -t plugin device_info</pre>
           <button class="copy">{t("Copy", "复制")}</button>
         </div>
         <a href={docs + "extensions/#create-plugin"} class="plugin-link">
-          {t("Create your first plugin", "创建第一个插件")}{" "}
-          <ArrowRight size={16} />
+          {t("Create your first plugin", "创建第一个插件")}
         </a>
       </section>
     )}
@@ -151,8 +156,8 @@ const ids = [...new Set([...Object.keys(platforms), ...supported])].filter(
       browser.querySelector<HTMLSelectElement>("#plugin-platform")!;
     const sort = browser.querySelector<HTMLSelectElement>("#plugin-sort")!;
     const status = browser.querySelector("[role=status]")!;
-    const grid = browser.querySelector("ul")!;
-    const cards = Array.from(grid.querySelectorAll("li"), (el) => ({
+    const list = browser.querySelector("ul")!;
+    const cards = Array.from(list.querySelectorAll("li"), (el) => ({
       el,
       platforms: el.dataset.platforms!.split(" "),
     }));
@@ -197,7 +202,7 @@ const ids = [...new Set([...Object.keys(platforms), ...supported])].filter(
         if (sort.value === "name") return a.name!.localeCompare(b.name!);
         return Number(b.downloads) - Number(a.downloads);
       });
-      grid.replaceChildren(...cards.map(({ el }) => el));
+      list.replaceChildren(...cards.map(({ el }) => el));
       update();
     }
     kind.onchange = update;

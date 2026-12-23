@@ -281,6 +281,7 @@ kbd {
   color: var(--secondary);
 }
 .topbar :is(.primary, .tools .tool, .search-trigger),
+.glass-control,
 .secondary-action {
   --highlight: light-dark(#ffffffee, #ffffff25);
   --edge: light-dark(#7087ac2b, #cce1ff2e);
@@ -309,6 +310,7 @@ kbd {
   background: light-dark(#ffffffa6, #ffffff17);
 }
 .nav-indicator,
+.glass-selection,
 .topbar #language[open] summary,
 .drawer-main a[aria-current] {
   color: var(--accent);
@@ -654,6 +656,7 @@ body:has(dialog[open]) {
     --blur: none;
   }
   .topbar :is(.primary, .tools .tool, .search-trigger),
+  .glass-control,
   .secondary-action {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;

@@ -106,23 +106,39 @@ class Registry:
         return read_plugin(archive, name, num)
 
     def versions(self, name):
-        payload = json.loads(self.get(f"{API}/{name}/versions?per_page=10&sort=date"))
-        return [
-            {"number": v["num"], "date": v["created_at"][:10]}
-            for v in payload["versions"]
-            if not v["yanked"] and VERSION.fullmatch(v["num"])
-        ]
+        base = f"{API}/{name}/versions"
+        query = f"?per_page={PAGE}&sort=date"
+        releases = {}
+        while query:
+            payload = json.loads(self.get(base + query))
+            meta = payload["meta"]
+            if not payload["versions"]:
+                raise ValueError(f"Empty release page for {name}")
+            for version in payload["versions"]:
+                num = version["num"]
+                if version["crate"] != name or not VERSION.fullmatch(num) or num in releases:
+                    raise ValueError(f"Invalid or duplicate release for {name}")
+                releases[num] = {
+                    "number": num, "date": version["created_at"][:10],
+                    "rust": version["rust_version"], "downloads": version["downloads"],
+                    "yanked": version["yanked"],
+                }
+            # crates.io uses a seek cursor for releases, not page numbers.
+            query = meta["next_page"]
+            if query is not None and not query.startswith("?"):
+                raise ValueError(f"Invalid release cursor for {name}")
+        if len(releases) != meta["total"]:
+            raise ValueError(f"Incomplete release history for {name}")
+        return list(releases.values())
 
 
-def runtime_dependency(manifest, sdk):
-    # Both types of library may rename their SDK or scope it to a target.
+def runtime_dependencies(manifest):
+    # A dependency may be renamed or scoped to a target.
     for table in [manifest, *manifest.get("target", {}).values()]:
         for key, spec in table.get("dependencies", {}).items():
             if isinstance(spec, str):
                 spec = {"version": spec}
-            if spec.get("package", key) == sdk and not spec.get("optional", False):
-                return spec.get("version")
-    return None
+            yield spec.get("package", key), spec
 
 
 def read_plugin(data, name, num):
@@ -156,17 +172,33 @@ def read_plugin(data, name, num):
                 return None
             if not all(isinstance(p, str) and re.fullmatch("[a-z][a-z0-9-]{0,39}", p) for p in platforms):
                 return None
-            sdk = runtime_dependency(manifest, SERVICE_SDK)
+            sdk_name = SERVICE_SDK
         elif maui.get("kind") == "ui":
             kind = "ui"
             plugin = {}
             platforms = []
-            sdk = runtime_dependency(manifest, UI_SDK)
+            sdk_name = UI_SDK
         else:
             return None
+        dependencies = list(runtime_dependencies(manifest))
+        sdk = next((spec.get("version") for dep, spec in dependencies
+                    if dep == sdk_name and not spec.get("optional")), None)
         if not sdk:
             return None
         readme = package.get("readme", "README.md")
+        readme = readme.removeprefix("./") if isinstance(readme, str) else ""
+        content = {
+            "readmeZh": read(str(Path(readme).parent / "README-ZH.md")) if readme else "",
+            "changelog": read("CHANGELOG.md"),
+            "changelogZh": read("CHANGELOG-ZH.md"),
+            "dependencies": sorted({dep for dep, _ in dependencies if NAME.fullmatch(dep)}),
+        }
+        # Cargo's published manifest includes the paths of packaged example targets.
+        for example in manifest.get("example", []):
+            path = example.get("path", "").removeprefix("./")
+            if path.endswith(".rs") and (source := read(path).strip()):
+                content["example"] = {"path": path, "source": source}
+                break
         providers = {}
         for platform in platforms:
             config = plugin.get(platform)
@@ -179,7 +211,8 @@ def read_plugin(data, name, num):
             "implements": plugin.get("implements") if isinstance(plugin.get("implements"), str) else None,
             "providers": providers,
             "keywords": package.get("keywords", []),
-            "readme": read(readme.removeprefix("./")) if isinstance(readme, str) else "",
+            "readme": read(readme) if readme else "",
+            "content": content,
         }
 
 
@@ -197,19 +230,20 @@ def sync(registry, directory):
     live = set()
     for version, downloads in registry.dependents():
         name, num = version["crate"], version["num"]
-        key = hashlib.sha256(f"2:{name}:{num}:{version['checksum']}".encode()).hexdigest()
+        key = hashlib.sha256(f"3:{name}:{num}:{version['checksum']}".encode()).hexdigest()
         path = cache / f"{key}.json"
         live.add(path)
         if path.exists():
             manifest = json.loads(path.read_text(encoding="utf-8"))
         else:
             manifest = registry.release(version)
-            if manifest:
-                manifest["versions"] = registry.versions(name)
             save(path, manifest)
         if manifest:
             plugins.append({
                 **manifest,
+                # Downloads and yank status can change without a new package.
+                "versions": registry.versions(name),
+                "publisher": (version.get("published_by") or {}).get("login"),
                 "name": name, "version": num, "downloads": downloads,
                 "published": version["created_at"][:10],
                 "description": version["description"] or "",
@@ -244,7 +278,7 @@ def restore_published(directory, fetch):
         if not NAME.fullmatch(name):
             raise ValueError("Invalid published plugin name")
         package = json.loads(fetch(f"packages/{name}.json"))
-        if {k: v for k, v in package.items() if k not in ("readme", "versions")} != summary:
+        if {k: v for k, v in package.items() if k not in ("readme", "versions", "content")} != summary:
             raise ValueError(f"Published plugin metadata changed during download: {name}")
         plugins.append(package)
     save(output, {"updated": updated, "plugins": plugins})

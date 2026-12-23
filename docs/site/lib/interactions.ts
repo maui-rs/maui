@@ -5,7 +5,7 @@ const shine = matchMedia(
 );
 if (shine.matches) {
   for (const item of document.querySelectorAll<HTMLElement>(
-    ".topbar :is(.primary, .primary a, .tools .tool, .search-trigger), .action",
+    ".topbar :is(.primary, .primary a, .tools .tool, .search-trigger), .action, .glass-control",
   )) {
     item.addEventListener("pointermove", (event) => {
       const rect = item.getBoundingClientRect();

@@ -22,6 +22,7 @@ test("plugin READMEs keep code, tables and HTTPS links without loading third-par
   assert.match(html, /<h2>Package<\/h2>/);
   assert.match(html, /href="https:\/\/docs.rs\/example"/);
   assert.match(html, /<table>/);
+  assert.match(html, /data-language="rust"/);
   assert.match(html, /let value = a (?:&#x3C;|&lt;) b;/);
   assert.doesNotMatch(html, /<iframe|<img|example.org/);
 });
