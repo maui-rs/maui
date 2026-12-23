@@ -66,6 +66,24 @@ fn editable_hosts_share_a_single_rust_registration() {
             "{file}"
         );
     }
+    for file in [
+        "ios/Info.plist",
+        "tvos/Info.plist",
+        "watchos/Info.plist",
+        "macos/Info.plist",
+        "windows/AppxManifest.xml",
+    ] {
+        assert!(
+            get(&format!("platforms/{file}")).contains("rs.maui.first-app"),
+            "{file}"
+        );
+    }
+    for file in ["android/app/build.gradle.kts", "ohos/AppScope/app.json5"] {
+        assert!(
+            get(&format!("platforms/{file}")).contains("rs.maui.first_app"),
+            "{file}"
+        );
+    }
     // Hvigor requires a nonzero major for local OHPM modules, even for 0.x apps.
     for module in [
         "oh-package.json5",
@@ -76,14 +94,80 @@ fn editable_hosts_share_a_single_rust_registration() {
         let manifest: serde_json::Value = serde_json::from_str(&data).unwrap();
         assert_eq!(manifest["version"], "1.0.0", "{module}");
     }
-    let kotlin = "platforms/android/app/src/main/kotlin/dev/maui";
+    let kotlin = "platforms/android/app/src/main/kotlin/rs/maui/first_app";
     assert!(get(&format!("{kotlin}/MainActivity.kt")).contains("MainActivity : MauiActivity()"));
     assert!(!root.join(kotlin).join("MauiActivity.kt").exists());
     assert!(
-        get("platforms/android/app/src/main/AndroidManifest.xml").contains("dev.maui.MainActivity")
+        get("platforms/android/app/src/main/AndroidManifest.xml")
+            .contains("rs.maui.first_app.MainActivity")
     );
     assert!(!get("platforms/ohos/entry/src/main/ets/pages/Index.ets").contains("mauiHost.touch"));
     assert!(!root.join("platforms/macos/mod.rs").exists());
+}
+
+#[test]
+fn generated_mobile_ids_start_with_a_letter() {
+    let temp = tempfile::tempdir().unwrap();
+    ok(
+        temp.path(),
+        &["new", "_demo", "--platforms", "android,ohos"],
+    );
+    for file in ["android/app/build.gradle.kts", "ohos/AppScope/app.json5"] {
+        let path = temp.path().join("_demo/platforms").join(file);
+        assert!(
+            fs::read_to_string(path)
+                .unwrap()
+                .contains("rs.maui.app_demo"),
+            "{file}"
+        );
+    }
+}
+
+#[test]
+fn init_adds_missing_platform_gitignores_without_rewriting_existing_rules() {
+    let tmp = tempfile::tempdir().unwrap();
+    ok(tmp.path(), &["new", "demo", "--platforms=web"]);
+    let app = tmp.path().join("demo");
+    let root = app.join(".gitignore");
+    let android = app.join("platforms/android/.gitignore");
+    let wechat = app.join("platforms/mp-wechat/.gitignore");
+    let original = fs::read_to_string(&root).unwrap();
+    for rule in [
+        "node_modules",
+        ".gradle",
+        "oh_modules",
+        ".swiftpm",
+        "project.private",
+        "miniprogram_npm",
+        "tsbuildinfo",
+    ] {
+        assert!(!original.contains(rule), "{rule}");
+    }
+    let custom = format!("{original}\n/local-cache/\n");
+    fs::write(&root, &custom).unwrap();
+    let args = ["platform", "init", "android,mp-wechat"];
+    let preview = ok(&app, &[args[0], args[1], args[2], "--dry-run"]);
+    assert!(
+        preview
+            .replace('\\', "/")
+            .contains("create platforms/android/.gitignore")
+    );
+    assert!(!android.exists() && !wechat.exists());
+    ok(&app, &args);
+    assert!(
+        fs::read_to_string(&android)
+            .unwrap()
+            .contains("/app/build/")
+    );
+    fs::write(&android, "/custom/\n").unwrap();
+    fs::remove_file(&wechat).unwrap();
+    ok(&app, &args);
+    assert_eq!(fs::read_to_string(&android).unwrap(), "/custom/\n");
+    assert_eq!(
+        fs::read_to_string(&wechat).unwrap().trim(),
+        "/node_modules/"
+    );
+    assert_eq!(fs::read_to_string(&root).unwrap(), custom);
 }
 
 #[test]
@@ -268,8 +352,9 @@ fn restore_keeps_custom_android_sources_and_reports_missing_manifests() {
     ok(temp.path(), &["new", "demo", "--platforms=android"]);
     let app = temp.path().join("demo");
     let base = app.join("platforms/android/app/src/main");
-    let launcher = base.join("kotlin/dev/maui/MainActivity.kt");
-    let custom = "package dev.maui\nclass MainActivity : MauiActivity()";
+    let launcher = base.join("kotlin/rs/maui/demo/MainActivity.kt");
+    let custom =
+        "package rs.maui.demo\nimport rs.maui.MauiActivity\nclass MainActivity : MauiActivity()";
     fs::write(&launcher, custom).unwrap();
     let manifest = base.join("AndroidManifest.xml");
     ok(&app, &["platform", "init", "android"]);
@@ -280,7 +365,7 @@ fn restore_keeps_custom_android_sources_and_reports_missing_manifests() {
     assert!(
         fs::read_to_string(&manifest)
             .unwrap()
-            .contains("dev.maui.MainActivity")
+            .contains("rs.maui.demo.MainActivity")
     );
 }
 
@@ -374,4 +459,67 @@ permissions = ["ohos.permission.CAMERA"]
         fs::write(&path, new).unwrap();
         ok(&app, &args);
     }
+}
+
+#[test]
+fn native_identity_is_preserved_when_adding_or_repairing_platforms() {
+    let temp = tempfile::tempdir().unwrap();
+    ok(
+        temp.path(),
+        &[
+            "create",
+            "notes",
+            "--org",
+            "com.example.apps",
+            "--project-name",
+            "pocket_notes",
+            "--description",
+            "Quick notes",
+            "--platform=mp-wechat",
+        ],
+    );
+    let root = temp.path().join("notes");
+    let get = |path: &str| fs::read_to_string(root.join(path)).unwrap();
+    let manifest = get("Cargo.toml").parse::<toml::Table>().unwrap();
+    assert_eq!(manifest["package"]["name"].as_str(), Some("pocket_notes"));
+    assert_eq!(
+        manifest["package"]["description"].as_str(),
+        Some("Quick notes")
+    );
+    assert!(!get("platforms/mp-wechat/project.config.json").contains("com.example"));
+    ok(
+        &root,
+        &[
+            "platform",
+            "init",
+            "macos,ios,tvos,watchos,windows,android,ohos",
+        ],
+    );
+    for platform in ["macos", "ios", "tvos", "watchos"] {
+        assert!(
+            get(&format!("platforms/{platform}/Info.plist"))
+                .contains("com.example.apps.pocket-notes")
+        );
+    }
+    assert!(get("platforms/windows/AppxManifest.xml").contains("com.example.apps.pocket-notes"));
+    assert!(get("platforms/ohos/AppScope/app.json5").contains("com.example.apps.pocket_notes"));
+    let gradle = get("platforms/android/app/build.gradle.kts");
+    assert!(gradle.contains("namespace = \"com.example.apps.pocket_notes\""));
+    assert!(gradle.contains("orElse(\"com.example.apps.pocket_notes\")"));
+    assert!(
+        get("platforms/android/app/src/main/AndroidManifest.xml")
+            .contains("com.example.apps.pocket_notes.MainActivity")
+    );
+    let activity =
+        "platforms/android/app/src/main/kotlin/com/example/apps/pocket_notes/MainActivity.kt";
+    let source = get(activity);
+    assert!(source.starts_with("package com.example.apps.pocket_notes\n"));
+    assert!(source.contains("import rs.maui.MauiActivity"));
+    fs::remove_file(root.join(activity)).unwrap();
+    ok(&root, &["platform", "init", "android"]);
+    assert_eq!(get(activity), source);
+    let cargo = get("Cargo.toml").replace("com.example.apps", "not/a.domain");
+    fs::write(root.join("Cargo.toml"), cargo).unwrap();
+    fails(&root, &["platform", "init", "web"], "reverse domain");
+    assert!(!root.join("platforms/web").exists());
 }

@@ -550,13 +550,23 @@ fn native_host_exports_are_opt_in_and_never_overwrite_an_existing_host() {
             .unwrap()
             .contains("OH_GetSdkApiVersion")
     );
+    assert!(
+        fs::read_to_string(plugin.join("platforms/android/PlatformPlugin.kt"))
+            .unwrap()
+            .starts_with("package rs.maui.plugins.phone_info\n")
+    );
+    assert!(
+        fs::read_to_string(plugin.join("platforms/android/mod.rs"))
+            .unwrap()
+            .contains("Java_rs_maui_plugins_phone_1info_PlatformPlugin_publishLevel")
+    );
     let android = ["plugins", "--platform", "android", "--export", "../android"];
     ok(&plugin, &android);
     let registry = dir.path().join("android/src/main/kotlin/MauiPlugins.kt");
     assert!(
         fs::read_to_string(&registry)
             .unwrap()
-            .contains("dev.maui.pphone_info.PlatformPlugin.attach()")
+            .contains("rs.maui.plugins.phone_info.PlatformPlugin.attach()")
     );
     assert!(!run(&plugin, &android).status.success());
     assert!(registry.is_file());
@@ -1089,7 +1099,7 @@ alt = { path="../replacement", package="replacement" }
         &["plugins", "--platform", "android", "--export", "android"],
     );
     let reg = fs::read_to_string(app.join("android/src/main/kotlin/MauiPlugins.kt")).unwrap();
-    assert!(reg.contains("dev.maui.preplacement.PlatformPlugin.attach()"));
+    assert!(reg.contains("rs.maui.plugins.replacement.PlatformPlugin.attach()"));
     assert!(!reg.contains("phone_android"));
     let matrix: serde_json::Value =
         serde_json::from_str(&ok(&app, &["plugins", "--json"])).unwrap();
@@ -1654,4 +1664,75 @@ fn harmonyos_plugin_devices_follow_the_package_and_the_provider() {
     assert_eq!(report(&app, "ohos")[0]["status"], "supported");
     assert!(ok(&app, &watch_list).contains("unsupported"));
     ok(&app, &watch);
+}
+
+#[test]
+fn native_plugins_keep_their_own_namespace_in_a_different_app() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    ok(
+        root,
+        &[
+            "new",
+            "notes",
+            "--org",
+            "io.consumer",
+            "--platform",
+            "android",
+        ],
+    );
+    let app = root.join("notes");
+    for (name, org, extra, provider) in [
+        ("local-time", "dev.clock", &[][..], "local_time"),
+        (
+            "phone_sdk",
+            "io.vendor",
+            &["--federated"][..],
+            "phone_sdk_android",
+        ),
+    ] {
+        let mut args = vec![
+            "new",
+            name,
+            "-t",
+            "plugin",
+            "--native",
+            "--org",
+            org,
+            "--platform",
+            "android",
+        ];
+        args.extend_from_slice(extra);
+        ok(root, &args);
+        ok(&app, &["add", "--offline", "--path", &format!("../{name}")]);
+        let dir = root.join(name).join("platforms/android");
+        let kotlin = fs::read_to_string(dir.join("PlatformPlugin.kt")).unwrap();
+        assert!(kotlin.starts_with(&format!("package {org}.plugins.{provider}\n")));
+        let symbol = format!(
+            "Java_{}_plugins_{}_PlatformPlugin_publishLevel",
+            org.replace('.', "_"),
+            provider.replace('_', "_1")
+        );
+        assert!(
+            fs::read_to_string(dir.join("mod.rs"))
+                .unwrap()
+                .contains(&symbol)
+        );
+    }
+    ok(
+        &app,
+        &["plugins", "--platform", "android", "--export", "export"],
+    );
+    let registry = fs::read_to_string(app.join("export/src/main/kotlin/MauiPlugins.kt")).unwrap();
+    let rules = fs::read_to_string(app.join("export/consumer-rules.pro")).unwrap();
+    for namespace in [
+        "dev.clock.plugins.local_time",
+        "io.vendor.plugins.phone_sdk_android",
+    ] {
+        assert!(registry.contains(&format!("{namespace}.PlatformPlugin.attach()")));
+        assert!(registry.contains(&format!("{namespace}.PlatformPlugin.detach()")));
+        assert!(rules.contains(&format!("-keep class {namespace}.PlatformPlugin ")));
+    }
+    assert!(!registry.contains("io.consumer"));
+    assert!(!rules.contains("**"));
 }
