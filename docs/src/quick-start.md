@@ -22,6 +22,30 @@ Click the blue button. Each click adds one to the count.
 
 ![The MAUI counter showing zero](../public/images/quick-start.png)
 
+### Choose a project template {#templates}
+
+`maui new` and `maui create` are equivalent. Apps run from the project root. UI packages and plugins come with an app in `example/`.
+
+| Command                           | Project                                                  | Working directory        |
+| --------------------------------- | -------------------------------------------------------- | ------------------------ |
+| `maui new hello_maui`             | Counter app                                              | `cd hello_maui`          |
+| `maui new -e hello_maui`          | Blank app                                                | `cd hello_maui`          |
+| `maui new -t package my_controls` | [Reusable MAUI components](./extensions.md#ui-libraries) | `cd my_controls/example` |
+| `maui new -t plugin device_info`  | [Platform service plugin](./extensions.md)               | `cd device_info/example` |
+
+Run `maui run` from the indicated directory. The `-e` flag is short for `--empty` and only changes the initial view. Use `--no-example` to skip the app for a package or plugin. For a general Rust library, use `cargo new --lib`.
+
+### Set the project name and choose a sample {#create-options}
+
+```sh
+maui new --list-samples
+maui new notes --org com.example --name pocket_notes --description "Quick notes" --platforms android,ios -s uniform_list
+```
+
+`--name` (`--project-name`) sets the Rust crate name. `--description` sets the package description. `--org` sets the [native app ID prefix](./app/platform-projects.md#identity). Both `--platform` and `--platforms` accept a comma-separated list.
+
+Choose `counter`, `hello_world` or `uniform_list` with `-s` (`--sample`). The CLI bundles these samples for offline use. Use either `--empty` or `--sample`.
+
 ## 2. Change the counter {#write-main}
 
 Close the window and open `src/ui.rs`. Change `self.count += 1` to `self.count += 2` in `Counter::increment`, then run `maui run` again. Each click now adds two.

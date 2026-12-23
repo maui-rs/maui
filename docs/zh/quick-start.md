@@ -22,6 +22,30 @@ maui run
 
 ![初始计数为零的 MAUI 窗口](../public/images/quick-start.png)
 
+### 选择项目模板 {#templates}
+
+`maui new` 和 `maui create` 等价。应用在根目录运行，组件库和插件在 `example/` 中运行示例。
+
+| 命令                              | 创建内容                                             | 工作目录                 |
+| --------------------------------- | ---------------------------------------------------- | ------------------------ |
+| `maui new hello_maui`             | 计数器应用                                           | `cd hello_maui`          |
+| `maui new -e hello_maui`          | 空白应用                                             | `cd hello_maui`          |
+| `maui new -t package my_controls` | [可复用的 MAUI 组件库](./extensions.md#ui-libraries) | `cd my_controls/example` |
+| `maui new -t plugin device_info`  | [平台服务插件](./extensions.md)                      | `cd device_info/example` |
+
+进入对应目录后执行 `maui run`。`-e` 是 `--empty` 的简写，只精简初始视图。组件库和插件可加 `--no-example` 跳过示例。普通 Rust 库用 `cargo new --lib` 创建。
+
+### 指定项目名称和示例 {#create-options}
+
+```sh
+maui new --list-samples
+maui new notes --org com.example --name pocket_notes --description "随手记" --platforms android,ios -s uniform_list
+```
+
+`--name`（`--project-name`）指定 Rust 包名，`--description` 设置包描述。`--org` 设置[原生应用标识前缀](./app/platform-projects.md#identity)。`--platform` 和 `--platforms` 等价。
+
+`-s`（`--sample`）可选 `counter`、`hello_world` 或 `uniform_list`。示例随 CLI 安装，可离线创建。`--empty` 和 `--sample` 不能同时使用。
+
 ## 2. 修改计数器 {#write-main}
 
 关闭窗口，打开 `src/ui.rs`。在 `Counter::increment` 中将 `self.count += 1` 改为 `self.count += 2`，再执行 `maui run`。现在每次点击计数加二。

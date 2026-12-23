@@ -23,7 +23,7 @@ maui build android --format aab --release
 
 ## Customize the Android app {#host}
 
-Declare permissions and the launcher in `platforms/android/app/src/main/AndroidManifest.xml`. Under the same directory, edit `kotlin/dev/maui/MainActivity.kt` and call the corresponding `super` method when overriding lifecycle callbacks. MAUI supplies the `MauiActivity` base class at build time. `maui run android` reads the launcher from the APK.
+Declare permissions and the launcher in `platforms/android/app/src/main/AndroidManifest.xml`. Look for `MainActivity.kt` under `kotlin/` using the package path. For example, `maui new notes --org com.example` creates `kotlin/com/example/notes/MainActivity.kt`. Call the corresponding `super` method when overriding lifecycle callbacks. MAUI supplies the `MauiActivity` base class at build time. `maui run android` reads the launcher from the APK.
 
 ## Signing {#signing}
 

@@ -9,6 +9,8 @@ English · [简体中文](../../zh/app/platform-projects.md)
 
 `maui new` and `maui create` generate editable manifests and entry points for your chosen platforms. Edit the shared view in `src/ui.rs` and app initialization in `launch` in `src/lib.rs`. Desktop, iOS, tvOS, watchOS and Web call it from `src/main.rs`. Android and HarmonyOS use native hosts. WeChat has its own page entry point.
 
+Commit `Cargo.lock`, `.cargo/config.toml` and the project files under `platforms/`. The app’s root `.gitignore` excludes `target/`, `build/` and signing files. Platform directories include their own `.gitignore` when needed for local dependencies and build caches.
+
 ## Add a platform or restore missing files {#init}
 
 Preview the changes from the app root, then apply them. The command updates the platform list in `Cargo.toml` and fills in missing files. It keeps existing files. Restored files contain template defaults. Use version control to recover previous edits.
@@ -20,6 +22,14 @@ maui platform check android
 ```
 
 ## Set the name and application ID {#identity}
+
+Use `--org` to set a reverse-domain prefix. The default is `rs.maui`. Supply at least two dot-separated segments. Each must start with an ASCII letter and contain only ASCII letters and digits.
+
+```sh
+maui new pocket_notes --org com.example
+```
+
+Android and HarmonyOS use `com.example.pocket_notes`. Apple platforms and Windows MSIX use `com.example.pocket-notes`. `maui platform init` reads `org` from `Cargo.toml` when adding missing files. To change the packaged ID of an existing app, set `identifier`.
 
 Add optional `name` and `identifier` fields to the existing `[package.metadata.maui]` table. Keep `platforms` and `icon`. Target settings take priority over shared settings. Omit a field to keep the value in the native file.
 
@@ -145,7 +155,7 @@ in code when the platform requires it.
 | Linux                       | `app.desktop`                                               | Rust `launch` and window callbacks                 |
 | FreeBSD                     | `app.desktop`                                               | Rust `launch` and window callbacks                 |
 | iOS / iPadOS, tvOS, watchOS | `Info.plist`, optional `Entitlements.plist` for device IPAs | Subscribe to `cx.on_app_lifecycle` in `launch`     |
-| Android                     | `app/src/main/AndroidManifest.xml`                          | `app/src/main/kotlin/dev/maui/MainActivity.kt`     |
+| Android                     | `app/src/main/AndroidManifest.xml`                          | `app/src/main/kotlin/…/MainActivity.kt`            |
 | HarmonyOS                   | `AppScope/app.json5` and `entry/src/main/module.json5`      | `entry/src/main/ets/entryability/EntryAbility.ets` |
 | Web                         | `index.html`                                                | Page scripts and Rust `launch`                     |
 | WeChat Mini Programs        | `app.json` and `project.config.json`                        | `app.js` and `Page::event` in `wasm/lib.rs`        |
@@ -186,7 +196,7 @@ let options = {
 };
 
 cx.open_window(options, |_, cx| {
-    cx.new(|_| ui::Counter::default())
+    cx.new(|_| RootView::default())
 })
 .detach_and_log_err(cx);
 ```
