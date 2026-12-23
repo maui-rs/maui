@@ -41,6 +41,14 @@ interface EditingValue {
 
 function roleFor(role: string): AccessibilityRoleType {
   switch (role) {
+    case 'menu': return AccessibilityRoleType.MENU
+    case 'menuitem': return AccessibilityRoleType.MENU_ITEM
+    case 'option': return AccessibilityRoleType.OPTION
+    case 'combobox': return AccessibilityRoleType.SELECT
+    case 'dialog': return AccessibilityRoleType.DIALOG
+    case 'progressbar': return AccessibilityRoleType.PROGRESS
+    case 'tablist': return AccessibilityRoleType.TAB_BAR
+    case 'tab':
     case 'button': return AccessibilityRoleType.BUTTON
     case 'img': return AccessibilityRoleType.IMAGE
     case 'link': return AccessibilityRoleType.HYPERLINK
@@ -66,6 +74,7 @@ interface SemanticNode {
   width: number
   height: number
   disabled: boolean
+  description: string
   checked: boolean | null
   selected: boolean | null
   click: boolean
@@ -494,6 +503,9 @@ struct MauiSemanticControl {
       .accessibilityLevel('yes')
       .accessibilityRole(roleFor(this.peer.node.role))
       .accessibilityText(this.peer.node.label + ' ' + this.peer.node.value)
+      .accessibilityDescription(this.peer.node.description)
+      .accessibilityChecked(this.peer.node.checked ?? undefined)
+      .accessibilitySelected(this.peer.node.selected ?? undefined)
       .enabled(!this.peer.node.disabled)
       .onClick(() => {
         if (!this.peer.node.click && !this.peer.node.focus) return
@@ -537,6 +549,7 @@ struct MauiEditor {
           return existing
         })
       }
+      if (!this.controller || !this.area) return
       const edit = state.editor
       if (!edit) {
         if (this.active >= 0) {
@@ -566,8 +579,8 @@ struct MauiEditor {
         this.selectionStart = edit.start
         this.selectionEnd = edit.end
         setTimeout(() => {
-          if (state.session !== this.active) return
-          this.getUIContext().getFocusController().requestFocus('maui-input')
+          if (state.session !== this.active || state.multiline !== this.multiline) return
+          this.getUIContext().getFocusController().requestFocus(this.multiline ? 'maui-textarea' : 'maui-input')
           if (this.multiline) this.area?.setTextSelection(edit.start, edit.end)
           else this.controller?.setTextSelection(edit.start, edit.end)
         }, 0)
@@ -632,9 +645,9 @@ struct MauiEditor {
       ForEach(this.nodes, (peer: SemanticPeer) => {
         MauiSemanticControl({peer: peer})
       }, (peer: SemanticPeer) => peer.node.id)
-      if (this.multiline) {
+      if (this.multiline && this.area) {
         TextArea({text: this.value, controller: this.area})
-          .id('maui-input').width(1).height(1).opacity(0).padding(0)
+          .id('maui-textarea').width(1).height(1).opacity(0).padding(0)
           .enterKeyType(this.action).accessibilityLevel('no').enablePreviewText(true)
           .onChange((value: string, preview?: PreviewText) => this.updateText(value, preview))
           .onTextSelectionChange((start: number, end: number) => this.updateSelection(start, end))
@@ -642,7 +655,7 @@ struct MauiEditor {
           .onSubmit(() => {
             if (this.action !== EnterKeyType.NEW_LINE) this.publish(true)
           })
-      } else {
+      } else if (this.controller) {
         TextInput({text: this.value, controller: this.controller})
           .id('maui-input').width(1).height(1).opacity(0).padding(0)
           .type(this.kind).enterKeyType(this.action).showPasswordIcon(false)
