@@ -435,3 +435,61 @@ fn disabling_a_focused_field_releases_the_editor_and_preserves_text(cx: &mut Tes
     cx.simulate_keystrokes("shift-tab");
     cx.update(|w, cx| assert!(root.read(cx).handles[3].is_focused(w)));
 }
+
+#[maui::test]
+fn editor_reuses_shaping_for_selection_and_invalidates_on_layout_or_content_changes(
+    cx: &mut TestAppContext,
+) {
+    struct Notes {
+        text: String,
+        width: f32,
+        font: f32,
+        tracking: f32,
+        hint: &'static str,
+    }
+    impl Render for Notes {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .w(px(self.width))
+                .h(px(110.))
+                .text_size(px(self.font))
+                .letter_spacing(px(self.tracking))
+                .child(
+                    TextField::new("notes", self.text.clone(), |_, _| {})
+                        .multiline(true)
+                        .placeholder(self.hint),
+                )
+        }
+    }
+    let (root, cx) = cx.add_window_view(|_, _| Notes {
+        text: "Line\n".repeat(1000),
+        width: 300.,
+        font: 16.,
+        tracking: 0.,
+        hint: "Notes",
+    });
+    cx.run_until_parked();
+    let initial = layout::SHAPE_CALLS.get();
+    cx.simulate_click(point(px(33.), px(40.)), Modifiers::none());
+    cx.simulate_keystrokes("right down shift-down ctrl-a");
+    cx.run_until_parked();
+    assert_eq!(layout::SHAPE_CALLS.get(), initial);
+    for change in [
+        (|s: &mut Notes| s.text.replace_range(..4, "Same")) as fn(&mut Notes),
+        |s| s.width = 110.,
+        |s| s.font = 22.,
+        |s| s.tracking = 0.5,
+        |s| s.text.clear(),
+        |s| s.hint = "Title",
+    ] {
+        let before = layout::SHAPE_CALLS.get();
+        cx.update(|_, cx| {
+            root.update(cx, |s, cx| {
+                change(s);
+                cx.notify()
+            })
+        });
+        cx.run_until_parked();
+        assert_eq!(layout::SHAPE_CALLS.get(), before + 1);
+    }
+}

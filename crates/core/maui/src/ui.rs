@@ -592,10 +592,90 @@ impl EntityInputHandler for Field {
     }
 }
 
+/// Colors for the parts of an editor that do not inherit text style.
+#[derive(Clone, Copy, Debug)]
+pub struct TextFieldStyle {
+    /// Insertion caret, selection handles and IME underline.
+    pub accent: crate::Hsla,
+    /// Background of the selected text.
+    pub selection: crate::Hsla,
+    /// Text displayed while the editor is empty.
+    pub placeholder: crate::Hsla,
+}
+impl Default for TextFieldStyle {
+    fn default() -> Self {
+        Self {
+            accent: rgb(0x165de8).into(),
+            selection: rgba(0x165de844).into(),
+            placeholder: rgb(0x888888).into(),
+        }
+    }
+}
+
+/// Names shared by the selection toolbar and its accessibility nodes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EditMenuLabels {
+    /// Select the entire field.
+    pub select_all: &'static str,
+    /// Copy the current selection.
+    pub copy: &'static str,
+    /// Cut the current selection.
+    pub cut: &'static str,
+    /// Paste from the clipboard.
+    pub paste: &'static str,
+}
+impl EditMenuLabels {
+    /// Built-in English actions.
+    pub const ENGLISH: Self = Self {
+        select_all: "Select all",
+        copy: "Copy",
+        cut: "Cut",
+        paste: "Paste",
+    };
+    /// Built-in Chinese actions.
+    pub const CHINESE: Self = Self {
+        select_all: "全选",
+        copy: "复制",
+        cut: "剪切",
+        paste: "粘贴",
+    };
+}
+
+/// An available command in the text selection toolbar. The button already has
+/// its action, accessible name and focus-preserving pointer handler.
+pub struct EditMenuItem {
+    /// Localized command name.
+    pub label: &'static str,
+    /// The unstyled interactive target.
+    pub button: crate::Stateful<crate::Div>,
+}
+
+type EditMenu = Box<dyn FnOnce(Vec<EditMenuItem>) -> crate::AnyElement>;
+
+fn default_edit_menu(items: Vec<EditMenuItem>) -> impl IntoElement {
+    div()
+        .flex()
+        .rounded(px(8.))
+        .bg(rgb(0x232323))
+        .text_color(rgb(0xffffff))
+        .text_size(px(14.))
+        .children(
+            items
+                .into_iter()
+                .map(|item| item.button.px(px(10.)).py(px(12.)).child(item.label)),
+        )
+}
+
 /// A controlled editor with a stable element ID. The edit callback should
 /// update the value supplied by the next render.
 #[derive(crate::IntoElement)]
 pub struct TextField {
+    style: TextFieldStyle,
+    label: Option<crate::SharedString>,
+    description: Option<crate::SharedString>,
+    edit_labels: Option<EditMenuLabels>,
+    invalid: bool,
+    edit_menu: Option<EditMenu>,
     id: crate::ElementId,
     value: String,
     placeholder: String,
@@ -608,6 +688,43 @@ pub struct TextField {
 }
 
 impl TextField {
+    /// Expose a validation failure to assistive technology.
+    pub fn invalid(mut self, invalid: bool) -> Self {
+        self.invalid = invalid;
+        self
+    }
+    /// Override toolbar labels in both the visual and semantic trees.
+    pub fn edit_labels(mut self, labels: EditMenuLabels) -> Self {
+        self.edit_labels = Some(labels);
+        self
+    }
+    /// Change caret, selection and placeholder colors without replacing the editor.
+    pub fn style(mut self, style: TextFieldStyle) -> Self {
+        self.style = style;
+        self
+    }
+
+    /// Set a stable accessible name independent of the placeholder.
+    pub fn label(mut self, label: impl Into<crate::SharedString>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// Describe the field, for example with a validation message.
+    pub fn description(mut self, description: impl Into<crate::SharedString>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    /// Customize the toolbar while retaining command availability and password protection.
+    pub fn edit_menu(
+        mut self,
+        build: impl FnOnce(Vec<EditMenuItem>) -> crate::AnyElement + 'static,
+    ) -> Self {
+        self.edit_menu = Some(Box::new(build));
+        self
+    }
+
     /// Create a single-line field. Size it using its parent container.
     pub fn new(
         id: impl Into<crate::ElementId>,
@@ -618,6 +735,12 @@ impl TextField {
             id: id.into(),
             value,
             edit: Box::new(edit),
+            style: TextFieldStyle::default(),
+            label: None,
+            description: None,
+            edit_labels: None,
+            invalid: false,
+            edit_menu: None,
             placeholder: String::new(),
             configuration: Default::default(),
             focus: None,
@@ -680,10 +803,11 @@ pub fn input(
     edit: impl Fn(String, &mut App) + 'static,
     window: &mut Window,
     cx: &mut App,
-) -> impl IntoElement {
+) -> crate::AnyElement {
     TextField::new(id, value, edit)
         .placeholder(placeholder)
         .render(window, cx)
+        .into_any_element()
 }
 
 /// A controlled field with keyboard, editing and confirmation preferences.
@@ -695,11 +819,12 @@ pub fn input_with_configuration(
     edit: impl Fn(String, &mut App) + 'static,
     window: &mut Window,
     cx: &mut App,
-) -> impl IntoElement {
+) -> crate::AnyElement {
     TextField::new(id, value, edit)
         .placeholder(placeholder)
         .configuration(configuration)
         .render(window, cx)
+        .into_any_element()
 }
 
 impl Field {
@@ -746,6 +871,12 @@ impl RenderOnce for TextField {
             placeholder,
             mut configuration,
             focus: requested_focus,
+            label,
+            description,
+            style,
+            edit_menu,
+            edit_labels,
+            invalid,
             disabled,
             read_only,
             edit,
@@ -818,35 +949,33 @@ impl RenderOnce for TextField {
                 let zh = window
                     .system_preferences()
                     .locale
+                    .as_deref()
                     .is_some_and(|s| s.starts_with("zh"));
+                let labels = edit_labels.unwrap_or(if zh {
+                    EditMenuLabels::CHINESE
+                } else {
+                    EditMenuLabels::ENGLISH
+                });
                 let field = editor.read(cx);
                 let clipboard = window.capability_status(crate::WindowCapabilities::CLIPBOARD)
                     == crate::CapabilityStatus::Available;
                 let copy = clipboard && !field.obscured() && !field.selection().is_empty();
                 let actions = [
-                    ("a", "Select all", "全选", !field.text.is_empty()),
-                    ("c", "Copy", "复制", copy),
-                    ("x", "Cut", "剪切", copy && !field.read_only),
-                    ("v", "Paste", "粘贴", clipboard && !field.read_only),
+                    ("a", labels.select_all, !field.text.is_empty()),
+                    ("c", labels.copy, copy),
+                    ("x", labels.cut, copy && !field.read_only),
+                    ("v", labels.paste, clipboard && !field.read_only),
                 ];
-                let mut menu = div()
-                    .flex()
-                    .rounded(px(8.))
-                    .bg(rgb(0x232323))
-                    .text_color(rgb(0xffffff))
-                    .text_size(px(14.));
-                for (key, en, cn, available) in actions {
+                let mut items = Vec::new();
+                for (key, label, available) in actions {
                     if !available {
                         continue;
                     }
-                    let label = if zh { cn } else { en };
+
                     let action = div()
                         .id(key)
                         .role(accesskit::Role::Button)
                         .aria_label(label)
-                        .child(label)
-                        .px(px(10.))
-                        .py(px(12.))
                         .on_mouse_down(MouseButton::Left, |_, window, cx| {
                             window.prevent_default();
                             cx.stop_propagation();
@@ -863,16 +992,24 @@ impl RenderOnce for TextField {
                             field.command(&stroke, true, window, cx);
                             cx.stop_propagation();
                         }));
-                    menu = menu.child(action);
+                    items.push(EditMenuItem {
+                        label,
+                        button: action,
+                    });
                 }
+                let menu = match edit_menu {
+                    Some(build) => build(items),
+                    None => default_edit_menu(items).into_any_element(),
+                };
                 crate::deferred(
                     crate::anchored()
+                        .within_bounds(window.fully_visible_bounds())
                         .position(at)
                         .anchor(crate::Anchor::BottomLeft)
                         .snap_to_window()
                         .child(menu),
                 )
-                .priority(1)
+                .priority(overlay::OVERLAY_PRIORITY)
             });
         let selection_target = editor.clone();
         let value_target = editor.clone();
@@ -908,8 +1045,13 @@ impl RenderOnce for TextField {
             } else {
                 accesskit::Role::TextInput
             })
-            .aria_label(placeholder.clone())
-            .aria_value(editor.read(cx).display_text())
+            .aria_label(label.unwrap_or_else(|| placeholder.clone().into()))
+            .aria_placeholder(placeholder.clone())
+            .aria_invalid(invalid)
+            .when_some(description, |el, msg| el.aria_description(msg))
+            .when(window.is_a11y_active(), |el| {
+                el.aria_value(editor.read(cx).display_text())
+            })
             .a11y_synthetic_children(move |tree| {
                 let Some((text, anchor, cursor)) = run else {
                     return;
@@ -1024,7 +1166,7 @@ impl RenderOnce for TextField {
                             );
                         }
                         editor.update(cx, |field, cx| {
-                            field.paint(bounds, &placeholder, window, cx)
+                            field.paint(bounds, &placeholder, style, window, cx)
                         });
                         let current = editor.clone();
                         if disabled {
@@ -1077,7 +1219,7 @@ impl RenderOnce for TextField {
                                         position - point(px(4.), px(4.)),
                                         size(px(8.), px(8.)),
                                     ),
-                                    rgb(0x165de8),
+                                    style.accent,
                                 ));
                             }
                             let current = editor.clone();
@@ -1122,3 +1264,4 @@ impl RenderOnce for TextField {
 }
 
 #[cfg(test)]
+mod tests;
