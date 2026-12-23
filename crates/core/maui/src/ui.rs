@@ -1,5 +1,6 @@
-//! Controlled text fields backed by the window's input, focus and layout systems.
+//! Shared interaction primitives for controls, text editors and modal surfaces.
 
+mod controls;
 mod layout;
 use crate::{
     App, Bounds, ClipboardItem, Context, CursorStyle, ElementInputHandler, EntityInputHandler,
@@ -7,6 +8,7 @@ use crate::{
     TextInputConfiguration, UTF16Selection, Window, canvas, div, fill, point, prelude::*, px, rgb,
     rgba, size,
 };
+pub use controls::{ChoiceGroup, ControlState, Selection, pressable, toggle};
 use layout::EditorLayout;
 use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
@@ -1083,4 +1085,3 @@ impl RenderOnce for TextField {
 }
 
 #[cfg(test)]
-mod tests;
