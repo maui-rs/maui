@@ -10,6 +10,10 @@ pub struct SemanticNode {
     pub parent: Option<String>,
     pub actions: Vec<&'static str>,
     pub checked: Option<bool>,
+    pub mixed: bool,
+    pub expanded: Option<bool>,
+    pub description: String,
+    pub invalid: bool,
     pub selected: Option<bool>,
     pub password: bool,
     pub range: Option<[f64; 3]>,
@@ -127,6 +131,22 @@ impl HostSemantics {
                 Role::RadioButton => "radio",
                 Role::Switch => "switch",
                 Role::Slider => "slider",
+                Role::ProgressIndicator => "progressbar",
+                Role::Tab => "tab",
+                Role::TabList => "tablist",
+                Role::Menu => "menu",
+                Role::MenuItem => "menuitem",
+                Role::Dialog => "dialog",
+                Role::Form => "form",
+                Role::Alert => "alert",
+                Role::Tooltip => "tooltip",
+                Role::Status => "status",
+                Role::ComboBox => "combobox",
+                Role::Toolbar => "toolbar",
+                Role::ListBox => "listbox",
+                Role::ListBoxOption => "option",
+                Role::RadioGroup => "radiogroup",
+                Role::Navigation => "navigation",
                 Role::TextInput | Role::PasswordInput | Role::MultilineTextInput => "textbox",
                 Role::Image => "img",
                 Role::Heading => "heading",
@@ -142,6 +162,10 @@ impl HostSemantics {
                 parent: parent.map(|p| p.0.to_string()),
                 password: node.role() == Role::PasswordInput,
                 checked: node.toggled().map(|v| v == accesskit::Toggled::True),
+                mixed: node.toggled() == Some(accesskit::Toggled::Mixed),
+                expanded: node.is_expanded(),
+                invalid: node.invalid().is_some(),
+                description: node.description().unwrap_or_default().into(),
                 selected: node.is_selected(),
                 range: node
                     .numeric_value()
@@ -150,7 +174,13 @@ impl HostSemantics {
                 text_run,
                 role,
                 label: label.into(),
-                value: value.into(),
+                value: if value.is_empty() && node.role() != Role::PasswordInput {
+                    node.numeric_value()
+                        .map(|n| n.to_string())
+                        .unwrap_or_default()
+                } else {
+                    value.into()
+                },
                 click,
                 focus,
                 focused: id == tree.focus,
@@ -290,4 +320,79 @@ fn semantic_actions_are_scoped_to_the_current_frame() {
     assert_eq!(rx.recv().unwrap().action, Action::Focus);
     adapter.activate(false);
     assert!(!adapter.perform(&id.0.to_string(), true));
+}
+
+#[test]
+fn host_text_and_range_actions_follow_the_active_frame() {
+    use accesskit::*;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut adapter = HostSemantics::default();
+    adapter.init(
+        A11yCallbacks {
+            activation: Box::new(|| None),
+            action: Box::new(move |a| tx.send(a).unwrap()),
+            deactivation: Box::new(|| {}),
+        },
+        true,
+    );
+    let frame = |invalid: bool| {
+        let mut root = Node::new(Role::Group);
+        root.set_children([NodeId(2), NodeId(4), NodeId(5)]);
+        let mut field = Node::new(Role::TextInput);
+        field.set_bounds(Rect::new(0., 0., 100., 50.));
+        field.set_label("Name");
+        field.set_value("a🌿b");
+        field.set_children([NodeId(3)]);
+        field.add_action(Action::SetTextSelection);
+        if invalid {
+            field.set_invalid(Invalid::True);
+            field.set_description("Already used");
+        }
+        let mut slider = Node::new(Role::Slider);
+        slider.set_bounds(Rect::new(0., 50., 100., 100.));
+        slider.set_min_numeric_value(0.);
+        slider.set_numeric_value(3.);
+        slider.set_max_numeric_value(10.);
+        slider.add_action(Action::Increment);
+        slider.add_action(Action::SetValue);
+        let mut disabled = Node::new(Role::Button);
+        disabled.set_bounds(Rect::new(0., 100., 100., 150.));
+        disabled.add_action(Action::Click);
+        disabled.set_disabled();
+        TreeUpdate {
+            tree_id: TreeId::ROOT,
+            tree: Some(TreeInfo::new(NodeId(1))),
+            nodes: vec![
+                (NodeId(1), root),
+                (NodeId(2), field),
+                (NodeId(3), Node::new(Role::TextRun)),
+                (NodeId(4), slider),
+                (NodeId(5), disabled),
+            ],
+            focus: NodeId(2),
+        }
+    };
+    assert!(adapter.update(frame(true), 2.));
+    let nodes = adapter.changed().unwrap();
+    assert!(nodes[0].invalid && nodes[0].focused);
+    assert_eq!(nodes[0].description, "Already used");
+    assert_eq!(nodes[1].range, Some([0., 3., 10.]));
+    assert!(!adapter.perform("5", false));
+    assert!(!adapter.dispatch("2", "select", None, Some([1, 2])));
+    assert!(adapter.dispatch("2", "select", None, Some([1, 3])));
+    let Some(ActionData::SetTextSelection(sel)) = rx.try_recv().unwrap().data else {
+        panic!()
+    };
+    assert_eq!(
+        (sel.anchor.character_index, sel.focus.character_index),
+        (1, 2)
+    );
+    assert!(!adapter.dispatch("4", "setValue", Some("NaN"), None));
+    assert!(adapter.dispatch("4", "increment", None, None));
+    assert_eq!(rx.try_recv().unwrap().action, Action::Increment);
+    assert!(!adapter.update(frame(true), 2.));
+    assert!(adapter.changed().is_none());
+    assert!(adapter.update(frame(false), 2.));
+    let node = &adapter.changed().unwrap()[0];
+    assert!(!node.invalid && node.description.is_empty());
 }
