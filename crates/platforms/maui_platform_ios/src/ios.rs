@@ -1,5 +1,6 @@
 //! UIKit-backed implementation details for the iOS MAUI platform.
 
+mod accessibility;
 mod application;
 mod display;
 mod events;
