@@ -2895,8 +2895,10 @@ impl Interactivity {
                                 let is_activation_key = (stroke.key.eq("enter")
                                     || stroke.key.eq("space"))
                                     && !stroke.modifiers.modified();
-                                *pending_keyboard_down.borrow_mut() =
-                                    is_activation_key.then_some(window.focus_generation());
+                                let next = is_activation_key.then_some(window.focus_generation());
+                                if pending_keyboard_down.replace(next) != next {
+                                    window.refresh();
+                                }
                             }
                         }
                     });
@@ -2925,6 +2927,7 @@ impl Interactivity {
                                         return;
                                     }
 
+                                    window.refresh();
                                     let click_event = ClickEvent::Keyboard(KeyboardClickEvent {
                                         button,
                                         bounds: hitbox.bounds,
