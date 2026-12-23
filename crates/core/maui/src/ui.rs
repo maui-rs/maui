@@ -163,6 +163,25 @@ impl Field {
             cx.notify();
         }
         if self.marked.is_some() {
+            // The input method owns its candidate list. Keep these strokes out
+            // of parent menus and dialogs without cancelling native handling.
+            if matches!(
+                k.key.as_str(),
+                "left"
+                    | "right"
+                    | "up"
+                    | "down"
+                    | "escape"
+                    | "home"
+                    | "end"
+                    | "pageup"
+                    | "pagedown"
+                    | "space"
+                    | "enter"
+                    | "tab"
+            ) {
+                cx.stop_propagation();
+            }
             return;
         }
         if !matches!(k.key.as_str(), "up" | "down") {
