@@ -3,6 +3,7 @@
 mod controls;
 mod layout;
 mod range;
+mod scroll;
 use crate::{
     App, Bounds, ClipboardItem, Context, CursorStyle, ElementInputHandler, EntityInputHandler,
     FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Point, TextInputAction,
@@ -12,6 +13,7 @@ use crate::{
 pub use controls::{ChoiceGroup, ControlState, Selection, pressable, toggle};
 use layout::EditorLayout;
 pub use range::{RangeControl, ValueRange};
+pub use scroll::Scrollbar;
 use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
 
