@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 export interface Plugin {
+  kind: "ui" | "service";
   name: string;
   version: string;
   published: string;
@@ -43,6 +44,11 @@ for (const { name } of catalog.plugins) {
   if (!/^[a-zA-Z0-9_][a-zA-Z0-9_-]*$/.test(name) || names.has(name))
     throw new Error("Invalid or duplicate plugin name in catalog");
   names.add(name);
+}
+
+export function kindLabel(kind: Plugin["kind"], zh: boolean) {
+  if (kind === "ui") return zh ? "UI 组件库" : "UI library";
+  return zh ? "平台插件" : "Platform plugin";
 }
 
 export const platforms = {
