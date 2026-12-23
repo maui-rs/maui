@@ -20,7 +20,7 @@ test("publishes just plugin pages, assets, package metadata and bilingual search
   const catalog = await json("plugin-data/catalog.json");
   const index = await json("plugin-search/pagefind-entry.json");
   for (const summary of catalog.plugins) {
-    const { readme, versions, ...details } = await json(
+    const { readme, versions, content, ...details } = await json(
       "plugin-data/packages/" + summary.name + ".json",
     );
     assert.deepEqual(details, summary);

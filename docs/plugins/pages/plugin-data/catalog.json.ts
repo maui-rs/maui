@@ -4,6 +4,8 @@ import { catalog } from "@plugins/plugins";
 export function GET() {
   return Response.json({
     updated: catalog.updated,
-    plugins: catalog.plugins.map(({ readme, versions, ...summary }) => summary),
+    plugins: catalog.plugins.map(
+      ({ readme, versions, content, ...summary }) => summary,
+    ),
   });
 }

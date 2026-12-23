@@ -11,7 +11,8 @@ from urllib.error import HTTPError
 from scripts import sync_plugins as index
 
 
-def package(name="phone_info", dependencies='[dependencies]\nmaui_plugin = ">=0.9.1"', plugin=True):
+def package(name="phone_info", dependencies='[dependencies]\nmaui_plugin = ">=0.9.1"', plugin=True,
+            extra_files=None):
     manifest = f"""
 [package]
 name = "{name}"
@@ -27,6 +28,7 @@ platforms = ["ios","ohos","mp-wechat"]
 default-package = "phone_ios"
 """
     files = {"Cargo.toml": manifest, "docs/README.md": "# Phone information"}
+    files.update(extra_files or {})
     data = io.BytesIO()
     with tarfile.open(fileobj=data, mode="w:gz") as archive:
         for path, text in files.items():
@@ -40,7 +42,7 @@ default-package = "phone_ios"
 def version(name, id, archive):
     return dict(id=id, crate=name, num="1.0.0", yanked=False, has_lib=True,
                 checksum=hashlib.sha256(archive).hexdigest(), created_at="2026-10-01T12:00:00Z",
-                description="Example plugin", license="MIT", rust_version=None,
+                description="Example plugin", license="MIT", rust_version=None, downloads=5,
                 homepage=None, repository=None, documentation=None)
 
 
@@ -53,7 +55,54 @@ def page(versions, total, sdk="maui_plugin"):
     )).encode()
 
 
+def history(versions, total=1, cursor=None):
+    return json.dumps({"versions": versions, "meta": {"total": total, "next_page": cursor}}).encode()
+
+
 class PluginDiscovery(unittest.TestCase):
+    def test_reads_packaged_docs_examples_and_dependencies(self):
+        data = package(dependencies="""[dependencies]
+maui_plugin = "1"
+alias = { package = "serde", version = "1" }
+[dev-dependencies]
+test_helper = "2"
+[target.'cfg(unix)'.dependencies]
+serde = "1"
+[[example]]
+name = "demo"
+path = "./examples/demo.rs"
+""", extra_files={
+            "docs/README-ZH.md": "# 手机信息",
+            "CHANGELOG.md": "# Release notes",
+            "CHANGELOG-ZH.md": "# 变更记录",
+            "examples/demo.rs": "fn main() {}",
+        })
+        entry = index.read_plugin(data, "phone_info", "1.0.0")
+        self.assertEqual(entry["content"], {
+            "readmeZh": "# 手机信息", "changelog": "# Release notes",
+            "changelogZh": "# 变更记录", "dependencies": ["maui_plugin", "serde"],
+            "example": {"path": "examples/demo.rs", "source": "fn main() {}"},
+        })
+
+    def test_release_history_follows_seek_cursors_and_marks_yanks(self):
+        client = index.Registry()
+        first = version("widgets", 2, package())
+        previous = dict(first, num="0.9.0", id=1, yanked=True, rust_version="1.85")
+        cursor = "?per_page=100&sort=date&seek=abc"
+        client.get = Mock(side_effect=[history([first], 2, cursor), history([previous], 2)])
+        releases = client.versions("widgets")
+        client.get.assert_called_with(f"{index.API}/widgets/versions{cursor}")
+        self.assertEqual([r["number"] for r in releases], ["1.0.0", "0.9.0"])
+        self.assertTrue(releases[1]["yanked"])
+        self.assertEqual(releases[1]["rust"], "1.85")
+        for pages in [
+            [history([first], 2)], [history([])], [history([first], 2, "https://example.org")],
+            [history([first], 2, cursor), history([first], 2)],
+        ]:
+            client.get = Mock(side_effect=pages)
+            with self.assertRaises(ValueError):
+                client.versions("widgets")
+
     def test_requires_plugin_declaration_and_direct_runtime_dependency(self):
         for manifest in [
             package(plugin=False),
@@ -128,11 +177,11 @@ version = "^0.9.1"
             f"{index.API}/maui_plugin/reverse_dependencies?page=2&per_page=2": page([third, first], 4),
             f"{index.API}/maui/reverse_dependencies?page=1&per_page=2": page([first, widgets], 2, "maui"),
             "https://static.crates.io/crates/widgets/widgets-1.0.0.crate": ui,
-            f"{index.API}/widgets/versions?per_page=10&sort=date":
-                json.dumps({"versions": [widgets]}).encode(),
+            f"{index.API}/widgets/versions?per_page=2&sort=date":
+                history([widgets]),
             "https://static.crates.io/crates/phone_info/phone_info-1.0.0.crate": data,
-            f"{index.API}/phone_info/versions?per_page=10&sort=date":
-                json.dumps({"versions": [first, third]}).encode(),
+            f"{index.API}/phone_info/versions?per_page=2&sort=date":
+                history([first]),
         }
         client = index.Registry()
         client.get = Mock(side_effect=payloads.__getitem__)
@@ -143,11 +192,17 @@ version = "^0.9.1"
             self.assertEqual([(p["name"], p["kind"], p["sdk"]) for p in items],
                              [("widgets", "ui", "2"), ("phone_info", "service", "1")])
             self.assertEqual(items[1]["downloads"], 10)
-            self.assertEqual(items[1]["versions"], [{"number":"1.0.0", "date":"2026-10-01"}])
+            self.assertEqual(items[1]["versions"][0]["downloads"], 5)
             self.assertEqual(client.get.call_count, len(payloads))
             client.get.reset_mock()
+            payloads[f"{index.API}/phone_info/versions?per_page=2&sort=date"] = history([
+                dict(first, downloads=12)
+            ])
             index.sync(client, path)
-            self.assertEqual(client.get.call_count, 3)
+            refreshed = json.loads((path / "catalog.json").read_text())["plugins"]
+            self.assertEqual(refreshed[1]["versions"][0]["downloads"], 12)
+            self.assertEqual(client.get.call_count, 5)
+            self.assertTrue(all(not call.args[0].endswith(".crate") for call in client.get.call_args_list))
 
     def test_unpublished_sdk_is_not_an_outage(self):
         client = index.Registry()
@@ -198,7 +253,7 @@ version = "^0.9.1"
 
     def test_rebuild_reuses_exact_published_data_or_keeps_previous_snapshot(self):
         summary = {"name": "phone_info", "version": "1.0.0"}
-        details = dict(summary, readme="# Phone", versions=[])
+        details = dict(summary, readme="# Phone", versions=[], content={"changelog": "Release"})
         manifest = {"updated": "2026-10-01T12:00:00Z", "plugins": [summary]}
         files = {"catalog.json": manifest, "packages/phone_info.json": details}
         fetch = Mock(side_effect=lambda path: json.dumps(files[path]))

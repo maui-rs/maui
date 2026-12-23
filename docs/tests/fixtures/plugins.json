@@ -21,11 +21,17 @@
       "versions": [
         {
           "number": "1.0.0",
-          "date": "2026-10-01"
+          "date": "2026-10-01",
+          "downloads": 34000,
+          "rust": "1.95",
+          "yanked": false
         },
         {
           "number": "0.9.1",
-          "date": "2026-06-12"
+          "date": "2026-06-12",
+          "downloads": 12,
+          "rust": null,
+          "yanked": true
         }
       ],
       "name": "phone_info",
@@ -37,7 +43,22 @@
       "rust": "1.95",
       "repository": "https://example.org",
       "homepage": null,
-      "documentation": null
+      "documentation": null,
+      "publisher": "maindev",
+      "content": {
+        "readmeZh": "# 设备信息\n\n读取设备信息。",
+        "changelog": "## 1.0.0\n\nAdded support for Android.",
+        "changelogZh": "## 1.0.0\n\n支持 Android。",
+        "dependencies": [
+          "demo_controls",
+          "maui_plugin",
+          "serde"
+        ],
+        "example": {
+          "path": "examples/info.rs",
+          "source": "fn main() {\n    println!(\"<example>\");\n}"
+        }
+      }
     },
     {
       "kind": "ui",

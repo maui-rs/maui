@@ -14,7 +14,21 @@ export interface Plugin {
   providers: Record<string, string>;
   keywords: string[];
   readme: string;
-  versions: { number: string; date: string }[];
+  publisher?: string | null;
+  content?: {
+    readmeZh?: string;
+    changelog?: string;
+    changelogZh?: string;
+    dependencies: string[];
+    example?: { path: string; source: string };
+  };
+  versions: {
+    number: string;
+    date: string;
+    rust?: string | null;
+    downloads?: number;
+    yanked?: boolean;
+  }[];
   license: string | null;
   rust: string | null;
   repository: string | null;
@@ -84,4 +98,10 @@ export function formatDate(value: string, zh: boolean) {
     dateStyle: "medium",
     timeZone: "UTC",
   }).format(new Date(value));
+}
+
+export function packageLink(name: string, zh: boolean) {
+  return names.has(name)
+    ? (zh ? "/zh/plugins/" : "/plugins/") + name + "/"
+    : "https://crates.io/crates/" + encodeURIComponent(name);
 }
