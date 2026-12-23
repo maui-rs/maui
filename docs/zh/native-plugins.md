@@ -26,9 +26,11 @@ maui plugins
 
 ## Android {#android}
 
+创建原生插件时加上 `--org com.example`，`phone_info` 的 Kotlin 包名为 `com.example.plugins.phone_info`。联邦插件使用实现包名，生成 `com.example.plugins.phone_info_android`。插件保留自己的组织前缀，可在不同组织的应用中使用。
+
 在 `platforms/android/PlatformPlugin.kt` 中调用 Android API。执行 `maui build android` 会编译 Kotlin 和 Rust 库。Activity 加载动态库后自动调用 `MauiPlugins.attach()`，销毁时调用 `detach()`。在自有 Android 宿主中接入时才需要单独导出模块。
 
-在新模板的 Kotlin 插件中导入 `dev.maui.generated.MauiPluginHost`。在主线程调用 `withActivity { activity -> … }` 临时访问当前 Activity。使用 `requestPermissions(arrayOf("android.permission.CAMERA")) { result -> … }` 请求已声明的权限。结果按权限名给出布尔值。没有可用的 Activity、请求被取消或另一个请求尚未结束时返回 `null`。详见[权限声明](./extensions.md#permissions)。
+在新模板的 Kotlin 插件中导入 `rs.maui.generated.MauiPluginHost`。在主线程调用 `withActivity { activity -> … }` 临时访问当前 Activity。使用 `requestPermissions(arrayOf("android.permission.CAMERA")) { result -> … }` 请求已声明的权限。结果按权限名给出布尔值。没有可用的 Activity、请求被取消或另一个请求尚未结束时返回 `null`。详见[权限声明](./extensions.md#permissions)。
 
 ```sh
 maui plugins --platform android --export mauiAndroid

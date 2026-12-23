@@ -18,7 +18,12 @@ maui create -t plugin device_info
 cd device_info
 maui plugins
 cargo test
+cd example
+maui run
+cd ..
 ```
+
+`example/` 是独立的 MAUI 应用，直接依赖本地插件。它与插件使用相同的平台列表，单独维护 `Cargo.lock`，不会随插件发布。可加 `--no-example` 跳过生成。
 
 默认生成所有平台的 Rust 实现。用 `--platforms=ios,android,ohos` 限定范围。iOS 和 iPadOS 共用 `ios`。Apple TV 和 Apple Watch 分别使用 `tvos` 和 `watchos`。HarmonyOS 手机、平板、PC 和智能手表共用 `ohos`。微信小程序还会生成 TypeScript 适配器。接入原生能力请看[原生插件接入](./native-plugins.md)。
 
@@ -133,6 +138,22 @@ maui plugins --platform ohos --wearable --json
 | `requires …`  | 需要更高版本，构建时报告错误              |
 
 JSON 中的 `implementations` 列出各平台选中的实现包。可选插件可用 `--features` 启用。查询范围是当前项目的依赖。运行时还应检查服务返回值和设备权限。
+
+## UI 组件库 {#ui-libraries}
+
+用 `maui new -t package my_controls` 创建组件库。在同级应用目录运行 `maui add --path ../my_controls`，直接导入组件，无需注册服务。
+
+官网每天从 crates.io 收录组件库和平台插件。组件库需要直接依赖 `maui`，并在 `Cargo.toml` 声明类型。模板已写好这两项。
+
+```toml
+[dependencies]
+maui = { version = ">=0.9.6", default-features = false }
+
+[package.metadata.maui]
+kind = "ui"
+```
+
+发布组件库前，补齐描述和许可证，将 `publish` 设为 `true`，再用 `cargo publish` 发布。平台插件沿用[插件声明](#declaration)。两类包都需要非可选的普通依赖，开发和构建依赖不计入。
 
 ## 其他语言 {#validate}
 
