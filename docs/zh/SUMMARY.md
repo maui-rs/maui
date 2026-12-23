@@ -22,6 +22,7 @@
 # 进阶指南
 
 - [基础配置](./app/platform-projects.md)
+- [Material UI](./app/material-ui.md)
 - [无障碍](./app/accessibility.md)
 - [平台插件](./extensions.md)
 - [原生插件接入](./native-plugins.md)
