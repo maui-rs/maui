@@ -8,13 +8,17 @@ import re
 import tarfile
 import time
 import tomllib
-from datetime import datetime, timezone
+from collections import Counter
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 SERVICE_SDK = "maui_plugin"
-UI_SDK = "maui"
+MAUI_SDK = "maui"
+FRAMEWORK_REPO = "https://github.com/maui-rs/maui"
+CATALOG_SCHEMA = 5
+DOWNLOAD_DAYS = 90
 API = "https://crates.io/api/v1/crates"
 DATA = Path(__file__).resolve().parents[1] / ".plugins"
 AGENT = "maui-docs (https://github.com/maui-rs/maui)"
@@ -25,16 +29,23 @@ NAME = re.compile(r"[a-zA-Z0-9_][a-zA-Z0-9_-]*")
 VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?")
 
 
+def framework_package(record):
+    repository = (record.get("repository") or "").lower().rstrip("/").removesuffix(".git")
+    return repository == FRAMEWORK_REPO
+
+
 class Registry:
-    def __init__(self):
+    def __init__(self, *, timeout=40, attempts=4):
         self.next_request = 0
+        self.timeout = timeout
+        self.attempts = attempts
 
     def get(self, url):
-        for attempt in range(4):
+        for attempt in range(self.attempts):
             time.sleep(max(0, self.next_request - time.monotonic()))
             self.next_request = time.monotonic() + 1.1
             try:
-                with urlopen(Request(url, headers={"User-Agent": AGENT}), timeout=40) as response:
+                with urlopen(Request(url, headers={"User-Agent": AGENT}), timeout=self.timeout) as response:
                     data = response.read(MAX_ARCHIVE + 1)
                 if len(data) > MAX_ARCHIVE:
                     raise ValueError("Registry response exceeds size limit")
@@ -47,21 +58,60 @@ class Registry:
                     retry = error.headers.get("Retry-After", "")
                     if retry.isdecimal():
                         delay = max(delay, int(retry))
-                if attempt == 3:
-                    raise
                 self.next_request = time.monotonic() + delay
+                if attempt + 1 == self.attempts:
+                    raise
 
-    def dependents(self):
-        # One crate can depend on both SDKs. Fetch its archive only once, even
-        # when a release lands between the two paginated registry queries.
+    def candidates(self):
+        # Resolve each crate once, even if it appears in all three indexes.
         candidates = {}
-        for sdk in (SERVICE_SDK, UI_SDK):
+
+        def include(version, downloads):
+            if version["yanked"] or not version["has_lib"] or framework_package(version):
+                return
+            name = version["crate"]
+            current = candidates.get(name)
+            if current is None or version["id"] > current[0]["id"]:
+                candidates[name] = (version, downloads)
+
+        for sdk in (SERVICE_SDK, MAUI_SDK):
             for version, downloads in self._dependents(sdk):
-                name = version["crate"]
-                current = candidates.get(name)
-                if current is None or version["id"] > current[0]["id"]:
-                    candidates[name] = (version, downloads)
+                include(version, downloads)
+
+        query = f"?keyword=maui&per_page={PAGE}"
+        tagged = set()
+        for crate in self._records(API, query, "crates"):
+            name, num = crate["name"], crate["default_version"]
+            if not NAME.fullmatch(name) or not VERSION.fullmatch(num) or name in tagged:
+                raise ValueError("Invalid or duplicate crates.io keyword record")
+            tagged.add(name)
+            current = candidates.get(name)
+            if crate["yanked"] or framework_package(crate) or (current and current[0]["num"] == num):
+                continue
+            version = json.loads(self.get(f"{API}/{name}/{num}"))["version"]
+            if version["crate"] != name or version["num"] != num:
+                raise ValueError(f"Unexpected release for {name} {num}")
+            include(version, crate["downloads"])
         yield from candidates.values()
+
+    def _records(self, base, query, key):
+        # Both keyword search and version history paginate with seek cursors.
+        seen = set()
+        count = 0
+        while query is not None:
+            if not query.startswith("?") or query in seen:
+                raise ValueError(f"Invalid {key} cursor")
+            seen.add(query)
+            payload = json.loads(self.get(base + query))
+            rows = payload[key]
+            meta = payload["meta"]
+            count += len(rows)
+            if not rows and (count or meta["total"] or meta["next_page"]):
+                raise ValueError(f"Empty {key} page")
+            yield from rows
+            query = meta["next_page"]
+        if count != meta["total"]:
+            raise ValueError(f"Incomplete {key} response")
 
     def _dependents(self, sdk):
         page = 1
@@ -86,8 +136,6 @@ class Registry:
                 name, num = version["crate"], version["num"]
                 if dep["crate_id"] != sdk or not NAME.fullmatch(name) or not VERSION.fullmatch(num):
                     raise ValueError("Unexpected crates.io dependency record")
-                if version["yanked"] or not version["has_lib"]:
-                    continue
                 yield version, dep["downloads"]
             if (page - 1) * PAGE + len(rows) >= total:
                 break
@@ -105,30 +153,80 @@ class Registry:
             raise ValueError(f"Checksum mismatch for {name} {num}")
         return read_plugin(archive, name, num)
 
-    def versions(self, name):
+    def refresh(self, previous):
+        """Refresh a listed package. A published version's files are immutable."""
+        name = previous["name"]
+        response = json.loads(self.get(f"{API}/{name}"))
+        crate = response["crate"]
+        num = crate["default_version"]
+        if crate["name"] != name or not VERSION.fullmatch(num) or crate["yanked"] or framework_package(crate):
+            raise ValueError(f"Unexpected registry entry for {name}")
+        stats = self.statistics(name, crate["downloads"], datetime.now(timezone.utc).date())
+        if not any(v["number"] == num and not v["yanked"] for v in stats["versions"]):
+            raise ValueError(f"Inconsistent release history for {name}")
+        if num == previous["version"]:
+            return {**previous, **stats}
+
+        version = next((v for v in (response.get("versions") or []) if v["num"] == num), None)
+        if version is None:
+            version = json.loads(self.get(f"{API}/{name}/{num}"))["version"]
+        if (version["crate"] != name or version["num"] != num or version["yanked"]
+                or not version["has_lib"] or framework_package(version)):
+            raise ValueError(f"Unexpected release for {name} {num}")
+        manifest = self.release(version)
+        if not manifest:
+            raise ValueError(f"Release no longer meets directory rules: {name} {num}")
+        return package_data(version, manifest, stats)
+
+    def statistics(self, name, total, today):
+        # crates.io splits the latest five versions from the sum of all older ones.
+        payload = json.loads(self.get(f"{API}/{name}/downloads"))
+        daily = Counter()
+        recent = Counter()
+        seen = set()
+        for rows, individual in [(payload["version_downloads"], True),
+                                 (payload["meta"]["extra_downloads"], False)]:
+            for row in rows:
+                day = date.fromisoformat(row["date"])
+                count = row["downloads"]
+                release = row["version"] if individual else None
+                if (type(count) is not int or count < 0 or day > today
+                        or (individual and type(release) is not int) or (day, release) in seen):
+                    raise ValueError(f"Invalid or duplicate download record for {name}")
+                seen.add((day, release))
+                daily[day] += count
+                if individual:
+                    recent[release] += count
+
+        versions = self.versions(name, recent)
+        first = min(date.fromisoformat(v["date"]) for v in versions)
+        start = max(first, today - timedelta(days=DOWNLOAD_DAYS - 1))
+        if first > today or (daily and min(daily) < first):
+            raise ValueError(f"Inconsistent release and download dates for {name}")
+        counts = [daily[start + timedelta(days=i)] for i in range((today - start).days + 1)]
+        # The cumulative counters can lag the daily feed. Never add overlapping counts.
+        return {
+            "downloads": max(total, sum(counts), sum(v["downloads"] for v in versions)),
+            "versions": versions,
+            "downloadHistory": {"start": start.isoformat(), "daily": counts},
+        }
+
+    def versions(self, name, recent):
         base = f"{API}/{name}/versions"
         query = f"?per_page={PAGE}&sort=date"
         releases = {}
-        while query:
-            payload = json.loads(self.get(base + query))
-            meta = payload["meta"]
-            if not payload["versions"]:
-                raise ValueError(f"Empty release page for {name}")
-            for version in payload["versions"]:
-                num = version["num"]
-                if version["crate"] != name or not VERSION.fullmatch(num) or num in releases:
-                    raise ValueError(f"Invalid or duplicate release for {name}")
-                releases[num] = {
-                    "number": num, "date": version["created_at"][:10],
-                    "rust": version["rust_version"], "downloads": version["downloads"],
-                    "yanked": version["yanked"],
-                }
-            # crates.io uses a seek cursor for releases, not page numbers.
-            query = meta["next_page"]
-            if query is not None and not query.startswith("?"):
-                raise ValueError(f"Invalid release cursor for {name}")
-        if len(releases) != meta["total"]:
-            raise ValueError(f"Incomplete release history for {name}")
+        for version in self._records(base, query, "versions"):
+            num = version["num"]
+            if version["crate"] != name or not VERSION.fullmatch(num) or num in releases:
+                raise ValueError(f"Invalid or duplicate release for {name}")
+            releases[num] = {
+                "number": num, "date": version["created_at"][:10],
+                "rust": version["rust_version"],
+                "downloads": max(version["downloads"], recent.get(version["id"], 0)),
+                "yanked": version["yanked"],
+            }
+        if not releases:
+            raise ValueError(f"No releases for {name}")
         return list(releases.values())
 
 
@@ -160,9 +258,11 @@ def read_plugin(data, name, num):
         if package.get("name") != name or package.get("version") != num:
             raise ValueError(f"Unexpected package manifest for {name}")
         metadata = package.get("metadata", {})
-        maui = metadata.get("maui") if isinstance(metadata, dict) else None
+        maui = metadata.get("maui", {}) if isinstance(metadata, dict) else None
         if not isinstance(maui, dict):
             return None
+        keywords = list(dict.fromkeys(package.get("keywords", [])))
+        dependencies = list(runtime_dependencies(manifest))
         if "plugin" in maui:
             # A service can also use MAUI views. Its platform contract takes precedence.
             kind = "service"
@@ -173,17 +273,17 @@ def read_plugin(data, name, num):
             if not all(isinstance(p, str) and re.fullmatch("[a-z][a-z0-9-]{0,39}", p) for p in platforms):
                 return None
             sdk_name = SERVICE_SDK
-        elif maui.get("kind") == "ui":
-            kind = "ui"
+        else:
+            if "platforms" in maui:
+                return None  # An application can ship a library target for mobile hosts.
+            kind = "library"
             plugin = {}
             platforms = []
-            sdk_name = UI_SDK
-        else:
-            return None
-        dependencies = list(runtime_dependencies(manifest))
+            sdk_name = MAUI_SDK
         sdk = next((spec.get("version") for dep, spec in dependencies
                     if dep == sdk_name and not spec.get("optional")), None)
-        if not sdk:
+        tagged_library = kind == "library" and any(k.lower() == "maui" for k in keywords)
+        if not sdk and not tagged_library:
             return None
         readme = package.get("readme", "README.md")
         readme = readme.removeprefix("./") if isinstance(readme, str) else ""
@@ -210,7 +310,8 @@ def read_plugin(data, name, num):
             "sdk": sdk,
             "implements": plugin.get("implements") if isinstance(plugin.get("implements"), str) else None,
             "providers": providers,
-            "keywords": package.get("keywords", []),
+            "keywords": keywords,
+            "categories": list(dict.fromkeys(package.get("categories", []))),
             "readme": read(readme) if readme else "",
             "content": content,
         }
@@ -222,15 +323,28 @@ def save(path, data):
     temp.replace(path)
 
 
+def package_data(version, manifest, statistics):
+    return {
+        **manifest, **statistics,
+        "publisher": (version.get("published_by") or {}).get("login"),
+        "name": version["crate"], "version": version["num"],
+        "published": version["created_at"][:10],
+        "description": version["description"] or "",
+        "license": version["license"], "rust": version["rust_version"],
+        "repository": version["repository"], "homepage": version["homepage"],
+        "documentation": version["documentation"],
+    }
+
+
 def sync(registry, directory):
     cache = directory / "releases"
     cache.mkdir(parents=True, exist_ok=True)
     output = directory / "catalog.json"
     plugins = []
     live = set()
-    for version, downloads in registry.dependents():
+    for version, downloads in registry.candidates():
         name, num = version["crate"], version["num"]
-        key = hashlib.sha256(f"3:{name}:{num}:{version['checksum']}".encode()).hexdigest()
+        key = hashlib.sha256(f"{CATALOG_SCHEMA}:{name}:{num}:{version['checksum']}".encode()).hexdigest()
         path = cache / f"{key}.json"
         live.add(path)
         if path.exists():
@@ -239,26 +353,17 @@ def sync(registry, directory):
             manifest = registry.release(version)
             save(path, manifest)
         if manifest:
-            plugins.append({
-                **manifest,
-                # Downloads and yank status can change without a new package.
-                "versions": registry.versions(name),
-                "publisher": (version.get("published_by") or {}).get("login"),
-                "name": name, "version": num, "downloads": downloads,
-                "published": version["created_at"][:10],
-                "description": version["description"] or "",
-                "license": version["license"], "rust": version["rust_version"],
-                "repository": version["repository"], "homepage": version["homepage"],
-                "documentation": version["documentation"],
-            })
+            stats = registry.statistics(name, downloads, datetime.now(timezone.utc).date())
+            plugins.append(package_data(version, manifest, stats))
     plugins.sort(key=lambda p: (-p["downloads"], p["name"]))
     if not plugins and output.exists() and json.loads(output.read_bytes())["plugins"]:
         raise ValueError("Refusing to replace a populated catalog with an empty scan")
-    save(output, {"updated": datetime.now(timezone.utc).isoformat(), "plugins": plugins})
+    save(output, {"schema": CATALOG_SCHEMA, "updated": datetime.now(timezone.utc).isoformat(),
+                  "plugins": plugins})
     for stale in cache.glob("*.json"):
         if stale not in live:
             stale.unlink()
-    print(f"Indexed {len(plugins)} plugins from {len(live)} dependent libraries.")
+    print(f"Catalog entries: {len(plugins)}. Candidate libraries: {len(live)}.")
 
 
 def restore_published(directory, fetch):
@@ -266,22 +371,26 @@ def restore_published(directory, fetch):
     directory.mkdir(parents=True, exist_ok=True)
     output = directory / "catalog.json"
     manifest = json.loads(fetch("catalog.json"))
+    if manifest.get("schema") != CATALOG_SCHEMA:
+        return False
     updated = manifest["updated"]
     datetime.fromisoformat(updated)
     if output.exists():
         previous = json.loads(output.read_bytes())
-        if previous["updated"] == updated:
-            return
+        if previous.get("schema") == CATALOG_SCHEMA and previous["updated"] == updated:
+            return True
     plugins = []
     for summary in manifest["plugins"]:
         name = summary["name"]
         if not NAME.fullmatch(name):
             raise ValueError("Invalid published plugin name")
         package = json.loads(fetch(f"packages/{name}.json"))
-        if {k: v for k, v in package.items() if k not in ("readme", "versions", "content")} != summary:
+        details = ("readme", "versions", "content", "downloadHistory")
+        if {k: v for k, v in package.items() if k not in details} != summary:
             raise ValueError(f"Published plugin metadata changed during download: {name}")
         plugins.append(package)
-    save(output, {"updated": updated, "plugins": plugins})
+    save(output, {**manifest, "plugins": plugins})
+    return True
 
 
 def published_file(path):
@@ -293,7 +402,5 @@ def published_file(path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--published", action="store_true", help="Reuse the current maui.rs catalog")
-    if parser.parse_args().published:
-        restore_published(DATA, published_file)
-    else:
+    if not parser.parse_args().published or not restore_published(DATA, published_file):
         sync(Registry(), DATA)

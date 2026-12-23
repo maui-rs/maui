@@ -1,5 +1,6 @@
 {
-  "updated": "2026-10-01T12:00:00Z",
+  "schema": 5,
+  "updated": "2026-10-03T12:00:00Z",
   "plugins": [
     {
       "kind": "service",
@@ -58,15 +59,55 @@
           "path": "examples/info.rs",
           "source": "fn main() {\n    println!(\"<example>\");\n}"
         }
+      },
+      "categories": [
+        "os"
+      ],
+      "downloadHistory": {
+        "start": "2026-09-04",
+        "daily": [
+          107,
+          162,
+          138,
+          152,
+          189,
+          172,
+          106,
+          94,
+          164,
+          179,
+          204,
+          129,
+          135,
+          180,
+          201,
+          208,
+          196,
+          154,
+          165,
+          183,
+          174,
+          237,
+          290,
+          237,
+          236,
+          203,
+          194,
+          216,
+          267,
+          258
+        ]
       }
     },
     {
-      "kind": "ui",
+      "kind": "library",
       "platforms": [],
       "sdk": ">=0.9.6",
       "implements": null,
       "providers": {},
-      "keywords": [],
+      "keywords": [
+        "maui"
+      ],
       "readme": "# Demo controls\n\nReusable buttons for MAUI.",
       "versions": [
         {
@@ -83,7 +124,55 @@
       "rust": null,
       "repository": null,
       "homepage": null,
-      "documentation": null
+      "documentation": null,
+      "categories": [
+        "gui"
+      ],
+      "downloadHistory": {
+        "start": "2026-10-02",
+        "daily": [
+          24,
+          0
+        ]
+      }
+    },
+    {
+      "kind": "library",
+      "platforms": [],
+      "sdk": null,
+      "implements": null,
+      "providers": {},
+      "keywords": [
+        "maui",
+        "ffi"
+      ],
+      "categories": [
+        "external-ffi-bindings",
+        "multimedia::audio"
+      ],
+      "readme": "# Audio bindings\n\nRust bindings to an audio library.",
+      "versions": [
+        {
+          "number": "0.1.0",
+          "date": "2026-10-03"
+        }
+      ],
+      "name": "audio_sys",
+      "version": "0.1.0",
+      "downloads": 8,
+      "published": "2026-10-03",
+      "description": "Low-level audio bindings",
+      "license": "MIT",
+      "rust": null,
+      "repository": null,
+      "homepage": null,
+      "documentation": null,
+      "downloadHistory": {
+        "start": "2026-10-03",
+        "daily": [
+          8
+        ]
+      }
     }
   ]
 }
