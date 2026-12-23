@@ -23,7 +23,7 @@ maui build android --format aab --release
 
 ## 修改 Android 应用 {#host}
 
-在 `platforms/android/app/src/main/AndroidManifest.xml` 声明权限和启动类。在同目录下的 `kotlin/dev/maui/MainActivity.kt` 中添加应用逻辑，覆盖生命周期方法时调用对应的 `super` 方法。MAUI 在构建时提供 `MauiActivity` 基类。`maui run android` 通过 APK 识别启动类。
+在 `platforms/android/app/src/main/AndroidManifest.xml` 声明权限和启动类。在 `kotlin/` 下按包名查找 `MainActivity.kt`。例如，`maui new notes --org com.example` 生成 `kotlin/com/example/notes/MainActivity.kt`。覆盖生命周期方法时调用对应的 `super` 方法。MAUI 在构建时提供 `MauiActivity` 基类。`maui run android` 通过 APK 识别启动类。
 
 ## 签名 {#signing}
 

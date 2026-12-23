@@ -9,6 +9,8 @@ description: 查找各平台的配置文件，修改窗口、图标、权限和�
 
 `maui new` 和 `maui create` 为选中的平台生成可编辑的清单和启动文件。共享视图在 `src/ui.rs`，应用初始化在 `src/lib.rs` 的 `launch`。桌面、iOS、tvOS、watchOS 和 Web 从 `src/main.rs` 调用它。Android 和 HarmonyOS 从原生宿主启动。微信小程序有自己的页面入口。
 
+将 `Cargo.lock`、`.cargo/config.toml` 和 `platforms/` 中的项目文件提交到版本库。应用根目录的 `.gitignore` 排除 `target/`、`build/` 和签名文件。各平台目录按需生成自己的 `.gitignore`，排除本地依赖和构建缓存。
+
 ## 添加平台或补回文件 {#init}
 
 在应用根目录先预览，再执行。命令会更新 `Cargo.toml` 的平台列表，补齐缺失文件，保留已有文件。误删的文件会恢复为模板默认值，之前的修改请从版本控制找回。
@@ -20,6 +22,14 @@ maui platform check android
 ```
 
 ## 设置名称和应用标识 {#identity}
+
+创建项目时用 `--org` 指定反向域名，默认值为 `rs.maui`。至少写两段，每段以英文字母开头，只含英文字母和数字。
+
+```sh
+maui new pocket_notes --org com.example
+```
+
+Android 和 HarmonyOS 使用 `com.example.pocket_notes`，Apple 平台和 Windows MSIX 使用 `com.example.pocket-notes`。`maui platform init` 从 `Cargo.toml` 读取 `org`，只补齐缺少的文件。已有项目可用 `identifier` 更改打包标识。
 
 在现有 `[package.metadata.maui]` 中按需添加 `name` 和 `identifier`，保留已有的 `platforms` 和 `icon`。平台专用值优先。未设置时保留原生文件中的值。
 
@@ -135,7 +145,7 @@ Windows、Linux 和 FreeBSD 可以将 `.run(my_app::launch)` 换成 `.run_single
 | Linux                       | `app.desktop`                                       | Rust 的 `launch` 和窗口回调                              |
 | FreeBSD                     | `app.desktop`                                       | Rust 的 `launch` 和窗口回调                              |
 | iOS / iPadOS、tvOS、watchOS | `Info.plist`，真机 IPA 可增加 `Entitlements.plist`  | 在 `launch` 中订阅 `cx.on_app_lifecycle`                 |
-| Android                     | `app/src/main/AndroidManifest.xml`                  | `app/src/main/kotlin/dev/maui/MainActivity.kt`           |
+| Android                     | `app/src/main/AndroidManifest.xml`                  | `app/src/main/kotlin/…/MainActivity.kt`                  |
 | HarmonyOS                   | `AppScope/app.json5`、`entry/src/main/module.json5` | `entry/src/main/ets/entryability/EntryAbility.ets`       |
 | Web                         | `index.html`                                        | 页面脚本和 Rust 的 `launch`                              |
 | 微信小程序                  | `app.json`、`project.config.json`                   | `app.js`，页面事件由 `wasm/lib.rs` 的 `Page::event` 处理 |
@@ -174,7 +184,7 @@ let options = {
 };
 
 cx.open_window(options, |_, cx| {
-    cx.new(|_| ui::Counter::default())
+    cx.new(|_| RootView::default())
 })
 .detach_and_log_err(cx);
 ```
