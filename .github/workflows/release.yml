@@ -17,19 +17,38 @@ jobs:
   version:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      notes: ${{ steps.version.outputs.notes }}
     steps:
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - name: Match the tag to the Cargo workspace version
+      - name: Check the Cargo version and read the English release notes
+        id: version
         run: |
           python3 - <<'PY'
           import os, pathlib, tomllib
           manifest = tomllib.loads(pathlib.Path("Cargo.toml").read_text())
           expected = manifest["workspace"]["package"]["version"]
-          if os.environ["GITHUB_EVENT_NAME"] == "push" and os.environ["GITHUB_REF_NAME"] != expected:
-              raise SystemExit(f"This checkout requires tag {expected}")
           print(f"Preparing MAUI {expected}")
+          if os.environ["GITHUB_EVENT_NAME"] == "push":
+              if os.environ["GITHUB_REF_NAME"] != expected:
+                  raise SystemExit(f"This checkout requires tag {expected}")
+
+              lines = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8").splitlines()
+              heading = f"## {expected}"
+              if lines.count(heading) != 1:
+                  raise SystemExit(f"Expected one {heading} section in CHANGELOG.md")
+              notes = []
+              for line in lines[lines.index(heading) + 1:]:
+                  if line.startswith("## "):
+                      break
+                  if line.startswith("- ") and line[2:].strip():
+                      notes.append(line)
+              if not notes:
+                  raise SystemExit(f"No release notes for {expected} in CHANGELOG.md")
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                  print("notes<<END_NOTES", *notes, "END_NOTES", sep="\n", file=output)
           PY
 
   checks:
@@ -59,7 +78,7 @@ jobs:
           retention-days: 14
 
   publish:
-    needs: [checks, shaders]
+    needs: [version, checks, shaders]
     if: github.repository == 'maui-rs/maui' && github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -75,8 +94,9 @@ jobs:
         working-directory: bundles
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_NOTES: ${{ needs.version.outputs.notes }}
         run: |
           sha256sum --check maui-shaders-{macos-metal,windows-d3d11}.tar.gz.sha256
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --title "MAUI $GITHUB_REF_NAME" --generate-notes \
+            --verify-tag --title "MAUI $GITHUB_REF_NAME" --notes "$RELEASE_NOTES" \
             maui-shaders-*.tar.gz maui-shaders-*.tar.gz.sha256
