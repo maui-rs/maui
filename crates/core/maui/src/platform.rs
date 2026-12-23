@@ -1683,6 +1683,9 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     /// back action (e.g. navigation depth > 0).
     fn set_back_enabled(&self, _enabled: bool) {}
 
+    /// The appearance of the surface behind transparent system bars.
+    fn set_system_bar_appearance(&self, _appearance: WindowAppearance) {}
+
     /// Returns the visible viewport in logical pixels relative to the content origin.
     ///
     /// This may be smaller or offset when a keyboard or zoom obscures content;

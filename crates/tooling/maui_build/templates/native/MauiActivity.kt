@@ -353,7 +353,20 @@ open class MauiActivity : Activity(), SurfaceHolder.Callback, Choreographer.Fram
         }
     }
 
+    private var darkBars: Boolean? = null
+
+    // Target SDK 36 draws underneath transparent system bars on Android 15+.
+    private fun updateBarAppearance(dark: Boolean) {
+        if (Build.VERSION.SDK_INT < 35 || darkBars == dark) return
+        val controller = window.insetsController ?: return
+        val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+            WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        controller.setSystemBarsAppearance(if (dark) 0 else mask, mask)
+        darkBars = dark
+    }
+
     private fun updateHost(state: JSONObject) {
+        updateBarAppearance(state.getBoolean("darkBars"))
         if (Build.VERSION.SDK_INT >= 24) {
             val icon = when (state.getString("cursor")) {
                 "IBeam" -> PointerIcon.TYPE_TEXT
@@ -441,6 +454,7 @@ open class MauiActivity : Activity(), SurfaceHolder.Callback, Choreographer.Fram
         val locale = if (Build.VERSION.SDK_INT >= 24) config.locales[0] else config.locale
         val settings = JSONObject().put("type","settings").put("mobile",true).put("ime",true)
             .put("insets",true).put("urls",true).put("memory",true)
+            .put("barAppearance", Build.VERSION.SDK_INT >= 35)
             .put("accessibility",true).put("clipboard",true).put("cursor",Build.VERSION.SDK_INT >= 24).put("reader",accessibility.isEnabled)
             .put("scale", config.fontScale).put("rtl", config.layoutDirection == View.LAYOUT_DIRECTION_RTL)
             .put("locale", locale.toLanguageTag())
@@ -457,6 +471,7 @@ open class MauiActivity : Activity(), SurfaceHolder.Callback, Choreographer.Fram
         schedule()
     }
 
+    @Suppress("DEPRECATION") // WindowInsets.getInsets is unavailable below API 30.
     private fun reportInsets(insets: WindowInsets) {
         if (!connected || !currentOwner) return
         val message = JSONObject().put("type","insets")
@@ -537,6 +552,7 @@ open class MauiActivity : Activity(), SurfaceHolder.Callback, Choreographer.Fram
     }
 
     @Deprecated("For API levels before 33")
+    @Suppress("DEPRECATION") // Delegate to Activity when the app does not intercept back.
     override fun onBackPressed() {
         if (backEnabled && currentOwner && connected) performBack() else super.onBackPressed()
     }

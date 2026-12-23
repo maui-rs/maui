@@ -3285,8 +3285,18 @@ impl Window {
     }
 
     /// Current host settings. Read during render to follow system changes.
-    pub fn system_preferences(&self) -> crate::SystemPreferences {
-        self.preferences.clone()
+    pub fn system_preferences(&self) -> &crate::SystemPreferences {
+        &self.preferences
+    }
+
+    /// Match system bar icons to the background drawn behind them.
+    /// Returns false when the host draws its own opaque bars.
+    pub fn set_system_bar_appearance(&self, appearance: WindowAppearance) -> bool {
+        if !self.supports(crate::WindowCapabilities::SYSTEM_BAR_APPEARANCE) {
+            return false;
+        }
+        self.platform_window.set_system_bar_appearance(appearance);
+        true
     }
 
     /// Let the focused application handle system back through on_back_gesture.

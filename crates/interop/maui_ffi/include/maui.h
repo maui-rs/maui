@@ -73,7 +73,8 @@ enum {
     MAUI_CAP_REDUCE_MOTION = 1u << 25,
     MAUI_CAP_LOCALE = 1u << 26,
     MAUI_CAP_LAYOUT_DIRECTION = 1u << 27,
-    MAUI_CAP_INPUT_REGION = 1u << 28
+    MAUI_CAP_INPUT_REGION = 1u << 28,
+    MAUI_CAP_SYSTEM_BAR_APPEARANCE = 1u << 29
 };
 
 /* Wire format is little-endian, including float bit patterns. Concatenate one

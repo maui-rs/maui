@@ -21,6 +21,7 @@ pub(super) struct WindowHost {
     pub preferences: RefCell<SystemPreferences>,
     pub insets: RefCell<WindowInsets>,
     pub dark: Cell<bool>,
+    pub dark_bars: Cell<Option<bool>>,
     pub back: Cell<bool>,
     pub keyboard: Cell<bool>,
     pub show_requested: Cell<bool>,
@@ -103,6 +104,7 @@ fn send_state() -> Option<String> {
         "multiline":config.multiline && config.purpose != TextInputPurpose::Password,
         "capitalize":format!("{:?}",config.autocapitalize),
         "suggestions":config.suggestions,"autocorrect":config.autocorrect,
+        "darkBars":host.dark_bars.get().unwrap_or_else(|| host.dark.get()),
         "back":host.back.get()
     }).to_string())
 }
@@ -148,6 +150,9 @@ pub(crate) fn receive(message: &str) {
             if flag("desktop") {
                 caps |= C::FULLSCREEN;
                 caps |= C::MINIMIZE | C::MAXIMIZE | C::RESIZE | C::CURSOR;
+            }
+            if flag("barAppearance") {
+                caps |= C::SYSTEM_BAR_APPEARANCE;
             }
             if flag("cursor") {
                 caps |= C::CURSOR;
