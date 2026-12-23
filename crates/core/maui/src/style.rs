@@ -422,6 +422,9 @@ pub struct TextStyle {
     /// The font size to use, in pixels or rems.
     pub font_size: AbsoluteLength,
 
+    /// Extra horizontal space per typographic cluster.
+    pub letter_spacing: Pixels,
+
     /// Line height in pixels, rems, or a multiplier of each element's font size.
     pub line_height: DefiniteLength,
 
@@ -462,6 +465,7 @@ impl Default for TextStyle {
             font_features: FontFeatures::default(),
             font_fallbacks: None,
             font_size: rems(1.).into(),
+            letter_spacing: Pixels::default(),
             line_height: phi(),
             font_weight: FontWeight::default(),
             font_style: FontStyle::default(),

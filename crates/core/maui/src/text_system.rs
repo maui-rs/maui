@@ -935,6 +935,26 @@ impl WindowTextSystem {
         wrap_width: Option<Pixels>,
         line_clamp: Option<usize>,
     ) -> Result<SmallVec<[WrappedLine; 1]>> {
+        self.shape_text_with_spacing(
+            text,
+            font_size,
+            runs,
+            wrap_width,
+            line_clamp,
+            Pixels::default(),
+        )
+    }
+
+    /// Shape and wrap with per-cluster spacing in logical pixels.
+    pub fn shape_text_with_spacing(
+        &self,
+        text: SharedString,
+        font_size: Pixels,
+        runs: &[TextRun],
+        wrap_width: Option<Pixels>,
+        line_clamp: Option<usize>,
+        spacing: Pixels,
+    ) -> Result<SmallVec<[WrappedLine; 1]>> {
         if line_clamp == Some(0) {
             return Ok(SmallVec::new());
         }
@@ -997,9 +1017,9 @@ impl WindowTextSystem {
                 run_start += run_len_within_line;
             }
 
-            let layout = self
-                .line_layout_cache
-                .layout_wrapped_line(&line_text, font_size, &font_runs, wrap_width, remaining);
+            let layout = self.line_layout_cache.layout_wrapped_line(
+                &line_text, font_size, &font_runs, wrap_width, remaining, spacing,
+            );
             remaining = remaining.map(|rows| rows - layout.row_count());
 
             lines.push(WrappedLine {
