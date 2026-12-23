@@ -2,6 +2,8 @@
 
 mod controls;
 mod layout;
+mod motion;
+pub use motion::spring_value;
 mod range;
 mod scroll;
 mod suggestions;
