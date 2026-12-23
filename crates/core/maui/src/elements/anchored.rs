@@ -19,6 +19,7 @@ pub struct Anchored {
     children: SmallVec<[AnyElement; 2]>,
     anchor: Anchor,
     fit_mode: AnchoredFitMode,
+    limits: Option<Bounds<Pixels>>,
     placement: Placement,
     position_mode: AnchoredPositionMode,
     offset: Option<Point<Pixels>>,
@@ -41,6 +42,7 @@ pub fn anchored() -> Anchored {
         children: SmallVec::new(),
         anchor: Anchor::TopLeft,
         fit_mode: AnchoredFitMode::SwitchAnchor,
+        limits: None,
         placement: Placement::InPlace,
         position_mode: AnchoredPositionMode::Window,
         offset: None,
@@ -48,6 +50,13 @@ pub fn anchored() -> Anchored {
 }
 
 impl Anchored {
+    /// Limit placement to a rectangle in window coordinates, for example
+    /// [Window::fully_visible_bounds] when a virtual keyboard is open.
+    pub fn within_bounds(mut self, bounds: Bounds<Pixels>) -> Self {
+        self.limits = Some(bounds);
+        self
+    }
+
     /// Sets which corner of the anchored element should be anchored to the current position.
     pub fn anchor(mut self, anchor: Anchor) -> Self {
         self.anchor = anchor;
@@ -178,10 +187,10 @@ impl Element for Anchored {
             self.offset,
         );
 
-        let limits = Bounds {
+        let limits = self.limits.unwrap_or_else(|| Bounds {
             origin: Point::default(),
             size: window.viewport_size(),
-        };
+        });
 
         if let Placement::Attached { target, mut corner } = self.placement {
             // Compare against the window edges, not the snap margin, so an element that
