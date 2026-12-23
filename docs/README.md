@@ -21,6 +21,14 @@ pnpm --dir docs dev
 
 Open the address printed by Astro. The English guide is at `/docs/` and the Chinese guide is at `/docs/zh/`.
 
+Each site deployment builds the [Material UI example](https://github.com/maui-rs/material_ui/tree/main/example) at `/examples/material_ui`. For a local preview, check out `material_ui` alongside `maui`, install the [Web tools](https://maui.rs/docs/platforms/web) and run the following commands.
+
+```sh
+pnpm --dir docs build
+pnpm --dir docs gallery:build
+pnpm --dir docs preview
+```
+
 ## Edit a guide
 
 Keep matching paths and heading IDs in `docs/src/` and `docs/zh/`. Add new chapters

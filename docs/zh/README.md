@@ -21,6 +21,14 @@ pnpm --dir docs dev
 
 打开 Astro 输出的地址。中文指南位于 `/docs/zh/`，英文指南位于 `/docs/`。
 
+每次部署官网时，流水线会构建 [Material UI 示例](https://github.com/maui-rs/material_ui/tree/main/example) 并发布到 `/examples/material_ui`。本地预览时，将 `material_ui` 与 `maui` 放在同一目录下，安装 [Web 构建工具](https://maui.rs/docs/zh/platforms/web)，然后执行以下命令。
+
+```sh
+pnpm --dir docs build
+pnpm --dir docs gallery:build
+pnpm --dir docs preview
+```
+
 ## 修改指南
 
 在 `docs/src/` 和 `docs/zh/` 中使用相同的相对路径和标题 ID。新增章节时更新两份 `SUMMARY.md`，提交前执行以下检查。
