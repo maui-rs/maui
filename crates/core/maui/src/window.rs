@@ -1406,6 +1406,7 @@ pub struct Window {
     pending_modifier: ModifierState,
     pub(crate) pending_input_observers: SingleSubscriberSet<AnyObserver>,
     prompt: Option<RenderablePromptHandle>,
+    pub(crate) presentations: crate::ui::Presentations,
     pub(crate) client_inset: Option<Pixels>,
     /// The hitbox that has captured the pointer, if any.
     /// While captured, mouse events route to this hitbox regardless of hit testing.
@@ -2602,6 +2603,7 @@ impl Window {
             pending_modifier: ModifierState::default(),
             pending_input_observers: SingleSubscriberSet::new(),
             prompt: None,
+            presentations: Default::default(),
             client_inset: None,
             image_cache_stack: Vec::new(),
             captured_hitbox: None,
@@ -2820,6 +2822,7 @@ impl Window {
         E: 'static + Render,
     {
         let view = cx.new(|cx| build_view(self, cx));
+        self.presentations = Default::default();
         self.root = Some(view.clone().into());
         self.refresh();
         view
@@ -4544,6 +4547,17 @@ impl Window {
             .unwrap()
             .stretch_auto_size_to_fill(root_layout_id, root_size, scale_factor);
         root_element.prepaint_as_root(layout.origin, root_size.into(), self, cx);
+        // Keep each presenter in a view of its own. Modal surfaces join the
+        // normal deferred draw, focus, hit-test and accessibility passes.
+        let mut presented = self.presentations.elements();
+        for el in &mut presented {
+            let id = el.request_layout(self, cx);
+            self.layout_engine
+                .as_mut()
+                .unwrap()
+                .stretch_auto_size_to_fill(id, root_size, scale_factor);
+            el.prepaint_as_root(layout.origin, root_size.into(), self, cx);
+        }
         self.reveal_focus = false;
 
         #[cfg(any(feature = "inspector", debug_assertions))]
@@ -4581,6 +4595,9 @@ impl Window {
         self.invalidator.set_phase(DrawPhase::Paint);
         self.rendered_frame.scene.clear();
         root_element.paint(self, cx);
+        for el in &mut presented {
+            el.paint(self, cx);
+        }
 
         #[cfg(any(feature = "inspector", debug_assertions))]
         self.paint_inspector(inspector_element, cx);
