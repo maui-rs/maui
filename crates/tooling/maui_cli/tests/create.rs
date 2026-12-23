@@ -32,6 +32,7 @@ fn new_creates_the_same_app_and_native_plugin_as_create() {
     let root = tmp.path();
     for (template, file) in [
         ("app", "src/main.rs"),
+        ("package", "example/src/ui.rs"),
         ("plugin", "platforms/android/PlatformPlugin.kt"),
     ] {
         for command in ["create", "new"] {
@@ -50,7 +51,7 @@ fn new_creates_the_same_app_and_native_plugin_as_create() {
             }
             success(maui(root, &args));
         }
-        for name in ["Cargo.toml", "src/lib.rs", file] {
+        for name in ["Cargo.toml", ".gitignore", "src/lib.rs", file] {
             let read =
                 |command| fs::read(root.join(format!("{template}_{command}")).join(name)).unwrap();
             assert_eq!(read("create"), read("new"), "{template}/{name}");
@@ -139,6 +140,30 @@ fn rejects_invalid_options_and_names_before_writing() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
     for args in [
+        vec!["new", "bad", "-t", "plugin", "--empty"],
+        vec!["new", "bad", "-t", "package", "--empty"],
+        vec!["new", "bad", "-t", "package", "--native"],
+        vec!["new", "bad", "-t", "package", "--federated"],
+        vec![
+            "new",
+            "bad",
+            "-t",
+            "package",
+            "--no-example",
+            "--platforms=ios",
+        ],
+        vec!["new", "bad", "--no-example"],
+        vec!["new", "bad", "--org", "plain"],
+        vec!["new", "bad", "--org", "com.42team"],
+        vec!["new", "bad", "--org", "com..example"],
+        vec!["new", "bad", "--org", "org.example/../path"],
+        vec!["new", "bad", "--org", "com.x-y"],
+        vec!["new", "bad", "--description", "  "],
+        vec!["new", "bad", "--sample", "missing"],
+        vec!["new", "bad", "--sample", "counter", "-e"],
+        vec!["new", "bad", "-s", "hello_world", "-t", "plugin"],
+        vec!["new", "bad", "--list-samples"],
+        vec!["new", "bad", "--name=one", "--project-name=two"],
         vec!["create", "123bad"],
         vec!["create", "--name", "bad/name", "destination"],
         vec!["create", "maui"],
@@ -200,7 +225,7 @@ fn builds_a_signed_simulator_app_in_the_cargo_target_directory() {
     // Keep the fixture independent of MAUI's graphics and platform dependencies.
     fs::write(
         root.join("Cargo.toml"),
-        "[package]\nname = \"my_app\"\nversion = \"0.9.1\"\nedition = \"2024\"\n",
+        "[package]\nname = \"my_app\"\nversion = \"0.9.1\"\nedition = \"2024\"\n[package.metadata.maui]\norg = \"org.notes\"\n",
     )
     .unwrap();
     fs::create_dir(root.join("src")).unwrap();
@@ -219,7 +244,7 @@ fn builds_a_signed_simulator_app_in_the_cargo_target_directory() {
     let bundle = target.join("aarch64-apple-ios-sim/debug/my_app.app");
     assert!(bundle.join("my_app").is_file());
     let info = fs::read_to_string(bundle.join("Info.plist")).unwrap();
-    assert!(info.contains("dev.maui.my-app"));
+    assert!(info.contains("org.notes.my-app"));
     assert!(info.contains("<string>16.0</string>"));
     success(
         Command::new("codesign")
@@ -238,12 +263,13 @@ fn one_ui_import_for_window_and_mini_program() {
         &["new", "shared", "--platforms=mp-wechat,web"],
     ));
     let app = tmp.path().join("shared");
+    assert!(!app.join("example").exists());
     let view = fs::read_to_string(app.join("src/ui.rs")).unwrap();
     assert!(view.contains("use maui::prelude::*;"), "{view}");
     assert!(view.contains("impl Render for Counter"), "{view}");
     assert!(view.contains("cx.listener("), "{view}");
     let page = fs::read_to_string(app.join("platforms/mp-wechat/wasm/lib.rs")).unwrap();
-    assert!(page.contains("use crate::ui;") && page.contains("crate::maui_register_plugins"));
+    assert!(page.contains("use crate::RootView;") && page.contains("crate::maui_register_plugins"));
     assert!(!page.contains("impl Render") && !page.contains("no_std"));
     {
         let manifest = fs::read_to_string(app.join("Cargo.toml"))
@@ -256,7 +282,8 @@ fn one_ui_import_for_window_and_mini_program() {
         assert!(!deps.contains_key("maui_rendering"));
     }
     let main = fs::read_to_string(app.join("src/lib.rs")).unwrap();
-    assert!(main.contains("cx.new(|_| ui::Counter::default())"));
+    assert!(main.contains("use ui::Counter as RootView;"));
+    assert!(main.contains("cx.new(|_| RootView::default())"));
     let markup =
         fs::read_to_string(app.join("platforms/mp-wechat/pages/index/index.wxml")).unwrap();
     assert!(markup.contains("{{canvas2d}}"));
@@ -367,4 +394,388 @@ fn tv_and_watch_plugins_have_independent_native_targets() {
     let result = maui(temp.path(), &["build", "watchos", "--wearable"]);
     assert!(!result.status.success());
     assert!(String::from_utf8_lossy(&result.stderr).contains("--wearable requires ohos"));
+}
+
+#[test]
+fn empty_app_keeps_the_shared_platform_entry_points() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    for args in [["new", "empty", "-e"], ["create", "other", "--empty"]] {
+        success(maui(root, &args));
+        let app = root.join(args[1]);
+        let read = |file| fs::read_to_string(app.join(file)).unwrap();
+        assert!(!app.join("example").exists());
+        assert!(read("src/lib.rs").contains("use ui::AppView as RootView;"));
+        assert!(read("platforms/mp-wechat/wasm/lib.rs").contains("entry!(RootView,"));
+        assert!(read("src/ui.rs").contains("impl Render for AppView"));
+        for file in [
+            "src/main.rs",
+            "src/lib.rs",
+            "src/ui.rs",
+            "platforms/mp-wechat/wasm/lib.rs",
+        ] {
+            assert!(!read(file).contains("Counter"));
+        }
+    }
+}
+
+#[test]
+fn libraries_get_a_standalone_app_that_consumes_the_parent_crate() {
+    let tmp = tempfile::tempdir().unwrap();
+    for (name, kind, extra, usage) in [
+        ("ui-kit", "package", &[][..], "greeting(\"MAUI\")"),
+        (
+            "device-info",
+            "plugin",
+            &[][..],
+            "cx.service::<dyn DeviceInfo>()",
+        ),
+        (
+            "device-federated",
+            "plugin",
+            &["--federated", "--native"][..],
+            "cx.service::<dyn DeviceInfo>()",
+        ),
+    ] {
+        let mut args = vec!["new", name, "-t", kind, "--platforms=android,mp-wechat"];
+        args.extend_from_slice(extra);
+        let output = maui(tmp.path(), &args);
+        let instructions = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            instructions.contains("cd example\n  maui run android"),
+            "{output:?}"
+        );
+        success(output);
+        let root = tmp.path().join(name);
+        let app = root.join("example");
+        let manifest = |dir: &Path| {
+            fs::read_to_string(dir.join("Cargo.toml"))
+                .unwrap()
+                .parse::<toml::Table>()
+                .unwrap()
+        };
+        let lib = manifest(&root);
+        let example = manifest(&app);
+        assert!(root.join("src/lib.rs").is_file());
+        assert!(!root.join("src/main.rs").exists());
+        assert!(app.join("src/main.rs").is_file() && app.join("build.rs").is_file());
+        assert!(app.join(".gitignore").is_file());
+        assert!(!app.join("example").exists());
+        assert!(app.join("platforms/android").is_dir());
+        assert!(app.join("platforms/mp-wechat/wasm/lib.rs").is_file());
+        assert!(!app.join("platforms/ios").exists());
+        let ui = fs::read_to_string(app.join("src/ui.rs")).unwrap();
+        assert!(
+            ui.contains(&format!("::{}::", name.replace('-', "_"))) && ui.contains(usage),
+            "{ui}"
+        );
+        assert_eq!(example["package"]["publish"].as_bool(), Some(false));
+        assert_eq!(example["dependencies"][name]["path"].as_str(), Some(".."));
+        for dep in ["maui", "maui_platform", "maui_build"] {
+            let group = if dep == "maui_build" {
+                "build-dependencies"
+            } else {
+                "dependencies"
+            };
+            let path = example[group][dep]["path"].as_str().unwrap();
+            assert!(app.join(path).join("Cargo.toml").is_file(), "{path}");
+        }
+        let metadata = &lib["package"]["metadata"]["maui"];
+        assert!(example["package"]["metadata"]["maui"].get("kind").is_none());
+        for args in [&["platform", "init", "ios"][..], &["build", "ios"]] {
+            let output = maui(&root, args);
+            assert!(!output.status.success());
+            assert!(
+                String::from_utf8_lossy(&output.stderr).contains("expected a MAUI application"),
+                "{output:?}"
+            );
+        }
+        if kind == "package" {
+            assert_eq!(metadata["kind"].as_str(), Some("ui"));
+            assert!(metadata.get("plugin").is_none());
+            assert!(!root.join("platforms").exists());
+            assert_eq!(lib["dependencies"].as_table().unwrap().len(), 1);
+            assert_eq!(
+                lib["dependencies"]["maui"]["default-features"].as_bool(),
+                Some(false)
+            );
+        } else {
+            assert!(metadata.get("kind").is_none());
+            assert!(metadata.get("plugin").is_some());
+            let plan = maui(&root, &["publish", "--plan"]);
+            assert!(!String::from_utf8_lossy(&plan.stdout).contains("_example"));
+            success(plan);
+        }
+        let output = Command::new(env!("CARGO"))
+            .current_dir(&app)
+            .args(["metadata", "--format-version=1", "--no-deps", "--offline"])
+            .output()
+            .unwrap();
+        let metadata: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(metadata["workspace_members"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            Path::new(metadata["workspace_root"].as_str().unwrap())
+                .canonicalize()
+                .unwrap(),
+            app.canonicalize().unwrap()
+        );
+        success(output);
+    }
+}
+
+#[test]
+fn example_generation_can_be_skipped_without_changing_the_library() {
+    let tmp = tempfile::tempdir().unwrap();
+    for kind in ["package", "plugin"] {
+        let name = format!("my_{kind}");
+        success(maui(
+            tmp.path(),
+            &["new", "-t", kind, "--no-example", &name],
+        ));
+        let dir = tmp.path().join(name);
+        assert!(dir.join("src/lib.rs").is_file());
+        assert!(!dir.join("example").exists());
+        assert!(dir.join(".gitignore").is_file());
+    }
+}
+
+fn check_gitignore(root: &Path, ignored: &[&str], included: &[&str]) {
+    success(
+        Command::new("git")
+            .current_dir(root)
+            .args(["init", "-q"])
+            .output()
+            .unwrap(),
+    );
+    let output = Command::new("git")
+        .current_dir(root)
+        .args([
+            "-c",
+            "core.excludesFile=",
+            "check-ignore",
+            "--no-index",
+            "--",
+        ])
+        .args(ignored)
+        .args(included)
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .collect::<Vec<_>>(),
+        ignored,
+        "{output:?}"
+    );
+    success(output);
+}
+
+#[test]
+fn app_gitignore_scopes_tool_outputs_to_their_platforms() {
+    let tmp = tempfile::tempdir().unwrap();
+    success(maui(tmp.path(), &["new", "demo"]));
+    let app = tmp.path().join("demo");
+    check_gitignore(
+        &app,
+        &[
+            "target/debug/local",
+            ".cargo/credentials.toml",
+            "build/app.apk",
+            "build/mp-wechat/project.private.config.json",
+            "build/mp-wechat/miniprogram_npm/mod/file.js",
+            "platforms/android/local.properties",
+            "platforms/android/.gradle/state",
+            "platforms/android/app/.cxx/cache",
+            "platforms/android/app/build/outputs/app.apk",
+            "platforms/android/key.properties",
+            "platforms/android/upload.keystore",
+            "platforms/ohos/.hvigor/cache",
+            "platforms/ohos/entry/build/tmp/hap",
+            "platforms/ohos/oh_modules/pkg/index.ets",
+            "platforms/mp-wechat/node_modules/mod/file.js",
+            "signing.p12",
+            "profile.p7b",
+            "upload.key",
+            "AuthKey_123.p8",
+            "private.pem",
+            ".env",
+            ".env.local",
+        ],
+        &[
+            "src/build/mod.rs",
+            "src/target/mod.rs",
+            "src/node_modules/mod.rs",
+            "src/local.properties",
+            "platforms/android/src/build/mod.rs",
+            "platforms/android/app/build.gradle.kts",
+            "platforms/android/gradle.properties",
+            "platforms/android/oh_modules/pkg/index.ets",
+            "platforms/ohos/src/build/mod.rs",
+            "platforms/ohos/oh-package-lock.json5",
+            "platforms/ohos/.gradle/state",
+            "platforms/mp-wechat/.gitignore",
+            "platforms/mp-wechat/project.config.json",
+            "platforms/mp-wechat/package-lock.json",
+            "platforms/mp-wechat/pages/index/index.js",
+            "build.rs",
+            "Cargo.lock",
+            "Cargo.toml",
+            ".cargo/config.toml",
+            ".env.example",
+        ],
+    );
+    assert_eq!(
+        fs::read_to_string(app.join("platforms/mp-wechat/.gitignore"))
+            .unwrap()
+            .trim(),
+        "/node_modules/"
+    );
+}
+
+#[test]
+fn libraries_and_examples_own_their_gitignore_rules() {
+    let tmp = tempfile::tempdir().unwrap();
+    for kind in ["package", "plugin"] {
+        success(maui(
+            tmp.path(),
+            &["new", kind, "-t", kind, "--platforms=android,ios,mp-wechat"],
+        ));
+        let root = tmp.path().join(kind);
+        check_gitignore(
+            &root,
+            &[
+                "target/debug/lib",
+                ".cargo/credentials",
+                "example/build/mp-wechat/app.js",
+                "example/target/debug/app",
+                "example/.DS_Store",
+                "example/platforms/android/.gradle/cache",
+                "example/platforms/mp-wechat/node_modules/typescript/bin/tsc",
+            ],
+            &[
+                "build/mod.rs",
+                "platforms/android/.gradle/cache",
+                "platforms/ios/.build/debug/a",
+                "platforms/mp-wechat/index.ts",
+                "src/node_modules/mod.rs",
+                "Cargo.lock",
+                "example/Cargo.lock",
+                "example/.cargo/config.toml",
+                "example/assets/icon.png",
+                "example/platforms/android/app/build.gradle.kts",
+                "example/platforms/mp-wechat/project.config.json",
+            ],
+        );
+        assert!(!root.join("platforms/ios/.gitignore").exists());
+        assert!(!root.join("example/platforms/ohos").exists());
+    }
+}
+
+#[test]
+fn only_swift_plugin_packages_ignore_swift_build_products() {
+    let tmp = tempfile::tempdir().unwrap();
+    for name in ["single", "federated"] {
+        let mut args = vec![
+            "new",
+            name,
+            "-t",
+            "plugin",
+            "--platforms=ios,android",
+            "--native",
+            "--no-example",
+        ];
+        if name == "federated" {
+            args.push("--federated");
+        }
+        success(maui(tmp.path(), &args));
+        check_gitignore(
+            &tmp.path().join(name),
+            &[
+                "platforms/ios/.build/debug/a",
+                "platforms/ios/.swiftpm/workspace-state.json",
+                "platforms/ios/xcuserdata/user.xcuserdatad",
+            ],
+            &[
+                "platforms/ios/Package.swift",
+                "platforms/ios/Package.resolved",
+                "platforms/ios/Sources/DeviceInfo.swift",
+                "platforms/android/PlatformPlugin.kt",
+                "src/.build/mod.rs",
+            ],
+        );
+    }
+}
+
+#[test]
+fn bundled_app_samples_are_discoverable_offline() {
+    let tmp = tempfile::tempdir().unwrap();
+    let list = maui(tmp.path(), &["new", "--list-samples"]);
+    let names = String::from_utf8_lossy(&list.stdout);
+    assert!(list.status.success(), "{list:?}");
+    assert!(tmp.path().read_dir().unwrap().next().is_none());
+    for (sample, marker) in [
+        ("counter", "impl Render for Counter"),
+        ("hello_world", "Hello, world!"),
+        ("uniform_list", "uniform_list("),
+    ] {
+        assert!(names.lines().any(|line| line.starts_with(sample)));
+        success(maui(
+            tmp.path(),
+            &["create", sample, "-s", sample, "--platform=web"],
+        ));
+        let root = tmp.path().join(sample);
+        assert!(
+            fs::read_to_string(root.join("src/ui.rs"))
+                .unwrap()
+                .contains(marker)
+        );
+        assert!(root.join("platforms/web/index.html").is_file());
+        assert!(!root.join("platforms/android").exists());
+    }
+}
+
+#[test]
+fn descriptions_and_organization_apply_to_libraries_and_examples() {
+    let temp = tempfile::tempdir().unwrap();
+    let description = r#"Widgets for "notes" \ 工具"#;
+    for kind in ["package", "plugin"] {
+        let name = format!("notes_{kind}");
+        success(maui(
+            temp.path(),
+            &[
+                "new",
+                &name,
+                "-t",
+                kind,
+                "--org",
+                "dev.notes",
+                "--description",
+                description,
+                "--platform",
+                "ios",
+            ],
+        ));
+        let root = temp.path().join(&name);
+        let manifest = fs::read_to_string(root.join("Cargo.toml"))
+            .unwrap()
+            .parse::<toml::Table>()
+            .unwrap();
+        assert_eq!(
+            manifest["package"]["description"].as_str(),
+            Some(description)
+        );
+        assert_eq!(manifest["package"]["name"].as_str(), Some(name.as_str()));
+        let example = root.join("example");
+        let plist = fs::read_to_string(example.join("platforms/ios/Info.plist")).unwrap();
+        assert!(plist.contains(&format!("dev.notes.notes-{kind}-example")));
+        let app = fs::read_to_string(example.join("Cargo.toml"))
+            .unwrap()
+            .parse::<toml::Table>()
+            .unwrap();
+        assert_eq!(
+            app["package"]["metadata"]["maui"]["org"].as_str(),
+            Some("dev.notes")
+        );
+        assert!(app["package"].get("description").is_none());
+    }
 }
