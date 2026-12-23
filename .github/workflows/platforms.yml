@@ -129,7 +129,8 @@ jobs:
           cargo build --locked -p maui_cli
           cli="$CARGO_TARGET_DIR/debug/maui"
           app="$RUNNER_TEMP/maui_android"
-          "$cli" new "$app" --platforms android
+          "$cli" new "$app" --platform android --org com.example --sample uniform_list
+          "$cli" new "$RUNNER_TEMP/device_info" -t plugin --native --org io.vendor --platform android --no-example
           cd "$RUNNER_TEMP"
           dist=gradle-9.3.1-bin.zip
           base=https://services.gradle.org/distributions
@@ -139,8 +140,10 @@ jobs:
           unzip -q "$dist"
           export PATH="$RUNNER_TEMP/gradle-9.3.1/bin:$PATH"
           cd "$app"
+          "$cli" add --path ../device_info
           "$cli" build android
           test -s build/android/debug/app-debug.apk
+          grep -Fq 'io.vendor.plugins.device_info.PlatformPlugin.attach()' build/android/debug/generated/plugins/src/main/kotlin/MauiPlugins.kt
 
   linux:
     if: contains(fromJSON(inputs.plan).checks, 'linux')
@@ -326,7 +329,7 @@ jobs:
           cargo build --locked -p maui_cli
           cli="$CARGO_TARGET_DIR/debug/maui"
           cd "$RUNNER_TEMP"
-          "$cli" new tv_watch --platforms tvos,watchos
+          "$cli" new tv_watch --platforms tvos,watchos --org com.example --sample hello_world
           "$cli" new sensors -t plugin --native --platforms tvos,watchos
           cd tv_watch
           "$cli" add --path ../sensors
@@ -334,6 +337,7 @@ jobs:
             "$cli" build "$os"
             bundle="$CARGO_TARGET_DIR/aarch64-apple-$os-sim/debug/tv_watch.app"
             codesign --verify --strict "$bundle"
+            test "$(plutil -extract CFBundleIdentifier raw "$bundle/Info.plist")" = "com.example.tv-watch"
             cargo check --locked --manifest-path "$MAUI_SDK/Cargo.toml" -p maui_ffi --features native --target "aarch64-apple-$os-sim"
             test -s "$bundle/Assets.car"
             rustup target add "aarch64-apple-$os"
