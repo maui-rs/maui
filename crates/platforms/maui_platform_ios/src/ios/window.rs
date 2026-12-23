@@ -896,8 +896,6 @@ impl PlatformWindow for IosWindow {
         self.semantics.borrow_mut().init(c, true);
     }
     fn a11y_tree_update(&self, tree: maui::accesskit::TreeUpdate) {
-        use objc2_foundation::NSString;
-        use objc2_ui_kit::*;
         let mut adapter = self.semantics.borrow_mut();
         if !adapter.update(tree, self.scale_factor()) {
             return;
@@ -914,39 +912,7 @@ impl PlatformWindow for IosWindow {
                 // SAFETY: UIKit retains the element, which holds only a weak window reference.
                 unsafe { msg_send![super(this),initWithAccessibilityContainer:&*self.view] }
             });
-            el.setAccessibilityLabel(Some(&NSString::from_str(&node.label)));
-            el.setAccessibilityValue(Some(&NSString::from_str(&node.value)));
-            el.setAccessibilityFrameInContainerSpace(CGRect::new(
-                CGPoint::new(node.x, node.y),
-                CGSize::new(node.width, node.height),
-            ));
-            // SAFETY: these trait constants are immutable and available since iOS 3.
-            unsafe {
-                let role = match node.role {
-                    "button" => UIAccessibilityTraitButton,
-                    "link" => UIAccessibilityTraitLink,
-                    "img" => UIAccessibilityTraitImage,
-                    "heading" => UIAccessibilityTraitHeader,
-                    _ if node.actions.contains(&"increment")
-                        || node.actions.contains(&"decrement") =>
-                    {
-                        UIAccessibilityTraitAdjustable
-                    }
-                    _ if node.click || node.focus => UIAccessibilityTraitButton,
-                    _ => UIAccessibilityTraitStaticText,
-                };
-                el.setAccessibilityTraits(
-                    role | if node.selected == Some(true) || node.checked == Some(true) {
-                        UIAccessibilityTraitSelected
-                    } else {
-                        0
-                    } | if node.disabled {
-                        UIAccessibilityTraitNotEnabled
-                    } else {
-                        0
-                    },
-                );
-            }
+            super::accessibility::update_element(&el, node);
             peers.insert(node.id.clone(), el.clone());
             elements.push(el);
         }
