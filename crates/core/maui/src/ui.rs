@@ -3,6 +3,8 @@
 mod controls;
 mod layout;
 mod motion;
+mod contour;
+pub use contour::{Contour, ContourMorph};
 pub use motion::spring_value;
 mod range;
 mod scroll;
