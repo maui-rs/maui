@@ -82,8 +82,60 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  gallery:
+    name: Build the Material UI gallery
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: maui
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: maui-rs/material_ui
+          ref: main
+          path: material_ui
+          persist-credentials: false
+      - name: Read the example's wasm-bindgen version
+        id: bindgen
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import tomllib
+          with open("material_ui/example/Cargo.lock", "rb") as lock:
+              packages = tomllib.load(lock)["package"]
+          version, = (p["version"] for p in packages if p["name"] == "wasm-bindgen")
+          print(f"version={version}")
+          PY
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: tools
+        with:
+          path: ${{ runner.temp }}/bindgen/bin/wasm-bindgen
+          key: wasm-bindgen-${{ runner.os }}-${{ runner.arch }}-${{ steps.bindgen.outputs.version }}
+      - name: Install wasm-bindgen
+        if: steps.tools.outputs.cache-hit != 'true'
+        env:
+          VERSION: ${{ steps.bindgen.outputs.version }}
+        run: cargo install --locked --root "$RUNNER_TEMP/bindgen" --bin wasm-bindgen wasm-bindgen-cli --version "=$VERSION"
+      - name: Build the gallery for /examples/material_ui
+        working-directory: maui
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo build --locked -p maui_cli
+          export PATH="$PWD/target/debug:$RUNNER_TEMP/bindgen/bin:$PATH"
+          export RUSTFLAGS="--remap-path-prefix=$HOME=/build --remap-path-prefix=$GITHUB_WORKSPACE=/maui"
+          node docs/scripts/build-material-ui.mjs
+          git -C ../material_ui diff --exit-code -- example/Cargo.lock
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.repository == 'maui-rs/maui' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          name: material-ui-gallery
+          path: maui/docs/dist/examples/material_ui/
+          if-no-files-found: error
+          retention-days: 1
+
   deploy:
-    needs: build
+    needs: [build, gallery]
     if: github.repository == 'maui-rs/maui' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -92,6 +144,10 @@ jobs:
         with:
           name: maui-docs
           path: site
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: material-ui-gallery
+          path: site/examples/material_ui
       - name: Publish static files to Caddy
         shell: bash
         env:
@@ -101,6 +157,9 @@ jobs:
           set -euo pipefail
           for file in index.html zh/index.html docs/index.html docs/zh/index.html pagefind/pagefind-entry.json demos/counter/index.html; do
             test -s "site/$file"
+          done
+          for file in index.html maui.js maui_bg.wasm favicon.png; do
+            test -s "site/examples/material_ui/$file"
           done
           umask 077
           keys=$(mktemp -d "$RUNNER_TEMP/maui-docs.XXXXXXXX")
@@ -116,8 +175,12 @@ jobs:
       - name: Verify the live site
         shell: bash
         run: |
-          for page in '' zh/ docs/ docs/zh/ demos/counter/; do
+          for page in '' zh/ docs/ docs/zh/ demos/counter/ examples/material_ui/; do
             curl -fsS --retry 3 --max-time 20 "https://maui.rs/${page%/}" | cmp - "site/${page}index.html"
+          done
+          for file in maui.js maui_bg.wasm favicon.png; do
+            curl -fsS --retry 3 --compressed --max-time 90 "https://maui.rs/examples/material_ui/$file" |
+              cmp - "site/examples/material_ui/$file"
           done
           redirect=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code} %{redirect_url}' \
             'https://www.maui.rs/docs/zh?from=www')
