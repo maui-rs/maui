@@ -7,7 +7,7 @@ use std::{fs, path::PathBuf, process::Command};
 #[derive(Args)]
 struct Options {
     /// Restrict this dependency to these platforms, including its public API.
-    #[arg(long, value_enum, value_delimiter = ',')]
+    #[arg(long, visible_alias = "platform", value_enum, value_delimiter = ',')]
     platforms: Vec<Platform>,
     /// Use a specific package manifest.
     #[arg(long)]
