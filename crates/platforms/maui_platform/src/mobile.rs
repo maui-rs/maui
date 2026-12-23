@@ -725,6 +725,16 @@ impl PlatformWindow for MobileWindow {
     fn on_insets_changed(&self, f: Box<dyn FnMut(WindowInsets)>) {
         self.0.insets.replace(Some(f));
     }
+    #[cfg(target_os = "android")]
+    fn set_system_bar_appearance(&self, appearance: WindowAppearance) {
+        let dark = matches!(
+            appearance,
+            WindowAppearance::Dark | WindowAppearance::VibrantDark
+        );
+        if self.0.host.dark_bars.replace(Some(dark)) != Some(dark) {
+            self.0.host.invalidate();
+        }
+    }
     fn set_back_enabled(&self, enabled: bool) {
         if self.0.host.back.replace(enabled) != enabled {
             self.0.host.invalidate()

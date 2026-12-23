@@ -134,6 +134,8 @@ bitflags::bitflags! {
         const LAYOUT_DIRECTION = 1 << 27;
         /// Pointer and touch input can be restricted to a region of this window.
         const INPUT_REGION = 1 << 28;
+        /// The app can match system bar icons to the background it draws.
+        const SYSTEM_BAR_APPEARANCE = 1 << 29;
     }
 }
 
