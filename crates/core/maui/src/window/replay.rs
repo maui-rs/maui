@@ -24,6 +24,7 @@ struct ViewCacheKey {
     rem_size: Pixels,
     /// Stored as bits so that a NaN opacity still matches itself.
     opacity_bits: u32,
+    inherited: Vec<crate::ui::Inherited>,
 }
 
 impl Window {
@@ -51,6 +52,7 @@ impl Window {
                     text_style: window.text_style(),
                     rem_size: window.rem_size(),
                     opacity_bits: window.element_opacity().to_bits(),
+                    inherited: window.inherited.clone(),
                 };
 
                 if let Some(recording) = slot.as_ref()

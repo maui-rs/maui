@@ -870,6 +870,7 @@ pub(crate) struct DeferredDraw {
     parent_node: DispatchNodeId,
     element_id_stack: ElementIdStack,
     text_style_stack: Vec<TextStyleRefinement>,
+    pub(crate) inherited: Vec<crate::ui::Inherited>,
     content_mask: Option<ContentMask<Pixels>>,
     rem_size: Pixels,
     element: Option<AnyElement>,
@@ -1331,6 +1332,7 @@ pub struct Window {
     pub(crate) root: Option<AnyView>,
     pub(crate) element_id_stack: ElementIdStack,
     text_style_stack: Vec<TextStyleRefinement>,
+    pub(crate) inherited: Vec<crate::ui::Inherited>,
     rendered_entity_stack: Vec<EntityId>,
     element_offset_stack: Vec<Point<Pixels>>,
     element_opacity: f32,
@@ -2528,6 +2530,7 @@ impl Window {
             root: None,
             element_id_stack: ElementIdStack::default(),
             text_style_stack: Vec::new(),
+            inherited: Vec::new(),
             rendered_entity_stack: Vec::new(),
             element_offset_stack: Vec::new(),
             content_mask_stack: Vec::new(),
@@ -4728,6 +4731,7 @@ impl Window {
                 if let Some(mut element) = element {
                     let (parent_node, current_view, rem_size, absolute_offset, content_mask) = {
                         let deferred_draw = &self.rendered_frame.deferred_draws[draw_id];
+                        self.inherited.clone_from(&deferred_draw.inherited);
                         self.element_id_stack
                             .clone_from(&deferred_draw.element_id_stack);
                         self.text_style_stack
@@ -4767,6 +4771,7 @@ impl Window {
                     deferred_draw.accessed_entities = accessed_entities;
                     deferred_draw.element = Some(element);
                     self.element_id_stack.clear();
+                    self.inherited.clear();
                     self.text_style_stack.clear();
                 } else {
                     let deferred_draw = &self.rendered_frame.deferred_draws[draw_id];
@@ -4810,6 +4815,7 @@ impl Window {
             if let Some(mut element) = element {
                 let (parent_node, current_view, content_mask, rem_size) = {
                     let deferred_draw = &self.rendered_frame.deferred_draws[draw_id];
+                    self.inherited.clone_from(&deferred_draw.inherited);
                     self.element_id_stack
                         .clone_from(&deferred_draw.element_id_stack);
                     (
@@ -4843,6 +4849,7 @@ impl Window {
                 deferred_draw.accessed_entities.extend(accessed_entities);
                 deferred_draw.paint_layouts = paint_layouts;
                 self.element_id_stack.clear();
+                self.inherited.clear();
             } else {
                 let (mut prepaint_layouts, mut paint_layouts) = {
                     let deferred_draw = &self.rendered_frame.deferred_draws[draw_id];
@@ -5421,6 +5428,7 @@ impl Window {
             parent_node,
             element_id_stack: self.element_id_stack.clone(),
             text_style_stack: self.text_style_stack.clone(),
+            inherited: self.inherited.clone(),
             content_mask,
             rem_size: self.rem_size(),
             priority,
