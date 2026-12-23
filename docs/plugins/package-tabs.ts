@@ -1,6 +1,9 @@
 const rail = document.querySelector<HTMLElement>(".package-tabs")!;
 const tabs = Array.from(rail.querySelectorAll("a"), (link) => {
   const panel = document.getElementById(link.hash.slice(1))!;
+  // Without JS the links jump to sections. Once tabs take over, the URL
+  // selects a tab without making the browser focus or scroll to its panel.
+  panel.id = `panel-${panel.id}`;
   link.setAttribute("role", "tab");
   link.setAttribute("aria-controls", panel.id);
   panel.setAttribute("role", "tabpanel");
