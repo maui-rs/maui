@@ -95,7 +95,10 @@ fn init(platforms: &[Platform], dry_run: bool) -> Result<()> {
         .get("metadata")
         .and_then(|t| t.get("maui"))
         .filter(|m| {
-            m.get("plugin").is_none() && m.get("kind").and_then(|k| k.as_str()) != Some("ui")
+            m.get("plugin").is_none()
+                && (m.get("platforms").is_some()
+                    || doc.get("bin").is_some()
+                    || root.join("src/main.rs").is_file())
         })
         .context("expected a MAUI application")?;
     let existing = settings

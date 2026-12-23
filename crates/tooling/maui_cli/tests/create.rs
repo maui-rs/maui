@@ -481,6 +481,7 @@ fn libraries_get_a_standalone_app_that_consumes_the_parent_crate() {
             assert!(app.join(path).join("Cargo.toml").is_file(), "{path}");
         }
         let metadata = &lib["package"]["metadata"]["maui"];
+        assert!(example["package"].get("keywords").is_none());
         assert!(example["package"]["metadata"]["maui"].get("kind").is_none());
         for args in [&["platform", "init", "ios"][..], &["build", "ios"]] {
             let output = maui(&root, args);
@@ -491,8 +492,11 @@ fn libraries_get_a_standalone_app_that_consumes_the_parent_crate() {
             );
         }
         if kind == "package" {
-            assert_eq!(metadata["kind"].as_str(), Some("ui"));
-            assert!(metadata.get("plugin").is_none());
+            assert!(metadata.as_table().unwrap().is_empty());
+            assert_eq!(
+                lib["package"]["keywords"].as_array().unwrap(),
+                &[toml::Value::String("maui".into())]
+            );
             assert!(!root.join("platforms").exists());
             assert_eq!(lib["dependencies"].as_table().unwrap().len(), 1);
             assert_eq!(
@@ -500,6 +504,7 @@ fn libraries_get_a_standalone_app_that_consumes_the_parent_crate() {
                 Some(false)
             );
         } else {
+            assert!(lib["package"].get("keywords").is_none());
             assert!(metadata.get("kind").is_none());
             assert!(metadata.get("plugin").is_some());
             let plan = maui(&root, &["publish", "--plan"]);
@@ -735,7 +740,7 @@ fn bundled_app_samples_are_discoverable_offline() {
 }
 
 #[test]
-fn descriptions_and_organization_apply_to_libraries_and_examples() {
+fn library_descriptions_and_example_organization_stay_separate() {
     let temp = tempfile::tempdir().unwrap();
     let description = r#"Widgets for "notes" \ 工具"#;
     for kind in ["package", "plugin"] {
@@ -765,6 +770,12 @@ fn descriptions_and_organization_apply_to_libraries_and_examples() {
             Some(description)
         );
         assert_eq!(manifest["package"]["name"].as_str(), Some(name.as_str()));
+        let settings = &manifest["package"]["metadata"]["maui"];
+        if kind == "package" {
+            assert!(settings.as_table().unwrap().is_empty());
+        } else {
+            assert_eq!(settings["org"].as_str(), Some("dev.notes"));
+        }
         let example = root.join("example");
         let plist = fs::read_to_string(example.join("platforms/ios/Info.plist")).unwrap();
         assert!(plist.contains(&format!("dev.notes.notes-{kind}-example")));

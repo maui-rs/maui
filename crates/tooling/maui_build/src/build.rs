@@ -287,14 +287,15 @@ impl Project {
             "invalid application name"
         );
         let maui = package.get("metadata").and_then(|x| x.get("maui"));
-        if let Some(settings) = maui {
-            ensure!(
-                settings.get("plugin").is_none()
-                    && settings.get("kind").and_then(|kind| kind.as_str()) != Some("ui"),
-                "expected a MAUI application, run this command in the example app instead"
-            );
-        }
-        if let Some(targets) = maui.and_then(|x| x.get("platforms")) {
+        let targets = maui.and_then(|settings| settings.get("platforms"));
+        ensure!(
+            maui.and_then(|settings| settings.get("plugin")).is_none()
+                && (targets.is_some()
+                    || manifest.contains_key("bin")
+                    || root.join("src/main.rs").is_file()),
+            "expected a MAUI application, run this command in the example app instead"
+        );
+        if let Some(targets) = targets {
             let mut selected = std::collections::BTreeSet::new();
             for entry in targets.as_array().context("platforms must be a list")? {
                 let name = entry.as_str().context("expected a platform name")?;

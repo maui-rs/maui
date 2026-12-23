@@ -1,6 +1,6 @@
 # maui_cli
 
-The `maui` command creates apps, UI packages and platform plugins, checks your development environment
+The `maui` command creates apps, libraries and platform plugins, checks your development environment
 and runs apps on connected devices. Install it with `cargo install maui_cli`,
 then run `maui create hello_maui` to start a project.
 

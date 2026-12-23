@@ -3,7 +3,7 @@ use anyhow::{Result, ensure};
 use std::{fs, io::Write, path::Path};
 const HOSTS: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/hosts.rs"));
 
-/// Starting version for new apps, UI packages and plugins, independent of SDK releases.
+/// Starting version for new apps, libraries and plugins, independent of SDK releases.
 pub const DEFAULT_PROJECT_VERSION: &str = "0.1.0";
 
 /// The reverse-domain prefix shared by generated native applications and plugins.

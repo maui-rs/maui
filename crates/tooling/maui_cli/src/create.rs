@@ -16,7 +16,7 @@ use std::{
 enum Template {
     /// A runnable MAUI app.
     App,
-    /// A reusable Rust UI library.
+    /// A reusable Rust library for MAUI.
     Package,
     /// A platform service exposed through a Rust API.
     Plugin,
@@ -289,13 +289,11 @@ impl Library {
     fn write(self, root: &Path, name: &PackageName, options: &Create) -> Result<()> {
         let mut manifest = package_header(
             &name.0,
+            options.template,
             &options.org,
             options.description.as_deref(),
             options.federated,
         );
-        if options.template == Template::Package {
-            manifest.push_str("kind = \"ui\"\n");
-        }
         manifest.push_str(&format!(
             "\n[dependencies]\n{}\n{}",
             self.dependencies, self.workspace
@@ -308,6 +306,7 @@ impl Library {
 
 fn package_header(
     name: &str,
+    template: Template,
     org: &Organization,
     description: Option<&str>,
     federated: bool,
@@ -324,7 +323,11 @@ fn package_header(
             toml::Value::String(text.into())
         ));
     }
-    header.push_str(&format!("\n[package.metadata.maui]\norg = \"{org}\"\n"));
+    if template == Template::Package {
+        header.push_str("keywords = [\"maui\"]\n\n[package.metadata.maui]\n");
+    } else {
+        header.push_str(&format!("\n[package.metadata.maui]\norg = \"{org}\"\n"));
+    }
     header
 }
 
@@ -362,7 +365,7 @@ fn app(
     description: Option<&str>,
 ) -> Result<()> {
     let targets = selected.iter().map(|p| p.name()).collect::<Vec<_>>();
-    let mut manifest = package_header(name, org, description, false);
+    let mut manifest = package_header(name, Template::App, org, description, false);
     manifest.push_str(&format!("platforms = {targets:?}\n"));
     if selected.iter().any(|p| *p != Platform::MpWechat) {
         manifest.push_str("icon = \"assets/icon.png\"\n");
