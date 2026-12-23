@@ -1,3 +1,26 @@
+## 0.9.6
+
+- Added shared interaction handling for buttons, toggles, choice groups and sliders.
+- Added draggable scrollbars for scroll views and virtual lists.
+- Autocomplete can filter large lists in the background and limit the number of results.
+- Dialogs can return a value and restore focus when closed.
+- Dropdowns follow their anchor and open above or below it to fit the available space.
+- Windows can queue notifications and show them one at a time.
+- Added `scope` for sharing values within a view subtree.
+- Added spring animations for layout values and morphing between vector shapes.
+- Touch controls can claim a drag in one direction without blocking scrolling in others.
+- Added `letter_spacing` for text and input fields.
+- Text fields support custom caret and selection colors and localized editing menus.
+- Changing a selection reuses the text layout and redraws only visible highlights.
+- Selecting IME candidates no longer triggers menu or dialog shortcuts.
+- Screen readers now receive validation errors, mixed checkbox states and expanded states.
+- Fixed screen reader order on the web after elements move.
+- Added safe area padding that accounts for keyboard and round-screen insets.
+- Android 15 and later can switch between light and dark system bar icons.
+- Fixed duplicate IDs for single-line and multiline text fields on HarmonyOS.
+- `maui new` now supports more project templates.
+- Use `maui new --org` to set the package name prefix.
+
 ## 0.9.5
 
 - Fixed inconsistent updates when a view appears in multiple places.
