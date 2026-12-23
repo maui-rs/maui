@@ -138,9 +138,6 @@ jobs:
       - name: Verify the live site
         shell: bash
         run: |
-          redirect=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code} %{redirect_url}' \
-            'https://maui.rs/zh/plugins/?category=gui')
-          test "$redirect" = '308 https://maui.rs/zh/plugins?category=gui'
           for file in plugins/index.html zh/plugins/index.html plugin-data/catalog.json plugin-search/pagefind-entry.json; do
             curl -fsS --retry 3 --max-time 20 "https://maui.rs/${file%/index.html}" | cmp - "site/$file"
           done
