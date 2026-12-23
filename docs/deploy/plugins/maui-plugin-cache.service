@@ -1,0 +1,23 @@
+[Unit]
+Description=MAUI plugin registry cache
+After=network.target
+
+[Service]
+DynamicUser=yes
+SupplementaryGroups=caddy
+StateDirectory=maui-plugin-cache
+WorkingDirectory=/opt/maui-plugin-cache
+BindReadOnlyPaths=/home/server/caddy/maui-plugins:/run/maui-plugin-site
+Environment=MAUI_PLUGIN_ROOT=/run/maui-plugin-site/public
+Environment=MAUI_PLUGIN_CACHE=/var/lib/maui-plugin-cache
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/gunicorn --workers 1 --threads 8 --bind 127.0.0.1:4381 "scripts.cache_plugins:create_app()"
+Restart=on-failure
+RestartSec=5
+PrivateTmp=yes
+ProtectHome=tmpfs
+ProtectSystem=strict
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

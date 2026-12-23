@@ -1,0 +1,8 @@
+handle /plugin-api/* {
+    reverse_proxy 127.0.0.1:4381 {
+        transport http {
+            dial_timeout 1s
+            response_header_timeout 9s
+        }
+    }
+}

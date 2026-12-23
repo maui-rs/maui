@@ -40,4 +40,12 @@ pnpm --dir docs test:plugins
 pnpm --dir docs preview
 ```
 
-`build` 将主站写入 `dist/`，`build:plugins` 将插件页面、JSON 和搜索索引写入 `dist-plugins/`。两者都可以通过 `MAUI_SITE_URL` 设置网站地址。省略 `--published` 时，`plugins:sync` 从 crates.io 扫描直接依赖 `maui` 或 `maui_plugin` 的包，再按[收录规则](https://maui.rs/docs/zh/extensions#ui-libraries)区分 UI 组件库和平台插件。
+`build` 将主站写入 `dist/`，`build:plugins` 将插件页面、JSON 和搜索索引写入 `dist-plugins/`。两者都可以通过 `MAUI_SITE_URL` 设置网站地址。省略 `--published` 时，`plugins:sync` 扫描 crates.io 上直接依赖 `maui` 或 `maui_plugin` 的包，以及带有 `maui` 关键词的包。详见[收录规则](https://maui.rs/docs/zh/extensions#libraries)。
+
+## 刷新插件详情
+
+构建插件站后，在另一个终端运行 `pnpm --dir docs plugins:serve`。开发和预览服务器会把 `/plugin-api/` 转发到本机 4381 端口。未启动服务时，页面显示上次静态构建的内容。
+
+每日扫描确定收录名单、分类和搜索索引。打开详情页时，每个包每小时最多刷新一次。列表读取缓存，无需逐个请求 crates.io。新版本的 README、更新日志和示例一起更新。请求失败时保留上次成功获取的数据。
+
+Caddy 和 systemd 配置见`docs/deploy/plugins/README-ZH.md`。

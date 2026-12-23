@@ -41,4 +41,12 @@ pnpm --dir docs test:plugins
 pnpm --dir docs preview
 ```
 
-`build` writes the main site to `dist/`. `build:plugins` writes the plugin pages, JSON and search index to `dist-plugins/`. Set `MAUI_SITE_URL` before either build to change the site origin. Use `plugins:sync` without `--published` to scan reverse dependencies of `maui` and `maui_plugin` on crates.io. The [directory rules](https://maui.rs/docs/extensions#ui-libraries) distinguish UI libraries from platform plugins.
+`build` writes the main site to `dist/`. `build:plugins` writes the plugin pages, JSON and search index to `dist-plugins/`. Set `MAUI_SITE_URL` before either build to change the site origin. Run `plugins:sync` without `--published` to scan crates.io for dependents of `maui` and `maui_plugin` and crates with the `maui` keyword. See the [directory rules](https://maui.rs/docs/extensions#libraries).
+
+## Refresh package details
+
+Run `pnpm --dir docs plugins:serve` in a second terminal after building the plugin site. Both preview and dev forward `/plugin-api/` to the local service on port 4381. Without the service, the site displays the last static build.
+
+The daily scan controls membership, categories and search. Opening a package refreshes its registry data at most once an hour. The listing reads cached updates without fetching every crate. A new release updates the README, changelog and example together. Failed requests keep the last successful data.
+
+For Caddy and systemd, see `docs/deploy/plugins/README.md`.
