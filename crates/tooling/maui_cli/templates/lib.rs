@@ -1,4 +1,5 @@
 mod ui;
+use ui::__VIEW__ as RootView;
 
 include!(concat!(env!("OUT_DIR"), "/maui_plugins.rs"));
 
@@ -20,7 +21,7 @@ cfg_select! {
             let services = maui_services().expect("register MAUI plugins");
             cx.set_services(services);
             cx.open_window(maui_window_options(cx), |_, cx| {
-                cx.new(|_| ui::Counter::default())
+                cx.new(|_| RootView::default())
             })
             .detach_and_log_err(cx);
             cx.activate(true);

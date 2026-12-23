@@ -365,6 +365,12 @@ mod wearable_tests {
             assert!(harmony_surface(wearable, true).contains("board.getData()"));
             assert_eq!(surface.contains(".onDigitalCrown("), wearable);
             assert!(surface.contains(".onTouch("));
+            for id in ["maui-textarea", "maui-input"] {
+                assert_eq!(surface.matches(&format!(".id('{id}')")).count(), 1);
+            }
+            assert!(
+                surface.contains("requestFocus(this.multiline ? 'maui-textarea' : 'maui-input')")
+            );
             assert!(!surface.contains("__CROWN_INPUT__"));
         }
     }

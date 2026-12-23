@@ -1,4 +1,4 @@
-package dev.maui.p__PLUGIN__
+package __PACKAGE__
 
 import android.os.Build
 

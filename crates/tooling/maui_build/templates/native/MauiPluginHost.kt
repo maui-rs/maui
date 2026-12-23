@@ -1,4 +1,4 @@
-package dev.maui.generated
+package rs.maui.generated
 
 import android.app.Activity
 import android.content.pm.PackageManager

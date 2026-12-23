@@ -7,7 +7,7 @@
 	<key>CFBundleExecutable</key>
 	<string>__NAME__</string>
 	<key>CFBundleIdentifier</key>
-	<string>dev.maui.__BUNDLE_NAME__</string>
+	<string>__BUNDLE_ID__</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>

@@ -990,7 +990,7 @@ macro_rules! mobile_entry {
             #[cfg(target_os = "android")]
             // SAFETY: the generated Activity declares exactly this JNI signature.
             #[unsafe(no_mangle)]
-            pub unsafe extern "system" fn Java_dev_maui_MauiActivity_connect(
+            pub unsafe extern "system" fn Java_rs_maui_MauiActivity_connect(
                 env: *mut c_void,
                 _: *mut c_void,
                 surface: *mut c_void,
@@ -1031,7 +1031,7 @@ macro_rules! mobile_entry {
             #[cfg(target_os = "android")]
             // SAFETY: declared on MauiActivity, passing only local references.
             #[unsafe(no_mangle)]
-            pub unsafe extern "system" fn Java_dev_maui_MauiActivity_host(
+            pub unsafe extern "system" fn Java_rs_maui_MauiActivity_host(
                 env: *mut c_void,
                 _: *mut c_void,
                 message: *mut c_void,
@@ -1053,7 +1053,7 @@ macro_rules! mobile_entry {
             #[cfg(target_os = "android")]
             // SAFETY: JNI method declared by MauiActivity.
             #[unsafe(no_mangle)]
-            pub extern "system" fn Java_dev_maui_MauiActivity_frame(
+            pub extern "system" fn Java_rs_maui_MauiActivity_frame(
                 _: *mut c_void,
                 _: *mut c_void,
             ) -> i32 {
@@ -1063,7 +1063,7 @@ macro_rules! mobile_entry {
             #[cfg(target_os = "android")]
             // SAFETY: JNI signature is declared on MauiActivity.
             #[unsafe(no_mangle)]
-            pub extern "system" fn Java_dev_maui_MauiActivity_editShortcut(
+            pub extern "system" fn Java_rs_maui_MauiActivity_editShortcut(
                 _: *mut c_void,
                 _: *mut c_void,
                 command: i32,
@@ -1073,7 +1073,7 @@ macro_rules! mobile_entry {
             #[cfg(target_os = "android")]
             // SAFETY: JNI signature is declared on MauiActivity.
             #[unsafe(no_mangle)]
-            pub unsafe extern "system" fn Java_dev_maui_MauiActivity_clipboardText(
+            pub unsafe extern "system" fn Java_rs_maui_MauiActivity_clipboardText(
                 env: *mut c_void,
                 _: *mut c_void,
             ) -> *mut c_void {
@@ -1083,7 +1083,7 @@ macro_rules! mobile_entry {
             #[cfg(target_os = "android")]
             // SAFETY: JNI signature is declared on MauiActivity.
             #[unsafe(no_mangle)]
-            pub unsafe extern "system" fn Java_dev_maui_MauiActivity_clipboardResult(
+            pub unsafe extern "system" fn Java_rs_maui_MauiActivity_clipboardResult(
                 env: *mut c_void,
                 _: *mut c_void,
                 id: i32,
@@ -1154,7 +1154,7 @@ macro_rules! mobile_entry {
             #[cfg(target_os = "android")]
             // SAFETY: JNI method declared by MauiActivity.
             #[unsafe(no_mangle)]
-            pub extern "system" fn Java_dev_maui_MauiActivity_lifecycle(
+            pub extern "system" fn Java_rs_maui_MauiActivity_lifecycle(
                 _: *mut c_void,
                 _: *mut c_void,
                 event: i32,
@@ -1170,7 +1170,7 @@ macro_rules! mobile_entry {
             #[cfg(target_os = "android")]
             // SAFETY: JNI method declared by MauiActivity.
             #[unsafe(no_mangle)]
-            pub extern "system" fn Java_dev_maui_MauiActivity_touch(
+            pub extern "system" fn Java_rs_maui_MauiActivity_touch(
                 _: *mut c_void,
                 _: *mut c_void,
                 action: i32,

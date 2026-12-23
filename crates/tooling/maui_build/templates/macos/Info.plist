@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
-  <key>CFBundleIdentifier</key><string>dev.maui.__BUNDLE_NAME__</string>
+  <key>CFBundleIdentifier</key><string>__BUNDLE_ID__</string>
   <key>CFBundleIconFile</key><string>AppIcon.icns</string>
   <key>CFBundleName</key><string>__NAME__</string>
   <key>CFBundleExecutable</key><string>__NAME__</string>

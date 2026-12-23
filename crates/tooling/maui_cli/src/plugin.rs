@@ -1,7 +1,7 @@
 //! Single-package plugins and workspaces with one Cargo package per implementation.
-use super::{Implementation, PackageName, Platform, write_new};
+use super::{Implementation, PackageName, Platform, create::Library, write_new};
 use anyhow::Result;
-use maui_build::DEFAULT_PROJECT_VERSION;
+use maui_build::{DEFAULT_PROJECT_VERSION, Organization};
 use std::{fs, path::Path};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -17,6 +17,11 @@ const INTERFACE: &str = include_str!("../templates/api.rs");
 
 fn swift_package(dir: &Path, ident: &str) -> Result<()> {
     fs::create_dir_all(dir.join("Sources"))?;
+    write_new(
+        dir,
+        ".gitignore",
+        include_str!("../templates/apple/gitignore"),
+    )?;
     write_new(
         dir,
         "Package.swift",
@@ -77,6 +82,7 @@ fn platform_source(
     platform: Platform,
     kind: Implementation,
     layout: Layout,
+    org: &Organization,
     metadata: &mut String,
 ) -> Result<()> {
     let name = platform.name();
@@ -106,15 +112,16 @@ fn platform_source(
             ("ndk", include_str!("../templates/ohos.rs").to_owned())
         }
         (Implementation::Native, Platform::Android) => {
+            let namespace = org.android_plugin_package(ident);
             write_new(
                 dir,
                 "PlatformPlugin.kt",
                 &include_str!("../templates/android/PlatformPlugin.kt")
-                    .replace("__PLUGIN__", ident),
+                    .replace("__PACKAGE__", &maui_build::kotlin_package(&namespace)),
             )?;
             let symbol = format!(
-                "Java_dev_maui_p{}_PlatformPlugin_publishLevel",
-                ident.replace('_', "_1")
+                "Java_{}_PlatformPlugin_publishLevel",
+                namespace.replace('_', "_1").replace('.', "_")
             );
             (
                 "kotlin",
@@ -176,12 +183,6 @@ fn service(interface: &str, modules: &str) -> String {
         .replace("__IMPLEMENTATIONS__", &implementations)
 }
 
-pub(super) struct Files {
-    pub dependencies: String,
-    pub lib: String,
-    pub workspace: String,
-}
-
 pub(super) fn files(
     root: &Path,
     platforms: &[Platform],
@@ -189,7 +190,8 @@ pub(super) fn files(
     kind: Implementation,
     layout: Layout,
     runtime: &str,
-) -> Result<Files> {
+    org: &Organization,
+) -> Result<Library> {
     let ident = package.0.replace('-', "_");
     let names = platforms.iter().map(|p| p.name()).collect::<Vec<_>>();
     let mut metadata = format!("\n[package.metadata.maui.plugin]\nplatforms = {names:?}\n");
@@ -201,7 +203,7 @@ pub(super) fn files(
             let path = format!("platforms/{}/", platform.name());
             let dir = root.join(&path);
             fs::create_dir_all(&dir)?;
-            platform_source(&dir, &ident, platform, kind, layout, &mut metadata)?;
+            platform_source(&dir, &ident, platform, kind, layout, org, &mut metadata)?;
             modules.push_str(&implementation(platform, &path));
         }
         if kind == Implementation::Native {
@@ -216,7 +218,7 @@ pub(super) fn files(
         }
         let lib = service(INTERFACE, &modules);
         dependencies.push_str(&metadata);
-        return Ok(Files {
+        return Ok(Library {
             dependencies,
             lib,
             workspace,
@@ -261,11 +263,11 @@ pub(super) fn files(
             "\n[package.metadata.maui.plugin.{name}]\ndefault-package = {provider:?}\n"
         ));
         let mut child = format!(
-            "\n[package.metadata.maui.plugin]\nimplements = {:?}\nplatforms = [{name:?}]\n",
+            "\n[package.metadata.maui]\norg = \"{org}\"\n\n[package.metadata.maui.plugin]\nimplements = {:?}\nplatforms = [{name:?}]\n",
             package.0
         );
         fs::create_dir_all(&dir)?;
-        platform_source(&dir, &provider, platform, kind, layout, &mut child)?;
+        platform_source(&dir, &provider, platform, kind, layout, org, &mut child)?;
         let condition = platform.dependency_condition();
         let runtime = if platform == Platform::MpWechat {
             "maui_plugin = { workspace = true, features = [\"host\"] }"
@@ -287,7 +289,7 @@ pub(super) fn files(
     dependencies.push_str(&format!(
         "\n[features]\ndefault = {defaults:?}\n{features}{metadata}"
     ));
-    Ok(Files {
+    Ok(Library {
         dependencies,
         lib,
         workspace,

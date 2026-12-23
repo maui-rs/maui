@@ -2,10 +2,10 @@ plugins { id("com.android.application") }
 
 val keystore = providers.environmentVariable("MAUI_ANDROID_KEYSTORE").orNull
 android {
-    namespace = "dev.maui"
+    namespace = "__MOBILE_ID__"
     compileSdk = 36
     defaultConfig {
-        applicationId = providers.gradleProperty("mauiIdentifier").orElse("dev.maui.app__IDENT__").get()
+        applicationId = providers.gradleProperty("mauiIdentifier").orElse("__MOBILE_ID__").get()
         manifestPlaceholders["mauiAppName"] = providers.gradleProperty("mauiName").orElse("__NAME__").get()
         minSdk = providers.gradleProperty("mauiMinSdk").orElse("21").get().toInt()
         targetSdk = 36
@@ -24,7 +24,11 @@ android {
     }
     buildTypes.named("release") {
         isMinifyEnabled = true
-        proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "maui-rules.pro")
+        proguardFiles(
+            getDefaultProguardFile("proguard-android-optimize.txt"),
+            "maui-rules.pro",
+            "../../../build/android/release/generated/plugins/consumer-rules.pro",
+        )
     }
 }
 

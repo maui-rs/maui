@@ -60,7 +60,10 @@ pub(super) fn write(
             "invalid host identifier"
         );
         let path = if platform == Platform::Android {
-            classes.push(format!("dev.maui.p{name}.PlatformPlugin"));
+            let namespace = config["namespace"]
+                .as_str()
+                .context("missing Kotlin plugin namespace")?;
+            classes.push(format!("{namespace}.PlatformPlugin"));
             format!("src/main/kotlin/{name}/PlatformPlugin.kt")
         } else {
             let root = entry.parent().context("missing WeChat adapter directory")?;
@@ -100,7 +103,7 @@ pub(super) fn write(
                 r#"plugins {{ id("com.android.library") }}
 
 android {{
-    namespace = "dev.maui.generated"
+    namespace = "rs.maui.generated"
     compileSdk = 36
     defaultConfig {{
         minSdk = {min}
@@ -112,7 +115,10 @@ android {{
         );
         files.insert(
             "consumer-rules.pro".to_owned(),
-            "-keep class dev.maui.**.PlatformPlugin { *; }\n".to_owned(),
+            classes
+                .iter()
+                .map(|class| format!("-keep class {class} {{ *; }}\n"))
+                .collect(),
         );
         files.insert(
             "src/main/AndroidManifest.xml".to_owned(),
@@ -123,7 +129,11 @@ android {{
             include_str!("../templates/native/MauiPluginHost.kt").to_owned(),
         );
         let mut registry =
-            "package dev.maui.generated\n\nobject MauiPlugins {\n    fun attach() {\n".to_owned();
+            "package rs.maui.generated\n\nobject MauiPlugins {\n    fun attach() {\n".to_owned();
+        let classes = classes
+            .iter()
+            .map(|class| kotlin_package(class))
+            .collect::<Vec<_>>();
         for class in &classes {
             registry.push_str(&format!("        {class}.attach()\n"));
         }
@@ -180,4 +190,23 @@ fn copy_modules(
         }
     }
     Ok(())
+}
+
+/// Escape Kotlin keywords in source only. JNI and R8 use the binary name.
+pub fn kotlin_package(package: &str) -> String {
+    package
+        .split('.')
+        .map(android_package_segment)
+        .collect::<Vec<_>>()
+        .join(".")
+}
+
+fn android_package_segment(name: &str) -> String {
+    match name {
+        "as" | "break" | "class" | "continue" | "do" | "else" | "false" | "for" | "fun" | "if"
+        | "in" | "interface" | "is" | "null" | "object" | "package" | "return" | "super"
+        | "this" | "throw" | "true" | "try" | "typealias" | "typeof" | "val" | "var" | "when"
+        | "while" => format!("`{name}`"),
+        _ => name.to_owned(),
+    }
 }

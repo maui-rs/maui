@@ -286,11 +286,15 @@ impl Project {
                     .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c)),
             "invalid application name"
         );
-        if let Some(targets) = package
-            .get("metadata")
-            .and_then(|x| x.get("maui"))
-            .and_then(|x| x.get("platforms"))
-        {
+        let maui = package.get("metadata").and_then(|x| x.get("maui"));
+        if let Some(settings) = maui {
+            ensure!(
+                settings.get("plugin").is_none()
+                    && settings.get("kind").and_then(|kind| kind.as_str()) != Some("ui"),
+                "expected a MAUI application, run this command in the example app instead"
+            );
+        }
+        if let Some(targets) = maui.and_then(|x| x.get("platforms")) {
             let mut selected = std::collections::BTreeSet::new();
             for entry in targets.as_array().context("platforms must be a list")? {
                 let name = entry.as_str().context("expected a platform name")?;
@@ -403,9 +407,13 @@ impl Project {
         ensure!(!path.is_symlink(), "unexpected symlink {}", path.display());
         match fs::read_to_string(&path) {
             Ok(data) => Ok(data),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                super::scaffold::default_file(self.platform, &self.name, &self.version, file)
-            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => super::scaffold::default_file(
+                self.platform,
+                &self.name,
+                &self.version,
+                &self.identity.org,
+                file,
+            ),
             Err(e) => Err(e).with_context(|| format!("cannot read {}", path.display())),
         }
     }
