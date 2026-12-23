@@ -13,7 +13,8 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-SDK = "maui_plugin"
+SERVICE_SDK = "maui_plugin"
+UI_SDK = "maui"
 API = "https://crates.io/api/v1/crates"
 DATA = Path(__file__).resolve().parents[1] / ".plugins"
 AGENT = "maui-docs (https://github.com/maui-rs/maui)"
@@ -51,17 +52,28 @@ class Registry:
                 self.next_request = time.monotonic() + delay
 
     def dependents(self):
+        # One crate can depend on both SDKs. Fetch its archive only once, even
+        # when a release lands between the two paginated registry queries.
+        candidates = {}
+        for sdk in (SERVICE_SDK, UI_SDK):
+            for version, downloads in self._dependents(sdk):
+                name = version["crate"]
+                current = candidates.get(name)
+                if current is None or version["id"] > current[0]["id"]:
+                    candidates[name] = (version, downloads)
+        yield from candidates.values()
+
+    def _dependents(self, sdk):
         page = 1
-        seen = set()
         while True:
-            url = f"{API}/{SDK}/reverse_dependencies?page={page}&per_page={PAGE}"
+            url = f"{API}/{sdk}/reverse_dependencies?page={page}&per_page={PAGE}"
             try:
                 response = json.loads(self.get(url))
             except HTTPError as error:
                 if page == 1 and error.code == 404:
                     errors = json.load(error).get("errors", [])
-                    if any(e.get("detail") == f"crate `{SDK}` does not exist" for e in errors):
-                        print(f"{SDK} has not been published on crates.io.")
+                    if any(e.get("detail") == f"crate `{sdk}` does not exist" for e in errors):
+                        print(f"{sdk} has not been published on crates.io.")
                         return
                 raise
             versions = {v["id"]: v for v in response["versions"]}
@@ -72,11 +84,10 @@ class Registry:
             for dep in rows:
                 version = versions[dep["version_id"]]
                 name, num = version["crate"], version["num"]
-                if dep["crate_id"] != SDK or not NAME.fullmatch(name) or not VERSION.fullmatch(num):
+                if dep["crate_id"] != sdk or not NAME.fullmatch(name) or not VERSION.fullmatch(num):
                     raise ValueError("Unexpected crates.io dependency record")
-                if version["yanked"] or not version["has_lib"] or name in seen:
+                if version["yanked"] or not version["has_lib"]:
                     continue
-                seen.add(name)
                 yield version, dep["downloads"]
             if (page - 1) * PAGE + len(rows) >= total:
                 break
@@ -103,13 +114,13 @@ class Registry:
         ]
 
 
-def service_dependency(manifest):
-    # A plugin may rename its SDK dependency or scope it to a target.
+def runtime_dependency(manifest, sdk):
+    # Both types of library may rename their SDK or scope it to a target.
     for table in [manifest, *manifest.get("target", {}).values()]:
         for key, spec in table.get("dependencies", {}).items():
             if isinstance(spec, str):
                 spec = {"version": spec}
-            if spec.get("package", key) == SDK and not spec.get("optional", False):
+            if spec.get("package", key) == sdk and not spec.get("optional", False):
                 return spec.get("version")
     return None
 
@@ -134,12 +145,26 @@ def read_plugin(data, name, num):
             raise ValueError(f"Unexpected package manifest for {name}")
         metadata = package.get("metadata", {})
         maui = metadata.get("maui") if isinstance(metadata, dict) else None
-        plugin = maui.get("plugin") if isinstance(maui, dict) else None
-        platforms = plugin.get("platforms") if isinstance(plugin, dict) else None
-        sdk = service_dependency(manifest)
-        if not sdk or not isinstance(platforms, list) or not platforms:
+        if not isinstance(maui, dict):
             return None
-        if not all(isinstance(p, str) and re.fullmatch("[a-z][a-z0-9-]{0,39}", p) for p in platforms):
+        if "plugin" in maui:
+            # A service can also use MAUI views. Its platform contract takes precedence.
+            kind = "service"
+            plugin = maui["plugin"]
+            platforms = plugin.get("platforms") if isinstance(plugin, dict) else None
+            if not isinstance(platforms, list) or not platforms:
+                return None
+            if not all(isinstance(p, str) and re.fullmatch("[a-z][a-z0-9-]{0,39}", p) for p in platforms):
+                return None
+            sdk = runtime_dependency(manifest, SERVICE_SDK)
+        elif maui.get("kind") == "ui":
+            kind = "ui"
+            plugin = {}
+            platforms = []
+            sdk = runtime_dependency(manifest, UI_SDK)
+        else:
+            return None
+        if not sdk:
             return None
         readme = package.get("readme", "README.md")
         providers = {}
@@ -148,6 +173,7 @@ def read_plugin(data, name, num):
             if isinstance(config, dict) and isinstance(config.get("default-package"), str):
                 providers[platform] = config["default-package"]
         return {
+            "kind": kind,
             "platforms": list(dict.fromkeys(platforms)),
             "sdk": sdk,
             "implements": plugin.get("implements") if isinstance(plugin.get("implements"), str) else None,
@@ -171,7 +197,7 @@ def sync(registry, directory):
     live = set()
     for version, downloads in registry.dependents():
         name, num = version["crate"], version["num"]
-        key = hashlib.sha256(f"{name}:{num}:{version['checksum']}".encode()).hexdigest()
+        key = hashlib.sha256(f"2:{name}:{num}:{version['checksum']}".encode()).hexdigest()
         path = cache / f"{key}.json"
         live.add(path)
         if path.exists():
