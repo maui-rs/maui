@@ -10,14 +10,15 @@ import {
 } from "@lucide/astro";
 import ChapterList from "./docs/ChapterList.astro";
 import SiteSearch from "./SiteSearch.astro";
-import { alternatePath, isChinese } from "@/lib/locale";
+import { alternatePath, isChinese, pagePath } from "@/lib/locale";
 
-const path = Astro.url.pathname;
+const path = pagePath(Astro.url.pathname);
 const zh = isChinese(path);
-const docs = zh ? "/docs/zh/" : "/docs/";
-const home = zh ? "/zh/" : "/";
-const onGuide = path.startsWith("/docs/");
-const onPlugins = path.startsWith(home + "plugins/");
+const docs = zh ? "/docs/zh" : "/docs";
+const home = zh ? "/zh" : "/";
+const plugins = zh ? "/zh/plugins" : "/plugins";
+const onGuide = path === docs || path.startsWith(docs + "/");
+const onExamples = /\/(examples|patterns)(?:\/|$)/.test(path);
 const languages = [
   { lang: "en", label: "English", current: !zh },
   { lang: "zh", label: "简体中文", current: zh },
@@ -27,17 +28,17 @@ const links = [
   {
     href: docs,
     label: zh ? "文档" : "Documentation",
-    active: onGuide && !/\/(examples|patterns)\//.test(path),
+    active: onGuide && !onExamples,
   },
   {
-    href: docs + "examples/",
+    href: docs + "/examples",
     label: zh ? "示例" : "Examples",
-    active: onGuide && /\/(examples|patterns)\//.test(path),
+    active: onGuide && onExamples,
   },
   {
-    href: home + "plugins/",
+    href: plugins,
     label: zh ? "插件" : "Plugins",
-    active: onPlugins,
+    active: path === plugins || path.startsWith(plugins + "/"),
   },
 ];
 ---

@@ -8,12 +8,12 @@ The unit expects Python 3.11+, Gunicorn at `/usr/bin/gunicorn` and the `caddy` g
 sudo install -d /opt/maui-plugin-cache/scripts
 sudo install -m 644 docs/scripts/{sync_plugins,cache_plugins}.py /opt/maui-plugin-cache/scripts/
 sudo install -m 644 docs/deploy/plugins/maui-plugin-cache.service /etc/systemd/system/
-sudo install -m 644 docs/deploy/plugins/plugin-api.caddy /etc/caddy/
+sudo install -m 644 docs/deploy/{maui.caddy,plugins/plugin-api.caddy} /etc/caddy/
 sudo systemctl daemon-reload
 sudo systemctl enable --now maui-plugin-cache
 ```
 
-Inside the `maui.rs` site block, add `import /etc/caddy/plugin-api.caddy` before the static fallback. Keep the existing plugin and guide routes.
+Use `import /etc/caddy/maui.caddy` as the body of the `maui.rs` site block. It serves the guides, plugin pages and API. The page redirect and `disable_canonical_uris` settings must be applied together to prevent redirect loops.
 
 ```sh
 sudo caddy validate --config /etc/caddy/Caddyfile

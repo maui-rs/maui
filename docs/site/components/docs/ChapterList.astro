@@ -1,7 +1,7 @@
 ---
 import { docsNavigationGroups } from "@/lib/docs-navigation";
-import { isChinese } from "@/lib/locale";
-const path = Astro.url.pathname;
+import { isChinese, pagePath } from "@/lib/locale";
+const path = pagePath(Astro.url.pathname);
 const zh = isChinese(path);
 ---
 

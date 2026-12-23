@@ -73,6 +73,6 @@ export {
 
 export function packageLink(name: string, zh: boolean) {
   return names.has(name)
-    ? (zh ? "/zh/plugins/" : "/plugins/") + name + "/"
+    ? (zh ? "/zh/plugins/" : "/plugins/") + name
     : "https://crates.io/crates/" + encodeURIComponent(name);
 }

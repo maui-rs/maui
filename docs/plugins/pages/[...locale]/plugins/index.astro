@@ -114,7 +114,7 @@ const ids = [...new Set([...Object.keys(platforms), ...supported])].filter(
               data-published={plugin.published}
               data-downloads={plugin.downloads}
             >
-              <a class="plugin-card" href={base + plugin.name + "/"}>
+              <a class="plugin-card" href={base + plugin.name}>
                 <div class="plugin-summary">
                   <div class="package-title">
                     <h2>{plugin.name}</h2>
@@ -151,7 +151,7 @@ const ids = [...new Set([...Object.keys(platforms), ...supported])].filter(
           <pre>maui new -t plugin device_info</pre>
           <button class="copy">{t("Copy", "复制")}</button>
         </div>
-        <a href={docs + "extensions/#create-plugin"} class="plugin-link">
+        <a href={docs + "extensions#create-plugin"} class="plugin-link">
           {t("Create your first plugin", "创建第一个插件")}
         </a>
       </section>

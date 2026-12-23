@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { parseArgs } from "node:util";
 import sirv from "sirv";
-import { pluginApi } from "./local-plugins.mjs";
+import { pluginApi, redirectPage } from "./local-plugins.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -13,7 +13,7 @@ const docs = sirv("dist", { dev: true });
 const plugins = sirv("dist-plugins", { dev: true });
 
 createServer((req, res) => {
-  if (pluginApi(req, res)) return;
+  if (redirectPage(req, res) || pluginApi(req, res)) return;
   const pathname = new URL(req.url, "http://localhost").pathname;
   const handle =
     /^\/(?:plugins|zh\/plugins|plugin-(?:assets|data|search))(?:\/|$)/.test(

@@ -12,13 +12,13 @@ test("builds the bilingual MAUI book with working chapter links, anchors, snippe
     if (!pages.has(href)) {
       pages.set(
         href,
-        await readFile(new URL(`.${href}index.html`, dist), "utf8"),
+        await readFile(new URL(`.${href}/index.html`, dist), "utf8"),
       );
     }
     return pages.get(href);
   }
 
-  const index = await page("/docs/");
+  const index = await page("/docs");
   const chapters = async (folder) =>
     (
       await readdir(new URL(`../../docs/${folder}/`, import.meta.url), {
@@ -33,14 +33,14 @@ test("builds the bilingual MAUI book with working chapter links, anchors, snippe
       .sort();
   const english = await chapters("src");
   assert.deepEqual(await chapters("zh"), english);
-  const chinese = await page("/docs/zh/");
+  const chinese = await page("/docs/zh");
   const headingIds = (html) =>
     Array.from(html.matchAll(/<h[23] id="([^"]+)"/g), ([, id]) => id);
   for (const file of english) {
     if (file === "SUMMARY.md") continue;
-    const slug = file === "quick-start.md" ? "" : file.slice(0, -3) + "/";
-    const en = "/docs/" + slug;
-    const zh = "/docs/zh/" + slug;
+    const slug = file === "quick-start.md" ? "" : "/" + file.slice(0, -3);
+    const en = "/docs" + slug;
+    const zh = "/docs/zh" + slug;
     assert.deepEqual(
       headingIds(await page(en)),
       headingIds(await page(zh)),
@@ -58,7 +58,7 @@ test("builds the bilingual MAUI book with working chapter links, anchors, snippe
         /synced-rev|fork-rev|unconfigure_surface|set_text\.bin/,
         href,
       );
-      if (slug === "ffi/") {
+      if (slug === "/ffi") {
         assert.ok(
           html.includes(
             'href="https://github.com/maui-rs/maui/blob/main/crates/interop/maui_ffi/include/maui.h"',
@@ -67,7 +67,9 @@ test("builds the bilingual MAUI book with working chapter links, anchors, snippe
       }
       assert.ok(html.includes(`<html lang="${lang}"`), href);
       checkHeader(html, href, alternate, lang);
-      for (const [, link] of html.matchAll(/href="(\/docs\/[^"]*|#[^"]+)"/g)) {
+      for (const [, link] of html.matchAll(
+        /href="(\/docs(?:\/[^"#]*)?(?:#[^"]+)?|#[^"]+)"/g,
+      )) {
         const [target, anchor] = link.split("#");
         assert.ok(!target.endsWith(".md"), href + " links to a raw chapter");
         const destination = await page(target || href);
@@ -79,7 +81,7 @@ test("builds the bilingual MAUI book with working chapter links, anchors, snippe
       }
     }
   }
-  const entities = await page("/docs/concepts/entities/");
+  const entities = await page("/docs/concepts/entities");
   assert.ok(
     /<h2 id="weak-entity"><a href="#weak-entity" class="heading-permalink">Break reference cycles with <code>WeakEntity<\/code><\/a><\/h2>/.test(
       entities,
@@ -101,7 +103,7 @@ test("builds the bilingual MAUI book with working chapter links, anchors, snippe
     index.includes('id="create-a-project"'),
     "Quick Start starts the tutorial",
   );
-  for (const url of ["/docs/", "/docs/zh/"]) {
+  for (const url of ["/docs", "/docs/zh"]) {
     const article = (await page(url)).match(
       /<article[^>]*>([\s\S]*?)<\/article>/,
     )?.[1];
@@ -113,17 +115,17 @@ test("builds the bilingual MAUI book with working chapter links, anchors, snippe
     );
     assert.ok((await readFile(new URL(`.${image}`, dist))).length > 0);
   }
-  for (const href of ["/get-started/", "/docs/quick-start/"]) {
+  for (const href of ["/get-started", "/docs/quick-start"]) {
     assert.match(
       await page(href),
-      /<meta[^>]+http-equiv="refresh"[^>]+url=\/docs\//i,
+      /<meta[^>]+http-equiv="refresh"[^>]+url=\/docs"/i,
     );
   }
 });
 
 test("lists the introductory pages under Getting Started", async () => {
   const dist = new URL("../dist/", import.meta.url);
-  const links = ["/docs/introduction/", "/docs/community/"];
+  const links = ["/docs/introduction", "/docs/community"];
   const chapter = await readFile(new URL("docs/index.html", dist), "utf8");
   const gettingStarted = chapter.match(
     /Getting Started\s*<\/p>\s*<ul[^>]*>(.*?)<\/ul>/s,
@@ -136,7 +138,7 @@ test("lists the introductory pages under Getting Started", async () => {
       gettingStarted.includes(`href="${href}"`),
       `Getting Started links to ${href}`,
     );
-    const html = await readFile(new URL(`.${href}index.html`, dist), "utf8");
+    const html = await readFile(new URL(`.${href}/index.html`, dist), "utf8");
     assert.ok(html.includes(`href="${href}" aria-current="page"`));
     assert.match(html, /<nav aria-label="Chapters"/);
     assert.match(html, /<dialog[^>]+aria-labelledby="docs-search-title"/);
@@ -189,11 +191,11 @@ test("keeps the filterable example catalog and docs in one gallery", async () =>
       link,
     );
   }
-  assert.ok(html.includes('href="/docs/patterns/"'));
+  assert.ok(html.includes('href="/docs/patterns"'));
   const old = await readFile(new URL("examples/index.html", dist), "utf8");
   assert.match(
     old,
-    /<meta[^>]+http-equiv="refresh"[^>]+url=\/docs\/examples\//i,
+    /<meta[^>]+http-equiv="refresh"[^>]+url=\/docs\/examples"/i,
   );
 });
 
@@ -283,7 +285,7 @@ test("shares one social card with page-specific metadata across the docs", async
     assert.equal(meta.get("og:description"), description, path);
     assert.equal(
       meta.get("og:url"),
-      `${origin}/${path.replace(/index\.html$/, "")}`,
+      `${origin}/${path.replace(/\/?index\.html$/, "")}`,
       path,
     );
     assert.equal(meta.get("og:image"), image, path);
@@ -315,12 +317,12 @@ test("the public site does not export Markdown chapters", async () => {
 test("both homepages link to local MAUI content and usable templates", async () => {
   const dist = new URL("../dist/", import.meta.url);
   for (const [lang, url, other, book] of [
-    ["en", "index.html", "/zh/", "/docs/"],
-    ["zh", "zh/index.html", "/", "/docs/zh/"],
+    ["en", "index.html", "/zh", "/docs"],
+    ["zh", "zh/index.html", "/", "/docs/zh"],
   ]) {
     const html = await readFile(new URL(url, dist), "utf8");
     assert.ok(html.includes(`<html lang="${lang}"`));
-    checkHeader(html, lang === "en" ? "/" : "/zh/", other, lang);
+    checkHeader(html, lang === "en" ? "/" : "/zh", other, lang);
     assert.ok(html.includes(`href="${book}"`));
     assert.match(html, /<title>MAUI /);
     assert.doesNotMatch(html, /class="version"/);
@@ -334,10 +336,12 @@ test("both homepages link to local MAUI content and usable templates", async () 
     assert.match(html, /maui create hello_maui/);
     assert.match(html, /maui create -t plugin device_info/);
     assert.match(html, /API 22\+/);
-    for (const [, link] of html.matchAll(/href="(\/docs\/[^"]*)"/g)) {
+    for (const [, link] of html.matchAll(
+      /href="(\/docs(?:\/[^"#]*)?(?:#[^"]+)?)"/g,
+    )) {
       const [target, anchor] = link.split("#");
       const page = await readFile(
-        new URL(`.${target}index.html`, dist),
+        new URL(`.${target}/index.html`, dist),
         "utf8",
       );
       assert.match(page, /<title>.+ — MAUI<\/title>/);
@@ -463,11 +467,10 @@ test("platform tables share guides and minimum versions, with graphics requireme
             !category,
             label,
           );
-          const path = origin ? id : id.replace(/(?=#|$)/, "/");
           const link = row.match(/<a href="([^"]+)">(.*?)<\/a>/s);
           assert.equal(
             link?.[1],
-            `${origin}/docs/${locale}platforms/${path}`,
+            `${origin}/docs/${locale}platforms/${id}`,
             label,
           );
           assert.equal(link[2].replace(/<[^>]+>/g, "").trim(), label);
@@ -533,7 +536,7 @@ test("platform tables share guides and minimum versions, with graphics requireme
         assert.doesNotMatch(article, /Vulkan|OpenGL ES/);
       }
     }
-    const ios = `/docs/${locale}platforms/ios/`;
+    const ios = `/docs/${locale}platforms/ios`;
     const legacy = await readFile(
       new URL(`docs/${locale}platforms/ipados/index.html`, dist),
       "utf8",

@@ -8,12 +8,12 @@
 sudo install -d /opt/maui-plugin-cache/scripts
 sudo install -m 644 docs/scripts/{sync_plugins,cache_plugins}.py /opt/maui-plugin-cache/scripts/
 sudo install -m 644 docs/deploy/plugins/maui-plugin-cache.service /etc/systemd/system/
-sudo install -m 644 docs/deploy/plugins/plugin-api.caddy /etc/caddy/
+sudo install -m 644 docs/deploy/{maui.caddy,plugins/plugin-api.caddy} /etc/caddy/
 sudo systemctl daemon-reload
 sudo systemctl enable --now maui-plugin-cache
 ```
 
-在 `maui.rs` 站点配置的静态回退规则之前加入 `import /etc/caddy/plugin-api.caddy`，保留原有的插件站和文档站路由。
+将 `maui.rs` 站点块的内容设为 `import /etc/caddy/maui.caddy`，统一处理文档、插件页和接口。页面重定向和 `disable_canonical_uris` 需要同时生效，避免循环跳转。
 
 ```sh
 sudo caddy validate --config /etc/caddy/Caddyfile

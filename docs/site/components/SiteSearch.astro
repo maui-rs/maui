@@ -82,6 +82,8 @@ const scopes = [
 </dialog>
 
 <script>
+  import { pagePath } from "@/lib/locale";
+
   interface ResultSection {
     title: string;
     url: string;
@@ -190,15 +192,17 @@ const scopes = [
       const section =
         best?.anchor && best.anchor.element !== "h1" ? best : undefined;
       const url = new URL(section?.url ?? page.url, location.origin);
-      const plugin = /^\/(?:zh\/)?plugins\//.test(url.pathname);
+      const plugin = /^\/(?:zh\/)?plugins(?:\/|$)/.test(url.pathname);
       if (
         url.origin !== location.origin ||
-        (!plugin && !url.pathname.startsWith("/docs/"))
+        (!plugin && !/^\/docs(?:\/|$)/.test(url.pathname))
       )
         continue;
 
       const link = document.createElement("a");
-      link.href = url.pathname + url.hash;
+      link.href =
+        pagePath(url.pathname) +
+        (plugin && url.hash === "#readme" ? "" : url.hash);
       link.id = `docs-search-hit-${links.length}`;
       link.role = "option";
       link.tabIndex = -1;

@@ -106,7 +106,7 @@ export function updateRelease(
   function packageLink(dep: string) {
     const link = document.createElement("a");
     link.href = related.has(dep)
-      ? (zh ? "/zh/plugins/" : "/plugins/") + encodeURIComponent(dep) + "/"
+      ? (zh ? "/zh/plugins/" : "/plugins/") + encodeURIComponent(dep)
       : "https://crates.io/crates/" + encodeURIComponent(dep);
     link.textContent = dep;
     return link;
@@ -154,7 +154,7 @@ export function updateRelease(
     ...plugin.categories.map((category) => {
       const link = document.createElement("a");
       link.href =
-        (zh ? "/zh/plugins/" : "/plugins/") +
+        (zh ? "/zh/plugins" : "/plugins") +
         "?category=" +
         encodeURIComponent(category);
       link.textContent = category;

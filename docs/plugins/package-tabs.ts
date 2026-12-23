@@ -5,7 +5,8 @@ export function mountTabs() {
   const { signal } = controller;
   const rail = document.querySelector<HTMLElement>(".package-tabs")!;
   const tabs = Array.from(rail.querySelectorAll("a"), (link) => {
-    const key = link.hash.slice(1);
+    const key = link.id.slice("tab-".length);
+    if (!link.hash) link.search = location.search;
     const panel =
       document.getElementById("panel-" + key) ?? document.getElementById(key)!;
     // Without JS the links jump to sections. Once tabs take over, the URL
@@ -51,6 +52,12 @@ export function mountTabs() {
   }
 
   function restore() {
+    if (location.hash === "#readme")
+      history.replaceState(
+        history.state,
+        "",
+        location.pathname + location.search,
+      );
     select(
       Math.max(
         0,
@@ -62,7 +69,11 @@ export function mountTabs() {
   function activate(index: number) {
     if (current === index) return;
     const { link } = tabs[index];
-    history.pushState(null, "", link.hash);
+    history.pushState(
+      null,
+      "",
+      location.pathname + location.search + link.hash,
+    );
     select(index);
     link.focus({ preventScroll: true });
     if (

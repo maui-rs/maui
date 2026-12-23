@@ -6,8 +6,12 @@ export function checkHeader(html, path, alternate, lang) {
   assert.match(head, /<style>[^<]*@view-transition\s*\{\s*navigation:\s*auto/);
   assert.equal(
     html.includes('class="bar-inner reading-width"'),
-    path.startsWith("/docs/"),
+    path === "/docs" || path.startsWith("/docs/"),
     path,
+  );
+  assert.doesNotMatch(
+    html,
+    /href="\/(?:docs|zh|plugins)\b[^"#?]*\/(?:[?#][^"]*)?"/,
   );
   const nav = html.match(/<nav class="primary"[^>]*>(.*?)<\/nav>/s)?.[1];
   assert.ok(nav, path);
