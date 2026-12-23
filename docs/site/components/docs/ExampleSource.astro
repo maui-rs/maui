@@ -10,7 +10,7 @@ const zh = isChinese(Astro.url.pathname);
       <FileCode size={19} />
       <span id="source-title"></span>
       <button type="button" class="copy" disabled>
-        {zh ? "复制代码" : "Copy code"}
+        {zh ? "复制" : "Copy"}
       </button>
       <form method="dialog">
         <button class="tool" autofocus aria-label={zh ? "关闭" : "Close"}>

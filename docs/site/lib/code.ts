@@ -1,6 +1,6 @@
 export function enhanceCode(root: ParentNode) {
   const zh = document.documentElement.lang === "zh";
-  const copy = zh ? "复制代码" : "Copy code";
+  const copy = zh ? "复制" : "Copy";
   const done = zh ? "已复制" : "Copied";
   for (const pre of root.querySelectorAll<HTMLPreElement>(
     ".article-body pre",
