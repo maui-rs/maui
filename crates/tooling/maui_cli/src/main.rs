@@ -25,7 +25,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Action {
-    /// Create an app, a reusable UI package or a platform service plugin.
+    /// Create a MAUI app, library or platform service plugin.
     #[command(
         visible_alias = "new",
         after_help = "Examples:\n  maui new my_app\n  maui new my_app --org com.example --platforms android,ios\n  maui new --empty my_app\n  maui new my_list --sample uniform_list\n  maui new -t package my_controls\n  maui new -t plugin device_info\n  maui new . --name my_app"
