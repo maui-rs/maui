@@ -831,6 +831,10 @@ impl PlatformWindow for WebWindow {
         };
         let rect = self.inner.canvas.get_bounding_client_rect();
         let mut old = std::mem::take(nodes);
+        // Initial layout may expose some controls only on the next frame.
+        // Keep DOM traversal in tree order even when a sibling is inserted
+        // before an existing control. Leave already ordered peers attached.
+        let mut previous = std::collections::HashMap::<Option<&str>, web_sys::Element>::new();
         for node in adapter.changed().unwrap_or_default() {
             let tag =
                 if node.role == "textbox" && node.actions.contains(&"setValue") && !node.password {
@@ -863,6 +867,8 @@ impl PlatformWindow for WebWindow {
             };
             for (key, flag) in [
                 ("aria-checked", node.checked),
+                ("aria-expanded", node.expanded),
+                ("aria-invalid", node.invalid.then_some(true)),
                 ("aria-selected", node.selected),
             ] {
                 if let Some(flag) = flag {
@@ -870,6 +876,14 @@ impl PlatformWindow for WebWindow {
                 } else {
                     let _ = element.remove_attribute(key);
                 }
+            }
+            if node.mixed {
+                let _ = element.set_attribute("aria-checked", "mixed");
+            }
+            if node.description.is_empty() {
+                let _ = element.remove_attribute("aria-description");
+            } else {
+                let _ = element.set_attribute("aria-description", &node.description);
             }
             for (index, key) in ["aria-valuemin", "aria-valuenow", "aria-valuemax"]
                 .into_iter()
@@ -911,11 +925,12 @@ impl PlatformWindow for WebWindow {
                 .as_ref()
                 .and_then(|id| nodes.get(id))
                 .unwrap_or(root);
-            if !element
-                .parent_node()
-                .is_some_and(|n| n.is_same_node(Some(parent)))
-            {
-                let _ = parent.append_child(&element);
+            let sibling = match previous.insert(node.parent.as_deref(), element.clone()) {
+                Some(prev) => prev.next_sibling(),
+                None => parent.first_child(),
+            };
+            if !element.is_same_node(sibling.as_ref()) {
+                let _ = parent.insert_before(&element, sibling.as_ref());
             }
             nodes.insert(node.id.clone(), element);
         }
