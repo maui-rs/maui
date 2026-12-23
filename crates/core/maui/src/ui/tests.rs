@@ -5,6 +5,7 @@ use crate::{Modifiers, TestAppContext};
 struct Form {
     name: String,
     selected: bool,
+    popup_keys: Vec<String>,
 }
 impl Render for Form {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -26,6 +27,11 @@ impl Render for Form {
             .size_full()
             .flex()
             .flex_col()
+            .on_key_down(cx.listener(|form, key: &KeyDownEvent, _, _| {
+                if matches!(key.keystroke.key.as_str(), "down" | "escape") {
+                    form.popup_keys.push(key.keystroke.key.to_string());
+                }
+            }))
             .child(div().w(px(240.)).h(px(48.)).child(editor))
             .child(
                 div()
@@ -39,6 +45,24 @@ impl Render for Form {
             )
     }
 }
+#[maui::test]
+fn composing_does_not_navigate_or_dismiss_parent_popups(cx: &mut TestAppContext) {
+    let (root, cx) = cx.add_window_view(|_, _| Form::default());
+    cx.run_until_parked();
+    cx.simulate_click(point(px(20.), px(22.)), Modifiers::none());
+    let mut handler = cx.update(|w, _| w.platform_window.take_input_handler().unwrap());
+    handler.replace_and_mark_text_in_range(None, "ni", Some(2..2));
+    cx.update(|w, _| w.platform_window.set_input_handler(handler));
+    cx.simulate_keystrokes("down escape");
+    cx.update(|_, cx| assert!(root.read(cx).popup_keys.is_empty()));
+
+    let mut handler = cx.update(|w, _| w.platform_window.take_input_handler().unwrap());
+    handler.replace_text_in_range(None, "你");
+    cx.update(|w, _| w.platform_window.set_input_handler(handler));
+    cx.simulate_keystrokes("down escape");
+    cx.update(|_, cx| assert_eq!(root.read(cx).popup_keys, ["down", "escape"]));
+}
+
 #[maui::test]
 fn native_composition_undo_and_mid_string_edits(cx: &mut TestAppContext) {
     use crate::HostEdit;
