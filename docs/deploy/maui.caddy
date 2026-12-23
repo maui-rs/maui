@@ -1,0 +1,24 @@
+encode gzip
+import /etc/caddy/plugin-api.caddy
+# Public pages use clean URLs. Leave asset paths and API endpoints alone.
+@pageSlash path_regexp ^/(?:docs|zh|plugins|demos|examples|community|get-started)(?:/[A-Za-z0-9_-]+)*/$
+handle @pageSlash {
+	route {
+		uri strip_suffix /
+		redir {uri} 308
+	}
+}
+@plugins path /plugins /plugins/* /zh/plugins /zh/plugins/* /plugin-assets/* /plugin-data/* /plugin-search/*
+handle @plugins {
+	root * /home/server/caddy/maui-plugins/public
+	header Cache-Control "no-cache"
+	file_server {
+		disable_canonical_uris
+	}
+}
+handle {
+	root * /home/server/caddy/maui
+	file_server {
+		disable_canonical_uris
+	}
+}

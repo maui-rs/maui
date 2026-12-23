@@ -117,8 +117,8 @@ jobs:
         shell: bash
         run: |
           for page in '' zh/ docs/ docs/zh/ demos/counter/; do
-            curl -fsS --retry 3 --max-time 20 "https://maui.rs/$page" | cmp - "site/${page}index.html"
+            curl -fsS --retry 3 --max-time 20 "https://maui.rs/${page%/}" | cmp - "site/${page}index.html"
           done
           redirect=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code} %{redirect_url}' \
-            'https://www.maui.rs/docs/zh/?from=www')
-          test "$redirect" = '308 https://maui.rs/docs/zh/?from=www'
+            'https://www.maui.rs/docs/zh?from=www')
+          test "$redirect" = '308 https://maui.rs/docs/zh?from=www'
