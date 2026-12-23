@@ -406,6 +406,80 @@ impl A11y {
             .begin_frame(self.window_title.as_ref(), root_bounds);
     }
 
+    /// A deferred popup is painted outside its owner's clip but is still
+    /// part of the owner's accessibility subtree.
+    pub(super) fn deferred_parent(&self) -> Option<NodeId> {
+        if !self.active_this_frame {
+            return None;
+        }
+        self.nodes
+            .ids_stack
+            .last()
+            .copied()
+            .filter(|id| *id != ROOT_NODE_ID)
+    }
+
+    pub(super) fn resume_parent(&mut self, id: NodeId) -> Option<usize> {
+        let builder = &mut self.nodes;
+        let index = builder
+            .all_nodes
+            .iter()
+            .rposition(|(node, _)| *node == id)?;
+        let (_, parent) = builder.all_nodes.swap_remove(index);
+        builder.ids_stack.push(id);
+        builder.nodes_stack.push(parent);
+        Some(index)
+    }
+
+    pub(super) fn finish_parent(&mut self, index: usize) {
+        self.nodes.pop();
+        let last = self.nodes.all_nodes.len() - 1;
+        self.nodes.all_nodes.swap(index, last);
+    }
+
+    /// Keep the window and the top modal subtree. Prune the dispatch maps too,
+    /// so queued actions cannot operate controls behind the scrim.
+    pub(super) fn restrict_modal(&mut self, focus: FocusId) {
+        let Some(modal) = self
+            .focus_ids
+            .iter()
+            .find_map(|(id, handle)| (*handle == focus).then_some(*id))
+        else {
+            return;
+        };
+        let builder = &mut self.nodes;
+        let by_id: FxHashMap<_, _> = builder
+            .all_nodes
+            .iter()
+            .map(|(id, node)| (*id, node))
+            .collect();
+        if !by_id.contains_key(&modal) {
+            return;
+        }
+        let mut queue = vec![modal];
+        builder.seen_ids.clear();
+        while let Some(id) = queue.pop() {
+            if builder.seen_ids.insert(id)
+                && let Some(node) = by_id.get(&id)
+            {
+                queue.extend_from_slice(node.children());
+            }
+        }
+        let visible = &builder.seen_ids;
+        builder.all_nodes.retain(|(id, _)| visible.contains(id));
+        if let Some(root) = builder.nodes_stack.first_mut() {
+            root.set_children(vec![modal]);
+        }
+        builder.focus = builder
+            .focus
+            .filter(|id| visible.contains(id))
+            .or(Some(modal));
+        builder.active_descendant = builder.active_descendant.filter(|id| visible.contains(id));
+        self.node_bounds.retain(|id, _| visible.contains(id));
+        self.focus_ids.retain(|id, _| visible.contains(id));
+        self.action_listeners.retain(|id, _| visible.contains(id));
+    }
+
     /// Finalize the tree and produce a [`TreeUpdate`] for the platform adapter.
     pub(super) fn end_frame(&mut self, frame: debug::FrameDebugInfo) -> TreeUpdate {
         let update = self.nodes.finalize();

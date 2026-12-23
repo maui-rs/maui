@@ -440,7 +440,10 @@ impl Interactivity {
         self.mouse_listeners
             .push(ElementMouseListener::new::<BackGestureEvent>(
                 move |event, phase, hitbox, window, cx| {
-                    if phase == DispatchPhase::Bubble && hitbox.is_hovered(window) {
+                    // System back also follows keyboard and remote interaction.
+                    if phase == DispatchPhase::Bubble
+                        && hitbox.id.is_hovered_ignoring_last_input(window)
+                    {
                         (listener)(event, window, cx);
                         window.prevent_default();
                         cx.stop_propagation();
@@ -1402,6 +1405,12 @@ pub trait StatefulInteractiveElement: InteractiveElement {
         self
     }
 
+    /// Report an invalid value. Use aria_description for the error message.
+    fn aria_invalid(mut self, invalid: bool) -> Self {
+        self.interactivity().aria_mut().invalid = invalid;
+        self
+    }
+
     /// Set the accessible description for this element. Unlike the label (which
     /// names the element), the description provides supplementary information
     /// that assistive technology announces after the name, role, and value -
@@ -1471,6 +1480,13 @@ pub trait StatefulInteractiveElement: InteractiveElement {
     fn aria_disabled(mut self, disabled: bool) -> Self {
         self.interactivity().aria_mut().disabled = disabled;
         self
+    }
+
+    /// Restrict keyboard and directional focus to this subtree while mounted.
+    /// The topmost scope restores focus to its opener when removed.
+    fn modal_scope(mut self, handle: &FocusHandle) -> Self {
+        self.interactivity().aria_mut().modal = true;
+        self.track_focus(handle)
     }
 
     /// Set the expanded state for this element.
@@ -1865,6 +1881,8 @@ pub struct DivInspectorState {
 
 #[derive(Default)]
 pub(crate) struct AriaProperties {
+    pub(crate) invalid: bool,
+    pub(crate) modal: bool,
     pub(crate) author_id: Option<SharedString>,
     pub(crate) label: Option<SharedString>,
     pub(crate) description: Option<SharedString>,
@@ -2438,6 +2456,11 @@ impl Interactivity {
                                         && let Some(handle) = &mut focus_handle
                                     {
                                         handle.tab_stop = false;
+                                    }
+                                    if self.aria.as_deref().is_some_and(|aria| aria.modal)
+                                        && let Some(handle) = &focus_handle
+                                    {
+                                        window.register_overlay(Some(handle));
                                     }
                                     let paint = |window: &mut Window| {
                                         if let Some(hitbox) = hitbox {
@@ -3462,6 +3485,9 @@ impl AriaProperties {
         if let Some(label) = &self.label {
             node.set_label(label.to_string());
         }
+        if self.invalid {
+            node.set_invalid(accesskit::Invalid::True);
+        }
         if let Some(description) = &self.description {
             node.set_description(description.to_string());
         }
@@ -3470,6 +3496,9 @@ impl AriaProperties {
         }
         if let Some(selected) = self.selected {
             node.set_selected(selected);
+        }
+        if self.modal {
+            node.set_modal();
         }
         if self.disabled {
             node.set_disabled();

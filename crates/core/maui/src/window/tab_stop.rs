@@ -11,6 +11,8 @@ use crate::{FocusHandle, FocusId};
 /// are sorted in place the first time the order is needed after an insertion.
 #[derive(Debug, Default)]
 pub(super) struct TabStopMap {
+    pub(super) modal: Option<FocusId>,
+    pub(super) overlay_handles_back: bool,
     positions: FxHashMap<FocusId, crate::Point<crate::Pixels>>,
     current_path: TabStopPath,
     insertion_history: Vec<TabStopOperation>,
@@ -22,6 +24,8 @@ pub(super) struct TabStopMap {
 
 #[derive(Debug, Clone)]
 pub(super) enum TabStopOperation {
+    /// None leaves focus traversal intact for a non-modal popup.
+    Overlay(Option<FocusId>),
     Insert(FocusHandle, Option<crate::Point<crate::Pixels>>),
     Group(TabIndex),
     GroupEnd,
@@ -31,7 +35,9 @@ impl TabStopOperation {
     fn focus_handle(&self) -> Option<&FocusHandle> {
         match self {
             TabStopOperation::Insert(focus_handle, _) => Some(focus_handle),
-            TabStopOperation::Group(_) | TabStopOperation::GroupEnd => None,
+            TabStopOperation::Overlay(_)
+            | TabStopOperation::Group(_)
+            | TabStopOperation::GroupEnd => None,
         }
     }
 }
@@ -144,6 +150,8 @@ impl TabStopMap {
     }
 
     pub(super) fn clear(&mut self) {
+        self.modal = None;
+        self.overlay_handles_back = false;
         self.positions.clear();
         self.current_path.0.clear();
         self.insertion_history.clear();
@@ -203,6 +211,12 @@ impl TabStopMap {
 
     pub(super) fn apply(&mut self, op: &TabStopOperation) {
         match op {
+            TabStopOperation::Overlay(scope) => {
+                self.overlay_handles_back = true;
+                if let Some(id) = scope {
+                    self.modal = Some(*id);
+                }
+            }
             TabStopOperation::Insert(focus_handle, position) => {
                 if let Some(position) = position {
                     self.record_position(focus_handle, *position);
@@ -213,6 +227,21 @@ impl TabStopMap {
             }
             TabStopOperation::Group(tab_index) => self.begin_group(*tab_index),
             TabStopOperation::GroupEnd => self.end_group(),
+        }
+    }
+
+    // Deferred children can paint outside their parent's paint interval. Filter
+    // by the dispatch tree after replay so cached views and popups work too.
+    pub(super) fn restrict_modal(&mut self, contains: impl Fn(FocusId, FocusId) -> bool) {
+        let Some(root) = self.modal else { return };
+        for node in &mut self.nodes {
+            if let TabStopOperation::Insert(handle, _) =
+                &mut self.insertion_history[node.node_insertion_index]
+                && !contains(root, handle.id)
+            {
+                node.tab_stop = false;
+                handle.tab_stop = false;
+            }
         }
     }
 
@@ -240,6 +269,7 @@ impl TabStopMap {
         self.insertion_history
             .iter()
             .map(|op| match op {
+                TabStopOperation::Overlay(_) => unreachable!("overlay markers are not inserted"),
                 TabStopOperation::Insert(handle, _) => TabStopSnapshot::Insert(
                     focus_index(handle.id),
                     handle.tab_index,
