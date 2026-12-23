@@ -67,7 +67,7 @@ private struct WatchSurface: View {
         .accessibilityChildren {
             ForEach(frames.nodes) { node in
                 if node.adjustable {
-                    Text(node.label).accessibilityValue(node.value)
+                    Text(node.label).accessibilityValue(node.value).accessibilityHint(node.description)
                         .accessibilityAdjustableAction { direction in
                             Host.send(["type":"semantics", "id":node.id,
                                        "action":direction == .increment ? "increment" : "decrement"])
@@ -76,8 +76,10 @@ private struct WatchSurface: View {
                     Button(action: { Host.send(["type":"semantics","id":node.id]) }) {
                         Text(node.label + " " + node.value)
                     }.disabled(node.disabled)
+                        .accessibilityHint(node.description)
+                        .accessibilityAddTraits(node.selected == true || node.checked == true ? .isSelected : [])
                 } else {
-                    Text(node.label + " " + node.value)
+                    Text(node.label + " " + node.value).accessibilityHint(node.description)
                 }
             }
         }

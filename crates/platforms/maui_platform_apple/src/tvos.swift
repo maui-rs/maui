@@ -89,6 +89,7 @@ private final class TVPeer: UIAccessibilityElement {
                 peer.node = node.id
                 peer.accessibilityLabel = node.label
                 peer.accessibilityValue = node.value
+                peer.accessibilityHint = node.description
                 peer.actions = node.actions
                 switch node.role {
                 case "link": peer.accessibilityTraits = .link
