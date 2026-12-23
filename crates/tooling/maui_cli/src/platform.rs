@@ -1,7 +1,7 @@
 //! Add the same platform files as new without replacing application code.
 use super::{PackageName, Platform};
 use anyhow::{Context, Result, ensure};
-use clap::{Subcommand, ValueEnum};
+use clap::Subcommand;
 use std::{
     collections::BTreeSet,
     env, fs,
@@ -80,6 +80,9 @@ fn init(platforms: &[Platform], dry_run: bool) -> Result<()> {
     let cargo = root.join("Cargo.toml");
     ensure!(!cargo.is_symlink(), "refusing symlink Cargo.toml");
     let original = fs::read_to_string(&cargo).context("run in a MAUI application directory")?;
+    let manifest = original.parse::<toml::Table>()?;
+    let mut selected = maui_build::application_platforms(&root, &manifest)?.unwrap_or_default();
+    // Keep the original formatting and comments when adding targets.
     let mut doc = original.parse::<DocumentMut>()?;
     let package = doc
         .get("package")
@@ -94,30 +97,7 @@ fn init(platforms: &[Platform], dry_run: bool) -> Result<()> {
     let settings = package
         .get("metadata")
         .and_then(|t| t.get("maui"))
-        .filter(|m| {
-            m.get("plugin").is_none()
-                && (m.get("platforms").is_some()
-                    || doc.get("bin").is_some()
-                    || root.join("src/main.rs").is_file())
-        })
         .context("expected a MAUI application")?;
-    let existing = settings
-        .get("platforms")
-        .map(|s| s.as_array().context("expected platforms array"))
-        .transpose()?;
-    let mut selected = BTreeSet::new();
-    if let Some(array) = existing {
-        for entry in array {
-            let platform =
-                Platform::from_str(entry.as_str().context("expected a platform name")?, false)
-                    .map_err(anyhow::Error::msg)?;
-            ensure!(
-                selected.insert(platform),
-                "duplicate platform {}",
-                platform.name()
-            );
-        }
-    }
     ensure!(
         platforms.iter().collect::<BTreeSet<_>>().len() == platforms.len(),
         "repeated platform"

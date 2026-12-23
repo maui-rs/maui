@@ -35,6 +35,7 @@ enum Sample {
 }
 
 pub(super) struct Library {
+    pub metadata: String,
     pub dependencies: String,
     pub lib: String,
     pub workspace: String,
@@ -60,7 +61,7 @@ pub(super) struct Create {
     /// Skip the standalone example app for a package or plugin.
     #[arg(long)]
     no_example: bool,
-    /// Platforms for the app, plugin or package example, separated by commas.
+    /// Supported platforms for the project and its example, separated by commas. Defaults to all.
     #[arg(long, visible_alias = "platform", value_enum, value_delimiter = ',')]
     platforms: Vec<Platform>,
     /// Add native code to a plugin on supported platforms.
@@ -81,6 +82,16 @@ pub(super) struct Create {
     /// Use a local MAUI checkout instead of the default dependencies (also MAUI_SDK).
     #[arg(long)]
     sdk: Option<PathBuf>,
+}
+
+// Use all targets for scaffolding, but keep an omitted platform list implicit
+// in application and library manifests. Service plugins list each implementation.
+fn selected_platforms(requested: &[Platform]) -> &[Platform] {
+    if requested.is_empty() {
+        Platform::value_variants()
+    } else {
+        requested
+    }
 }
 
 impl Create {
@@ -107,7 +118,7 @@ impl Create {
         )?)
     }
 
-    fn platforms(&self) -> Result<&[Platform]> {
+    fn validated_platforms(&self) -> Result<&[Platform]> {
         ensure!(
             !self.empty || self.template == Template::App,
             "--empty requires an app"
@@ -117,18 +128,10 @@ impl Create {
             "--no-example requires a package or plugin"
         );
         ensure!(
-            !(self.no_example && self.template == Template::Package && !self.platforms.is_empty()),
-            "--platforms only selects example platforms for a package"
-        );
-        ensure!(
             !self.federated || self.template == Template::Plugin,
             "--federated requires a plugin"
         );
-        let selected = if self.platforms.is_empty() {
-            Platform::value_variants()
-        } else {
-            &self.platforms
-        };
+        let selected = selected_platforms(&self.platforms);
         if self.native {
             let native_target = selected.iter().any(|p| {
                 matches!(
@@ -155,7 +158,7 @@ impl Create {
     }
 
     pub(super) fn generate(self, source: &DependencySource) -> Result<()> {
-        let selected = self.platforms()?;
+        let selected = self.validated_platforms()?;
         if let Some(text) = &self.description {
             ensure!(
                 !text.trim().is_empty() && !text.chars().any(char::is_control),
@@ -184,6 +187,7 @@ impl Create {
             Template::App => View::Sample(self.sample.unwrap_or_default()),
             Template::Package => {
                 Library {
+                    metadata: String::new(),
                     dependencies: format!(
                         "maui = {{ {}, default-features = false }}\n",
                         source.dependency_from(&root, "maui")?
@@ -191,7 +195,7 @@ impl Create {
                     lib: include_str!("../templates/package.rs").to_owned(),
                     workspace: "[workspace]\n".to_owned(),
                 }
-                .write(&root, &name, &self)?;
+                .write(&root, &name, &self, &self.platforms)?;
                 View::Package(&name.0)
             }
             Template::Plugin => {
@@ -214,7 +218,7 @@ impl Create {
                     &source.dependency_from(&root, "maui_plugin")?,
                     &self.org,
                 )?
-                .write(&root, &name, &self)?;
+                .write(&root, &name, &self, selected)?;
                 View::Plugin(&name.0)
             }
         };
@@ -227,7 +231,7 @@ impl Create {
                 &dir,
                 &format!("{}_example", name.0),
                 source,
-                selected,
+                &self.platforms,
                 view,
                 &self.org,
                 None,
@@ -237,7 +241,7 @@ impl Create {
                 &root,
                 &name.0,
                 source,
-                selected,
+                &self.platforms,
                 view,
                 &self.org,
                 self.description.as_deref(),
@@ -286,14 +290,22 @@ fn prepare(path: &Path) -> Result<PathBuf> {
 }
 
 impl Library {
-    fn write(self, root: &Path, name: &PackageName, options: &Create) -> Result<()> {
+    fn write(
+        self,
+        root: &Path,
+        name: &PackageName,
+        options: &Create,
+        targets: &[Platform],
+    ) -> Result<()> {
         let mut manifest = package_header(
             &name.0,
             options.template,
             &options.org,
             options.description.as_deref(),
             options.federated,
+            targets,
         );
+        manifest.push_str(&self.metadata);
         manifest.push_str(&format!(
             "\n[dependencies]\n{}\n{}",
             self.dependencies, self.workspace
@@ -310,6 +322,7 @@ fn package_header(
     org: &Organization,
     description: Option<&str>,
     federated: bool,
+    platforms: &[Platform],
 ) -> String {
     let version = if federated {
         "version.workspace = true\npublish.workspace = true".to_owned()
@@ -327,6 +340,10 @@ fn package_header(
         header.push_str("keywords = [\"maui\"]\n\n[package.metadata.maui]\n");
     } else {
         header.push_str(&format!("\n[package.metadata.maui]\norg = \"{org}\"\n"));
+    }
+    if !platforms.is_empty() {
+        let targets = platforms.iter().map(|p| p.name()).collect::<Vec<_>>();
+        header.push_str(&format!("platforms = {targets:?}\n"));
     }
     header
 }
@@ -359,14 +376,13 @@ fn app(
     root: &Path,
     name: &str,
     source: &DependencySource,
-    selected: &[Platform],
+    requested: &[Platform],
     view: View<'_>,
     org: &Organization,
     description: Option<&str>,
 ) -> Result<()> {
-    let targets = selected.iter().map(|p| p.name()).collect::<Vec<_>>();
-    let mut manifest = package_header(name, Template::App, org, description, false);
-    manifest.push_str(&format!("platforms = {targets:?}\n"));
+    let mut manifest = package_header(name, Template::App, org, description, false, requested);
+    let selected = selected_platforms(requested);
     if selected.iter().any(|p| *p != Platform::MpWechat) {
         manifest.push_str("icon = \"assets/icon.png\"\n");
     }

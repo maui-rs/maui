@@ -116,15 +116,17 @@ fn plugin_metadata_requires_the_platform_list_and_validates_host_defaults() {
     let original = source.parse::<toml::Table>().unwrap();
     let write = |metadata: &str| {
         let mut manifest = original.clone();
-        manifest["package"]["metadata"]["maui"]["plugin"] =
-            toml::Value::Table(metadata.parse().unwrap());
+        let mut maui = metadata.parse::<toml::Table>().unwrap();
+        maui.entry("plugin")
+            .or_insert_with(|| toml::Value::Table(toml::Table::new()));
+        manifest["package"]["metadata"]["maui"] = toml::Value::Table(maui);
         fs::write(&path, toml::to_string(&manifest).unwrap()).unwrap();
     };
     write(
         r#"platforms = ["ios", "android", "mp-wechat"]
-[ios]
+[plugin.ios]
 min-version = "16.0"
-[android]
+[plugin.android]
 backend = "kotlin""#,
     );
     let short = report(&plugin, "ios");
@@ -137,12 +139,12 @@ backend = "kotlin""#,
         short[0]["platforms"]["mp-wechat"]["entry"],
         "platforms/mp-wechat/index.ts"
     );
-    write("[platforms.ios]\nmin-version = '16.0'");
+    write("[plugin]\nplatforms = ['ios']");
     assert!(!run(&plugin, &["plugins"]).status.success());
     assert!(!run(&plugin, &["publish", "--plan"]).status.success());
     for (declared, expected) in [("3.7.0", "3.7.1"), ("3.10.0", "3.10.0")] {
         write(&format!(
-            "platforms = ['mp-wechat']\n[mp-wechat]\nmin-version = '{declared}'"
+            "platforms = ['mp-wechat']\n[plugin.mp-wechat]\nmin-version = '{declared}'"
         ));
         let row = report(&plugin, "mp-wechat");
         assert_eq!(row[0]["platforms"]["mp-wechat"]["min-version"], expected);
@@ -161,18 +163,42 @@ backend = "kotlin""#,
         );
     }
     for invalid in [
+        "[plugin]",
+        "platforms = ['ios']\n[plugin]\nplatforms = ['android']",
         "platforms = []",
         "platforms = ['wechat']",
         "platforms = [1]",
         "platforms = ['ios', 'ios']",
         "platforms = ['unknown']",
-        "platforms = ['ios']\n[android]",
-        "platforms = ['ios']\n[ios]\nbackend = 'kotlin'",
-        "platforms = ['mp-wechat']\n[mp-wechat]\nentry = '../lib.rs'",
+        "platforms = ['ios']\n[plugin.android]",
+        "platforms = ['ios']\n[plugin.ios]\nbackend = 'kotlin'",
+        "platforms = ['mp-wechat']\n[plugin.mp-wechat]\nentry = '../lib.rs'",
     ] {
         write(invalid);
         assert!(!run(&plugin, &["plugins"]).status.success(), "{invalid}");
     }
+}
+
+#[test]
+fn a_scoped_library_never_registers_as_a_plugin() {
+    let dir = tempfile::tempdir().unwrap();
+    ok(
+        dir.path(),
+        &["new", "controls", "-t", "package", "--platforms=ios,web"],
+    );
+    let lib = dir.path().join("controls");
+    let app = offline_app(&lib, "example");
+    assert_eq!(report(&app, "ios"), serde_json::json!([]));
+    assert_eq!(report(&app, "android"), serde_json::json!([]));
+    let path = lib.join("Cargo.toml");
+    let original = fs::read_to_string(&path).unwrap();
+    fs::write(&path, original.replace("\"web\"", "\"ios\"")).unwrap();
+    let output = run(&app, &["plugins"]);
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("duplicate platform ios"),
+        "{output:?}"
+    );
 }
 
 #[test]
@@ -1477,8 +1503,9 @@ fn mp_wechat_rejects_a_typescript_only_package_before_export() {
 name = "old_adapter"
 version = "0.9.1"
 edition = "2024"
-[package.metadata.maui.plugin]
+[package.metadata.maui]
 platforms = ["mp-wechat"]
+[package.metadata.maui.plugin]
 [workspace]
 "#,
     )
