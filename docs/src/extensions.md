@@ -47,14 +47,16 @@ Run `maui run` on desktop and click the counter. The terminal prints the OS name
 
 ## Plugin manifest and registration {#declaration}
 
-The template sets this up for you. To turn an existing Rust library into a plugin, declare its supported platforms and add a direct dependency on `maui_plugin` in `Cargo.toml`. A dependency alone does not register a plugin.
+Apps and libraries can omit `platforms` under `[package.metadata.maui]` to target all platforms. A platform plugin must list at least one target there, depend directly on `maui_plugin` and include `[package.metadata.maui.plugin]` to register its service. Keep the table even when it has no settings.
 
 ```toml
 [dependencies]
 maui_plugin = ">=0.9.4"
 
-[package.metadata.maui.plugin]
+[package.metadata.maui]
 platforms = ["android", "ios", "ohos"]
+
+[package.metadata.maui.plugin]
 ```
 
 Declare the minimum SDK version your plugin needs. You only need a `maui`
@@ -158,7 +160,16 @@ The [plugin directory](https://maui.rs/plugins) scans crates.io daily.
 - **Rust libraries** qualify through a direct dependency on `maui` or the exact keyword `maui`. The keyword works on its own for libraries such as state containers and C bindings. The metadata table can stay empty.
 - **Platform plugins** need a [plugin declaration](#declaration) and a direct dependency on `maui_plugin`.
 
-Only required runtime dependencies count. Use Cargo’s [categories](https://crates.io/category_slugs) to help readers filter by topic. For example, a component library can set `categories = ["gui"]` under `[package]`.
+Only required runtime dependencies count. The keyword filter includes Cargo [categories](https://crates.io/category_slugs). For example, a component library can set `categories = ["gui"]` under `[package]`.
+
+The directory assumes a library supports all platforms unless it declares a list. To limit support, run `maui new -t package my_controls --platforms=android,ios` or set the following field in an existing `Cargo.toml`.
+
+```toml
+[package.metadata.maui]
+platforms = ["android", "ios"]
+```
+
+Libraries need neither a `plugin` table nor a `maui_plugin` dependency. The `platforms` field leaves Cargo dependency resolution unchanged. To include a library only on selected targets, run `maui add my_controls --platforms=android,ios` in the app.
 
 Before publishing a generated library, add a description and license, set `publish = true` and run `cargo publish`.
 

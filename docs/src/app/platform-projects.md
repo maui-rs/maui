@@ -13,7 +13,7 @@ Commit `Cargo.lock`, `.cargo/config.toml` and the project files under `platforms
 
 ## Add a platform or restore missing files {#init}
 
-Preview the changes from the app root, then apply them. The command updates the platform list in `Cargo.toml` and fills in missing files. It keeps existing files. Restored files contain template defaults. Use version control to recover previous edits.
+Preview the changes from the app root, then apply them. `maui platform init` fills in missing files and adds new targets to an existing `platforms` list in `Cargo.toml`. If the field is absent, it stays absent and all targets remain available. Restored files contain template defaults. Use version control to recover previous edits.
 
 ```sh
 maui platform init ios,android --dry-run
@@ -31,7 +31,7 @@ maui new pocket_notes --org com.example
 
 Android and HarmonyOS use `com.example.pocket_notes`. Apple platforms and Windows MSIX use `com.example.pocket-notes`. `maui platform init` reads `org` from `Cargo.toml` when adding missing files. To change the packaged ID of an existing app, set `identifier`.
 
-Add optional `name` and `identifier` fields to the existing `[package.metadata.maui]` table. Keep `platforms` and `icon`. Target settings take priority over shared settings. Omit a field to keep the value in the native file.
+Add optional `name` and `identifier` fields to the existing `[package.metadata.maui]` table. Keep any other fields already present. Target settings take priority over shared settings. Omit a field to keep the value in the native file.
 
 ```toml
 [package.metadata.maui]
