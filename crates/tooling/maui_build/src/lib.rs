@@ -16,7 +16,7 @@ pub use settings::generate_app;
 mod tools;
 mod web;
 use anyhow::{Context, Result, bail, ensure};
-pub use build::{Build, Format, Target};
+pub use build::{Build, Format, Target, application_platforms};
 pub use mp_wechat::mp_wechat_ci;
 pub use scaffold::{DEFAULT_PROJECT_VERSION, Organization, scaffold};
 use serde_json::{Value, json};
@@ -188,8 +188,21 @@ impl Platform {
 
     fn parse(name: &str) -> Result<Self> {
         use clap::ValueEnum;
-        Self::from_str(name, false)
-            .map_err(|_| anyhow::anyhow!("unknown MAUI plugin platform: {name}"))
+        Self::from_str(name, false).map_err(|_| anyhow::anyhow!("unknown MAUI platform: {name}"))
+    }
+
+    // Cargo metadata (JSON) and project manifests (TOML) use the same platform IDs.
+    fn parse_list<'a>(names: impl Iterator<Item = Option<&'a str>>) -> Result<BTreeSet<Self>> {
+        let mut selected = BTreeSet::new();
+        for name in names {
+            let name = name.context("expected a platform name")?;
+            ensure!(
+                selected.insert(Self::parse(name)?),
+                "duplicate platform {name}"
+            );
+        }
+        ensure!(!selected.is_empty(), "platforms must not be empty");
+        Ok(selected)
     }
 
     fn current(os: &str, env: &str, arch: &str) -> Result<Self> {
@@ -265,27 +278,24 @@ fn validate_service(package: &Value) -> Result<()> {
 }
 
 impl Plugin {
-    fn declarations(plugin: &Value) -> Result<BTreeMap<String, Value>> {
+    fn declarations(
+        plugin: &Value,
+        targets: BTreeSet<Platform>,
+    ) -> Result<BTreeMap<String, Value>> {
         let fields = plugin
             .as_object()
             .context("plugin metadata must be a table")?;
-        let names = plugin["platforms"]
-            .as_array()
-            .context("expected platforms = [\"ios\", ...] in [package.metadata.maui.plugin]")?;
-        let mut platforms = BTreeMap::new();
-        for name in names {
-            let name = name.as_str().context("expected a platform name")?;
-            Platform::parse(name)?;
-            let options = fields.get(name).cloned().unwrap_or_else(|| json!({}));
-            ensure!(
-                platforms.insert(name.to_owned(), options).is_none(),
-                "duplicate plugin platform {name}"
-            );
-        }
+        let platforms: BTreeMap<_, _> = targets
+            .into_iter()
+            .map(|platform| {
+                let name = platform.name();
+                let options = fields.get(name).cloned().unwrap_or_else(|| json!({}));
+                (name.to_owned(), options)
+            })
+            .collect();
         for key in fields.keys() {
             ensure!(
-                matches!(key.as_str(), "implements" | "platforms" | "api-package")
-                    || platforms.contains_key(key),
+                matches!(key.as_str(), "implements" | "api-package") || platforms.contains_key(key),
                 "unknown or undeclared MAUI plugin field {key}"
             );
         }
@@ -293,7 +303,15 @@ impl Plugin {
     }
 
     fn parse(package: &Value, alias: &str) -> Result<Option<Self>> {
-        let Some(plugin) = package["metadata"]["maui"].get("plugin") else {
+        let maui = &package["metadata"]["maui"];
+        let targets = maui
+            .get("platforms")
+            .map(|names| {
+                let names = names.as_array().context("platforms must be a list")?;
+                Platform::parse_list(names.iter().map(Value::as_str))
+            })
+            .transpose()?;
+        let Some(plugin) = maui.get("plugin") else {
             return Ok(None);
         };
         validate_service(package)?;
@@ -309,7 +327,9 @@ impl Plugin {
                 .context("invalid plugin implements key")?,
             None => name,
         };
-        let mut platforms = Self::declarations(plugin)?;
+        let targets = targets
+            .context("declare platforms in [package.metadata.maui] for a platform plugin")?;
+        let mut platforms = Self::declarations(plugin, targets)?;
         for (platform, options) in &mut platforms {
             let target = Platform::parse(platform)?;
             let fields = options
@@ -413,7 +433,6 @@ impl Plugin {
                 );
             }
         }
-        ensure!(!platforms.is_empty(), "plugin {name} declares no platforms");
         Ok(Some(Self {
             id: package["id"].as_str().context("missing package id")?.into(),
             providers: BTreeMap::new(),
@@ -624,8 +643,8 @@ fn discover(target: Option<(&str, Platform)>, mode: Mode<'_>, wearable: bool) ->
             continue;
         }
         let alias = dep["name"].as_str().context("missing dependency name")?;
-        if let Some(mut plugin) =
-            Plugin::parse(package, alias).with_context(|| format!("invalid plugin {alias}"))?
+        if let Some(mut plugin) = Plugin::parse(package, alias)
+            .with_context(|| format!("invalid MAUI metadata for {alias}"))?
         {
             if !kinds
                 .iter()

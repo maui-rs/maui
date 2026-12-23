@@ -132,7 +132,7 @@ mod tests {
                 "name": name, "id": name, "manifest_path": root.join("Cargo.toml"),
                 "targets": [{"crate_types":["lib"],"src_path":root.join("src/lib.rs")}],
                 "dependencies": [{"name":"maui_plugin","kind":null}],
-                "metadata": {"maui":{"plugin":{"implements":"location", "platforms":["ohos"],
+                "metadata": {"maui":{"platforms":["ohos"], "plugin":{"implements":"location",
                     "ohos":{"devices":devices}}}}
             })
         };

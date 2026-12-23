@@ -3,6 +3,7 @@ use super::{Platform, host, inspect_target};
 use anyhow::{Context, Result, bail, ensure};
 use clap::ValueEnum;
 use std::{
+    collections::BTreeSet,
     env, fs,
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -242,6 +243,38 @@ pub(super) struct Project {
     pub icon: Option<PathBuf>,
     pub identity: super::settings::Identity,
 }
+
+/// Validate the application entry point and return its optional platform list.
+/// A library can declare the same platforms without becoming an application.
+#[doc(hidden)]
+pub fn application_platforms(
+    root: &Path,
+    manifest: &toml::Table,
+) -> Result<Option<BTreeSet<Platform>>> {
+    let package = manifest
+        .get("package")
+        .context("expected a Cargo package")?;
+    let maui = package
+        .get("metadata")
+        .and_then(|metadata| metadata.get("maui"));
+    let explicit_bin = manifest
+        .get("bin")
+        .and_then(toml::Value::as_array)
+        .is_some_and(|bins| !bins.is_empty());
+    let implicit_bin = package.get("autobins").and_then(toml::Value::as_bool) != Some(false)
+        && root.join("src/main.rs").is_file();
+    ensure!(
+        maui.and_then(|m| m.get("plugin")).is_none() && (explicit_bin || implicit_bin),
+        "expected a MAUI application, run this command in the example app instead"
+    );
+    maui.and_then(|m| m.get("platforms"))
+        .map(|names| {
+            let names = names.as_array().context("platforms must be a list")?;
+            Platform::parse_list(names.iter().map(toml::Value::as_str))
+        })
+        .transpose()
+}
+
 impl Project {
     pub(super) fn open(platform: Platform, fmt: Option<Format>, wearable: bool) -> Result<Self> {
         use Format::*;
@@ -286,24 +319,7 @@ impl Project {
                     .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c)),
             "invalid application name"
         );
-        let maui = package.get("metadata").and_then(|x| x.get("maui"));
-        let targets = maui.and_then(|settings| settings.get("platforms"));
-        ensure!(
-            maui.and_then(|settings| settings.get("plugin")).is_none()
-                && (targets.is_some()
-                    || manifest.contains_key("bin")
-                    || root.join("src/main.rs").is_file()),
-            "expected a MAUI application, run this command in the example app instead"
-        );
-        if let Some(targets) = targets {
-            let mut selected = std::collections::BTreeSet::new();
-            for entry in targets.as_array().context("platforms must be a list")? {
-                let name = entry.as_str().context("expected a platform name")?;
-                ensure!(
-                    selected.insert(Platform::parse(name)?),
-                    "duplicate platform {name}"
-                );
-            }
+        if let Some(selected) = application_platforms(&root, &manifest)? {
             ensure!(
                 selected.contains(&platform),
                 "{} was not selected when creating this app",
@@ -562,6 +578,38 @@ impl Build {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn declaring_platforms_does_not_turn_a_library_into_an_app() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let metadata = r#"[package]
+name = "notes"
+[package.metadata.maui]
+platforms = ["ios", "web"]
+"#;
+        let read = |text: &str| application_platforms(root, &text.parse::<toml::Table>()?);
+        assert!(read(metadata).is_err());
+        let selected = Some(BTreeSet::from([Platform::Ios, Platform::Web]));
+        assert_eq!(
+            read(&format!(
+                "{metadata}[[bin]]\nname = 'notes'\npath = 'app.rs'"
+            ))?,
+            selected
+        );
+        fs::create_dir(root.join("src"))?;
+        fs::write(root.join("src/main.rs"), "fn main() {}")?;
+        assert_eq!(read(metadata)?, selected);
+        assert!(read(&metadata.replace("[package]", "[package]\nautobins = false")).is_err());
+        assert!(read(&format!("{metadata}[package.metadata.maui.plugin]")).is_err());
+        for invalid in ["[]", "['ios', 'ios']", "['bad']", "[1]", "'ios'"] {
+            assert!(
+                read(&metadata.replace(r#"["ios", "web"]"#, invalid)).is_err(),
+                "{invalid}"
+            );
+        }
+        Ok(())
+    }
 
     #[test]
     fn only_shipping_assets_reach_publish_directories() -> Result<()> {
