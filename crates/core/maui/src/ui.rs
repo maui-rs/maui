@@ -3,6 +3,9 @@
 mod controls;
 mod layout;
 mod motion;
+mod presentation;
+pub(crate) use presentation::Presentations;
+pub use presentation::{Presentation, Response};
 mod contour;
 pub use contour::{Contour, ContourMorph};
 pub use motion::spring_value;
