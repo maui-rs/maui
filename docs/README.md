@@ -41,4 +41,4 @@ pnpm --dir docs test:plugins
 pnpm --dir docs preview
 ```
 
-`build` writes the main site to `dist/`. `build:plugins` writes the plugin pages, JSON and search index to `dist-plugins/`. Set `MAUI_SITE_URL` before either build to change the site origin. Use `plugins:sync` without `--published` to scan crates.io directly.
+`build` writes the main site to `dist/`. `build:plugins` writes the plugin pages, JSON and search index to `dist-plugins/`. Set `MAUI_SITE_URL` before either build to change the site origin. Use `plugins:sync` without `--published` to scan reverse dependencies of `maui` and `maui_plugin` on crates.io. The [directory rules](https://maui.rs/docs/extensions#ui-libraries) distinguish UI libraries from platform plugins.

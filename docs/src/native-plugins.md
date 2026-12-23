@@ -28,9 +28,11 @@ Edit the Swift files in `Sources/` under `platforms/ios/`, `platforms/macos/`, `
 
 ## Android {#android}
 
+With `--org com.example`, the Kotlin package for `phone_info` is `com.example.plugins.phone_info`. A federated plugin uses the implementation crate name, giving `com.example.plugins.phone_info_android`. The plugin keeps its own prefix in apps from other organizations.
+
 Call Android APIs in `platforms/android/PlatformPlugin.kt`. Run `maui build android` to compile the Kotlin sources and Rust library. The Activity loads the library and calls `MauiPlugins.attach()` and `detach()` automatically. Only export a module when integrating with your own Android host.
 
-In Kotlin plugins for new apps, import `dev.maui.generated.MauiPluginHost`. Call `withActivity { activity -> … }` on the main thread to access the current Activity during the callback. Use `requestPermissions(arrayOf("android.permission.CAMERA")) { result -> … }` for a [declared permission](./extensions.md#permissions). Results map permission names to booleans. A missing Activity, a cancelled request or another pending request gives `null`.
+In Kotlin plugins for new apps, import `rs.maui.generated.MauiPluginHost`. Call `withActivity { activity -> … }` on the main thread to access the current Activity during the callback. Use `requestPermissions(arrayOf("android.permission.CAMERA")) { result -> … }` for a [declared permission](./extensions.md#permissions). Results map permission names to booleans. A missing Activity, a cancelled request or another pending request gives `null`.
 
 ```sh
 maui plugins --platform android --export mauiAndroid

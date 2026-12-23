@@ -40,4 +40,4 @@ pnpm --dir docs test:plugins
 pnpm --dir docs preview
 ```
 
-`build` 将主站写入 `dist/`，`build:plugins` 将插件页面、JSON 和搜索索引写入 `dist-plugins/`。两者都可以通过 `MAUI_SITE_URL` 设置网站地址。如需直接扫描 crates.io，请执行 `plugins:sync` 并省略 `--published`。
+`build` 将主站写入 `dist/`，`build:plugins` 将插件页面、JSON 和搜索索引写入 `dist-plugins/`。两者都可以通过 `MAUI_SITE_URL` 设置网站地址。省略 `--published` 时，`plugins:sync` 从 crates.io 扫描直接依赖 `maui` 或 `maui_plugin` 的包，再按[收录规则](https://maui.rs/docs/zh/extensions#ui-libraries)区分 UI 组件库和平台插件。

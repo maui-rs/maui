@@ -18,7 +18,12 @@ maui create -t plugin device_info
 cd device_info
 maui plugins
 cargo test
+cd example
+maui run
+cd ..
 ```
+
+The app in `example/` uses the local plugin and targets the same platforms. It has its own `Cargo.lock` and stays out of the published plugin. Pass `--no-example` to skip it.
 
 The template generates Rust implementations for all targets. Use `--platforms=ios,android,ohos` to select a subset. iOS and iPadOS share `ios`. Apple TV and Apple Watch use `tvos` and `watchos`. HarmonyOS phones, tablets, PCs and smartwatches share `ohos`. WeChat Mini Programs also get a TypeScript adapter. See [native plugins](./native-plugins.md) for platform APIs.
 
@@ -134,6 +139,22 @@ maui plugins --platform ohos --wearable --json
 | `requires …`  | The deployment target is too low and the build reports an error |
 
 The JSON field `implementations` lists the selected package for each platform. Use `--features` to enable optional plugins. The report covers local project dependencies. Check service results and device permissions at runtime.
+
+## UI libraries {#ui-libraries}
+
+Create a library with `maui new -t package my_controls`. In a sibling app directory, run `maui add --path ../my_controls` and import the components directly. No service registration is needed.
+
+The plugin directory indexes UI libraries and platform plugins from crates.io daily. A UI library needs a direct dependency on `maui` and a type declaration in `Cargo.toml`. The template includes both.
+
+```toml
+[dependencies]
+maui = { version = ">=0.9.6", default-features = false }
+
+[package.metadata.maui]
+kind = "ui"
+```
+
+To publish a UI library, add a description and license, set `publish` to `true` and run `cargo publish`. Platform plugins use the [plugin manifest](#declaration). Both types require a non-optional runtime dependency. Dev and build dependencies do not count.
 
 ## Other languages {#validate}
 
