@@ -127,7 +127,11 @@ open class MauiActivity : Activity(), SurfaceHolder.Callback, Choreographer.Fram
         var clickableAction = false
         var focusAction = false
         var value = ""
+        var checked: Boolean? = null
+        var mixed = false
+        var expanded: Boolean? = null
         var secret = false
+        var validationError: String? = null
         var bounds: FloatArray? = null
         var commands = emptySet<String>()
         private fun forward() = listOf("increment", "down", "right").firstOrNull { it in commands }
@@ -141,7 +145,10 @@ open class MauiActivity : Activity(), SurfaceHolder.Callback, Choreographer.Fram
         override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
             super.onInitializeAccessibilityNodeInfo(info)
             info.className = when (role) {
-                "button" -> "android.widget.Button"
+                "button", "menuitem", "tab" -> "android.widget.Button"
+                "combobox" -> "android.widget.Spinner"
+                "progressbar" -> "android.widget.ProgressBar"
+                "listbox" -> "android.widget.ListView"
                 "textbox" -> "android.widget.EditText"
                 "checkbox" -> "android.widget.CheckBox"
                 "switch" -> "android.widget.Switch"
@@ -155,6 +162,25 @@ open class MauiActivity : Activity(), SurfaceHolder.Callback, Choreographer.Fram
             if (info.isClickable) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)
             if (focusAction) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_FOCUS)
             info.isPassword = secret
+            info.isContentInvalid = validationError != null
+            info.error = validationError
+            info.isSelected = isSelected
+            info.isCheckable = checked != null
+            if (Build.VERSION.SDK_INT >= 36) {
+                if (checked != null) info.setChecked(when {
+                    mixed -> AccessibilityNodeInfo.CHECKED_STATE_PARTIAL
+                    checked == true -> AccessibilityNodeInfo.CHECKED_STATE_TRUE
+                    else -> AccessibilityNodeInfo.CHECKED_STATE_FALSE
+                })
+                expanded?.let {
+                    info.expandedState = if (it) AccessibilityNodeInfo.EXPANDED_STATE_FULL
+                        else AccessibilityNodeInfo.EXPANDED_STATE_COLLAPSED
+                }
+            } else if (checked != null) {
+                @Suppress("DEPRECATION")
+                info.setChecked(checked == true)
+            }
+            if (expanded != null) info.setCanOpenPopup(true)
             if (role == "textbox") {
                 info.isEditable = "setValue" in commands
                 if (!secret) info.text = value
@@ -220,6 +246,12 @@ open class MauiActivity : Activity(), SurfaceHolder.Callback, Choreographer.Fram
             stale.remove(id)
             val child = nodes.getOrPut(id) { SemanticView(id).also { semantics.addView(it) } }
             child.role = item.getString("role")
+            child.checked = if (item.isNull("checked")) null else item.getBoolean("checked")
+            child.mixed = item.getBoolean("mixed")
+            child.expanded = if (item.isNull("expanded")) null else item.getBoolean("expanded")
+            child.isSelected = item.optBoolean("selected")
+            child.accessibilityLiveRegion = if (child.role == "status") View.ACCESSIBILITY_LIVE_REGION_POLITE
+                else View.ACCESSIBILITY_LIVE_REGION_NONE
             child.clickableAction = item.getBoolean("click")
             child.focusAction = item.getBoolean("focus")
             child.secret = item.optBoolean("password")
@@ -228,8 +260,11 @@ open class MauiActivity : Activity(), SurfaceHolder.Callback, Choreographer.Fram
             val actions = item.getJSONArray("actions")
             child.commands = (0 until actions.length()).map { actions.getString(it) }.toSet()
             child.isEnabled = !item.getBoolean("disabled")
-            child.contentDescription = if (child.role == "textbox") item.getString("label")
-                else (item.getString("label") + " " + child.value).trim()
+            val label = item.getString("label")
+            val description = item.getString("description")
+            child.validationError = description.takeIf { item.optBoolean("invalid") }
+            val value = if (child.role == "textbox" || child.bounds != null) "" else child.value
+            child.contentDescription = listOf(label, value, if (child.validationError == null) description else "").filter { it.isNotEmpty() }.joinToString(" ")
             fun dp(key: String) = (item.getDouble(key) * scale).toInt()
             child.layoutParams = FrameLayout.LayoutParams(dp("width"), dp("height")).apply {
                 leftMargin = dp("x")
