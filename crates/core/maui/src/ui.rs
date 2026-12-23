@@ -7,7 +7,10 @@ mod contour;
 pub use contour::{Contour, ContourMorph};
 pub use motion::spring_value;
 mod range;
+mod scope;
 mod scroll;
+pub(crate) use scope::Inherited;
+pub use scope::{Scope, scope};
 mod suggestions;
 use crate::{
     App, Bounds, ClipboardItem, Context, CursorStyle, ElementInputHandler, EntityInputHandler,
