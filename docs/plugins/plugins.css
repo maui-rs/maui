@@ -68,7 +68,8 @@
   gap: 6px;
   margin-top: 16px;
 }
-.plugin-tags span {
+.plugin-tags :is(span, a) {
+  overflow-wrap: anywhere;
   background: var(--soft);
   padding: 4px 11px;
   border-radius: 999px;
@@ -76,6 +77,7 @@
   color: var(--secondary);
   font-weight: 520;
 }
+.plugin-tags a:hover,
 .plugin-tags span:first-child {
   color: var(--accent);
   background: var(--subtle);
@@ -90,9 +92,12 @@
   font-weight: 570;
 }
 .plugin-controls {
+  max-width: 100%;
   gap: 8px;
 }
 .plugin-controls select {
+  min-width: 0;
+  text-overflow: ellipsis;
   color: var(--secondary);
   border-radius: 999px;
   font-size: 14px;
@@ -303,7 +308,7 @@
   color: var(--secondary);
   margin-bottom: 18px;
 }
-.package-facts section + section {
+.package-facts > section ~ section {
   padding-top: 21px;
   margin-top: 21px;
   border-top: 1px solid var(--line);

@@ -20,12 +20,21 @@ test("publishes just plugin pages, assets, package metadata and bilingual search
   const catalog = await json("plugin-data/catalog.json");
   const index = await json("plugin-search/pagefind-entry.json");
   for (const summary of catalog.plugins) {
-    const { readme, versions, content, ...details } = await json(
-      "plugin-data/packages/" + summary.name + ".json",
-    );
+    const { readme, versions, content, downloadHistory, ...details } =
+      await json("plugin-data/packages/" + summary.name + ".json");
     assert.deepEqual(details, summary);
     assert.equal(typeof readme, "string");
     assert.ok(Array.isArray(versions));
+    assert.match(downloadHistory.start, /^\d{4}-\d{2}-\d{2}$/);
+    assert.ok(
+      downloadHistory.daily.length > 0 && downloadHistory.daily.length <= 90,
+    );
+    assert.ok(
+      downloadHistory.daily.every((n) => Number.isSafeInteger(n) && n >= 0),
+    );
+    assert.ok(
+      downloadHistory.daily.reduce((a, b) => a + b, 0) <= summary.downloads,
+    );
   }
   for (const lang of ["en", "zh"]) {
     const path = lang === "zh" ? "/zh/plugins/" : "/plugins/";
@@ -48,19 +57,23 @@ test("publishes just plugin pages, assets, package metadata and bilingual search
       catalog.plugins.map(({ name }) => path + name + "/"),
     );
     assert.equal(listing.includes('class="empty-plugins"'), !dirs.length);
-    if (cards.length) assert.match(listing, /id="plugin-kind"/);
+    if (cards.length) {
+      assert.match(listing, /id="plugin-kind"/);
+      assert.match(listing, /id="plugin-category"/);
+    }
     for (const [i, [, href]] of cards.entries()) {
       assert.ok(href.startsWith(path));
       const page = await readFile(
         new URL("." + href + "index.html", dist),
         "utf8",
       );
-      const { kind, name } = catalog.plugins[i];
-      const ui = kind === "ui";
-      const label = ui
+      const { kind, name, sdk, categories } = catalog.plugins[i];
+      assert.ok(["service", "library"].includes(kind));
+      const library = kind === "library";
+      const label = library
         ? lang === "zh"
-          ? "UI 组件库"
-          : "UI library"
+          ? "Rust 库"
+          : "Rust library"
         : lang === "zh"
           ? "平台插件"
           : "Platform plugin";
@@ -68,13 +81,22 @@ test("publishes just plugin pages, assets, package metadata and bilingual search
       assert.ok(listing.includes(label));
       assert.ok(page.includes(label));
       assert.ok(page.includes("maui add " + name));
-      assert.ok(
-        page.includes("<dt>" + (ui ? "maui" : "maui_plugin") + "</dt>"),
+      assert.equal(
+        page.includes("<dt>" + (library ? "maui" : "maui_plugin") + "</dt>"),
+        !!sdk,
       );
+      for (const category of categories) {
+        assert.ok(listing.includes('value="' + category + '"'));
+        assert.ok(
+          page.includes(
+            'href="' + path + "?category=" + encodeURIComponent(category) + '"',
+          ),
+        );
+      }
       assert.ok(
-        page.includes("extensions/#" + (ui ? "ui-libraries" : "services")),
+        page.includes("extensions/#" + (library ? "libraries" : "services")),
       );
-      if (ui)
+      if (library)
         assert.doesNotMatch(
           page,
           /<dt>maui_plugin<\/dt>|extensions\/#services/,
@@ -83,10 +105,37 @@ test("publishes just plugin pages, assets, package metadata and bilingual search
       assert.ok(
         page.includes('href="' + other + href.slice(path.length) + '"'),
       );
-      const { content, versions } = await json(
+      const { content, versions, downloadHistory } = await json(
         "plugin-data/packages/" + name + ".json",
       );
       const zh = lang === "zh";
+      const aside = page.split('<aside class="package-facts"')[1];
+      const trend = aside.match(
+        /<section class="download-trend"[^>]*>(.*?)<\/section>/s,
+      )?.[1];
+      assert.ok(
+        trend && aside.indexOf(trend) < aside.indexOf(zh ? "简介" : "About"),
+      );
+      assert.match(trend, zh ? /下载趋势/ : /Download trend/);
+      const days = [
+        ...trend.matchAll(
+          /<time [^>]*datetime="([^"]+)"[^>]*>.*?<\/time>.*?<td[^>]*>([^<]+)<\/td>/gs,
+        ),
+      ];
+      assert.equal(days.length, downloadHistory.daily.length);
+      for (const [offset, [, date, count]] of days.reverse().entries()) {
+        assert.equal(
+          Date.parse(date),
+          Date.parse(downloadHistory.start) + offset * 86400000,
+        );
+        assert.equal(
+          Number(count.replaceAll(",", "")),
+          downloadHistory.daily[offset],
+        );
+      }
+      assert.ok(trend.includes('type="range"'));
+      assert.ok(trend.includes('max="' + (days.length - 1) + '"'));
+      assert.doesNotMatch(trend, /NaN|Infinity/);
       const ids = ["readme"];
       if ((zh && content?.changelogZh) || content?.changelog)
         ids.push("changelog");
