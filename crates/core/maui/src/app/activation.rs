@@ -208,22 +208,22 @@ impl Application {
 fn second_launch_forwards_urls_and_releases_the_endpoint() {
     let dir = tempfile::tempdir().unwrap();
     let (tx, rx) = async_channel::bounded(3);
-    let primary = acquire(dir.path(), "dev.maui", &[], tx.clone())
+    let primary = acquire(dir.path(), "rs.maui", &[], tx.clone())
         .unwrap()
         .unwrap();
     let urls = ["maui://activate/one".to_string(), "--ignored".to_string()];
     assert!(
-        acquire(dir.path(), "dev.maui", &urls, tx.clone())
+        acquire(dir.path(), "rs.maui", &urls, tx.clone())
             .unwrap()
             .is_none()
     );
     assert_eq!(rx.try_recv().unwrap(), ["maui://activate/one"]);
     assert!(
-        acquire(dir.path(), "dev.maui", &[], tx.clone())
+        acquire(dir.path(), "rs.maui", &[], tx.clone())
             .unwrap()
             .is_none()
     );
     assert!(rx.try_recv().unwrap().is_empty());
     drop(primary);
-    assert!(acquire(dir.path(), "dev.maui", &[], tx).unwrap().is_some());
+    assert!(acquire(dir.path(), "rs.maui", &[], tx).unwrap().is_some());
 }
