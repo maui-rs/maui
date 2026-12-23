@@ -1,23 +1,38 @@
+import platforms from "../scripts/plugin-platforms.json";
 import type { Plugin } from "./plugins";
+
+export { platforms };
 
 export function kindLabel(kind: Plugin["kind"], zh: boolean) {
   if (kind === "library") return zh ? "Rust 库" : "Rust library";
   return zh ? "平台插件" : "Platform plugin";
 }
 
-export const platforms = {
-  macos: "macOS",
-  windows: "Windows",
-  linux: "Linux",
-  freebsd: "FreeBSD",
-  ios: "iOS / iPadOS",
-  tvos: "tvOS",
-  watchos: "watchOS",
-  android: "Android",
-  ohos: "HarmonyOS",
-  web: "Web",
-  "mp-wechat": "WeChat Mini Program",
-} as const;
+export function packageKeywords({
+  categories,
+  keywords,
+}: Pick<Plugin, "categories" | "keywords">) {
+  return [...new Set([...categories, ...keywords])];
+}
+
+export function cardTags(
+  plugin: Pick<Plugin, "kind" | "platforms" | "categories" | "keywords">,
+  zh: boolean,
+) {
+  return [
+    kindLabel(plugin.kind, zh),
+    ...plugin.platforms.map((id) => platformLabel(id, zh)),
+    ...packageKeywords(plugin),
+  ];
+}
+
+export function keywordLinks(plugin: Plugin, zh: boolean) {
+  const base = zh ? "/zh/plugins" : "/plugins";
+  return packageKeywords(plugin).map((label) => ({
+    href: base + "?keyword=" + encodeURIComponent(label),
+    label,
+  }));
+}
 
 export function platformLabel(platform: string, zh: boolean) {
   if (zh && platform === "mp-wechat") return "微信小程序";
@@ -26,7 +41,59 @@ export function platformLabel(platform: string, zh: boolean) {
     : platform;
 }
 
-export function externalLink(value: string | null) {
+const platformIds = Object.keys(platforms);
+type PlatformSupport = Pick<Plugin, "kind" | "platforms">;
+
+function assumesAllPlatforms({ kind, platforms }: PlatformSupport) {
+  return kind === "library" && platforms.length === 0;
+}
+
+export function supportedPlatforms(plugin: PlatformSupport) {
+  return assumesAllPlatforms(plugin) ? platformIds : plugin.platforms;
+}
+
+export function packagePlatforms(plugin: PlatformSupport, zh: boolean) {
+  const supported = supportedPlatforms(plugin);
+  const base = zh ? "/zh/plugins" : "/plugins";
+  const yes = zh ? "支持" : "Supported";
+  const no = zh ? "不支持" : "Unsupported";
+  const assumed = zh
+    ? "未声明平台，默认支持"
+    : "Assumed supported, no platforms specified";
+  const support = assumesAllPlatforms(plugin) ? assumed : yes;
+  return platformIds.map((id) => {
+    const label = platformLabel(id, zh);
+    const enabled = supported.includes(id);
+    return {
+      id,
+      label,
+      href: enabled ? base + "?platform=" + id : undefined,
+      title: label + " · " + (enabled ? support : no),
+    };
+  });
+}
+
+export function rustRequirement(version: Plugin["rust"]) {
+  return version && ">=" + version;
+}
+
+export function packageResources(plugin: Plugin, zh: boolean) {
+  return [
+    { label: zh ? "主页" : "Homepage", href: externalLink(plugin.homepage) },
+    {
+      label: zh ? "源代码" : "Repository",
+      href: externalLink(plugin.repository),
+    },
+    {
+      label: zh ? "API 文档" : "API documentation",
+      href:
+        externalLink(plugin.documentation) ??
+        `https://docs.rs/${plugin.name}/${plugin.version}/`,
+    },
+  ];
+}
+
+function externalLink(value: string | null) {
   if (!value || !URL.canParse(value)) return;
   const url = new URL(value);
   if (url.protocol === "https:" && !url.username && !url.password)

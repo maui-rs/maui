@@ -4,10 +4,7 @@ import { loadUpdate } from "./live";
 import { mountTabs } from "./package-tabs";
 import type { Plugin } from "./plugins";
 
-type Stats = Pick<
-  Plugin,
-  "name" | "version" | "downloads" | "downloadHistory" | "versions"
->;
+type Stats = Pick<Plugin, "name" | "version" | "downloadHistory" | "versions">;
 const root = document.querySelector<HTMLElement>(".plugin-detail")!;
 const zh = document.documentElement.lang === "zh";
 const number = new Intl.NumberFormat(zh ? "zh-CN" : "en");
@@ -71,10 +68,7 @@ async function refresh() {
     mountTabs();
   }
   versions(data);
-  const recent = trend(data.downloadHistory);
-  const total = root.querySelector<HTMLElement>("[data-total]")!;
-  total.hidden = data.downloads <= recent;
-  total.querySelector("dd")!.textContent = number.format(data.downloads);
+  trend(data.downloadHistory);
 }
 
 refresh().catch((error) =>

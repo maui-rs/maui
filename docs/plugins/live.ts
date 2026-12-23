@@ -1,5 +1,5 @@
 import type { Plugin } from "./plugins";
-import { formatDate } from "./display";
+import { cardTags, formatDate, supportedPlatforms } from "./display";
 
 type Card = Pick<
   Plugin,
@@ -10,6 +10,10 @@ type Card = Pick<
   | "publisher"
   | "description"
   | "license"
+  | "keywords"
+  | "platforms"
+  | "kind"
+  | "categories"
 >;
 
 export async function loadUpdate<T>(path: string): Promise<T | undefined> {
@@ -40,7 +44,7 @@ export function optionalText(element: HTMLElement, value?: string | null) {
   element.textContent = value || "";
 }
 
-export async function refreshCards(list: HTMLElement, reorder: () => void) {
+export async function refreshCards(list: HTMLElement, onUpdate: () => void) {
   const cards = await loadUpdate<Card[]>("catalog.json");
   if (!cards?.length) return;
   const updates = new Map(cards.map((card) => [card.name, card]));
@@ -51,6 +55,21 @@ export async function refreshCards(list: HTMLElement, reorder: () => void) {
     if (!card) continue;
     item.dataset.downloads = String(card.downloads);
     item.dataset.published = card.published;
+    if (
+      item.querySelector(".package-title span")!.textContent !== card.version
+    ) {
+      item.dataset.kind = card.kind;
+      item.dataset.categories = card.categories.join(" ");
+      item.dataset.keywords = card.keywords.join(" ");
+      item.dataset.platforms = supportedPlatforms(card).join(" ");
+      item.querySelector(".plugin-tags")!.replaceChildren(
+        ...cardTags(card, zh).map((label) => {
+          const tag = document.createElement("span");
+          tag.textContent = label;
+          return tag;
+        }),
+      );
+    }
     publication(item, card, zh);
     optionalText(item.querySelector("p")!, card.description);
     const [user, license] = item.querySelectorAll(".package-meta span");
@@ -63,5 +82,5 @@ export async function refreshCards(list: HTMLElement, reorder: () => void) {
       item.querySelector(".plugin-downloads span")!.textContent =
         card.downloads === 1 ? "download" : "downloads";
   }
-  reorder();
+  onUpdate();
 }

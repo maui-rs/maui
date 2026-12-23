@@ -1,5 +1,11 @@
 import { enhanceCode } from "@/lib/code";
-import { externalLink, kindLabel, platformLabel } from "./display";
+import {
+  keywordLinks,
+  packagePlatforms,
+  packageResources,
+  platformLabel,
+  rustRequirement,
+} from "./display";
 import { optionalText, publication } from "./live";
 import { pluginReadme } from "./plugin-readme.mjs";
 import type { Plugin } from "./plugins";
@@ -15,10 +21,14 @@ export function updateRelease(
   const changelog = pluginReadme(
     (zh && content?.changelogZh) || content?.changelog || "",
   );
-  const author = root.querySelector<HTMLAnchorElement>(".package-meta a")!;
-  optionalText(author, plugin.publisher);
-  author.href =
-    "https://crates.io/users/" + encodeURIComponent(plugin.publisher || "");
+  const publisher = root.querySelector<HTMLElement>(".package-publisher")!;
+  publisher.hidden = !plugin.publisher;
+  const author = publisher.querySelector("a")!;
+  author.textContent = plugin.publisher || "";
+  if (plugin.publisher)
+    author.href =
+      "https://crates.io/users/" + encodeURIComponent(plugin.publisher);
+  else author.removeAttribute("href");
   publication(root, plugin, zh);
   root.dataset.version = version;
 
@@ -68,27 +78,27 @@ export function updateRelease(
     enhanceCode(section);
   }
   const facts = root.querySelector<HTMLElement>(".package-facts")!;
-  optionalText(facts.querySelector("p")!, plugin.description);
+  optionalText(
+    facts.querySelector<HTMLElement>(".package-description")!,
+    plugin.description,
+  );
+  facts.querySelector<HTMLElement>(".package-requirements")!.hidden =
+    !plugin.sdk && !plugin.rust && !plugin.license && !plugin.implements;
   facts.querySelector("[data-sdk] dt")!.textContent =
-    plugin.kind === "library" ? "maui" : "maui_plugin";
+    plugin.kind === "library" ? "MAUI" : "maui_plugin";
   for (const [key, value] of [
+    ["rust", rustRequirement(plugin.rust)],
     ["sdk", plugin.sdk],
-    ["rust", plugin.rust && plugin.rust + "+"],
     ["license", plugin.license],
   ]) {
     const row = facts.querySelector<HTMLElement>("[data-" + key + "]")!;
     row.hidden = !value;
     row.querySelector("dd")!.textContent = value ?? "";
   }
-  const urls = [
-    externalLink(plugin.documentation) ?? `https://docs.rs/${name}/${version}/`,
-    externalLink(plugin.repository),
-    externalLink(plugin.homepage),
-  ];
   const links = facts.querySelectorAll<HTMLAnchorElement>(".package-links a");
-  urls.forEach((url, i) => {
-    links[i].parentElement!.hidden = !url;
-    if (url) links[i].href = url;
+  packageResources(plugin, zh).forEach(({ href }, i) => {
+    links[i].parentElement!.hidden = !href;
+    if (href) links[i].href = href;
     else links[i].removeAttribute("href");
   });
   const library = plugin.kind === "library";
@@ -142,23 +152,34 @@ export function updateRelease(
       return item;
     }),
   );
-  const tags = root.querySelector(".plugin-tags")!;
-  const chip = (label: string) => {
-    const span = document.createElement("span");
-    span.textContent = label;
-    return span;
-  };
-  tags.replaceChildren(
-    chip(kindLabel(plugin.kind, zh)),
-    ...plugin.platforms.map((id) => chip(platformLabel(id, zh))),
-    ...plugin.categories.map((category) => {
+  const keywords = keywordLinks(plugin, zh);
+  const topics = facts.querySelector(".package-topics")!;
+  topics.parentElement!.hidden = !keywords.length;
+  topics.replaceChildren(
+    ...keywords.map(({ href, label }) => {
       const link = document.createElement("a");
-      link.href =
-        (zh ? "/zh/plugins" : "/plugins") +
-        "?category=" +
-        encodeURIComponent(category);
-      link.textContent = category;
+      link.href = href;
+      link.textContent = label;
       return link;
     }),
   );
+
+  for (const { id, label, href, title } of packagePlatforms(plugin, zh)) {
+    const item = root.querySelector<HTMLElement>(`[data-platform="${id}"]`)!;
+    item.title = title;
+    if (href) {
+      const link = document.createElement("a");
+      link.href = href;
+      link.textContent = label;
+      link.setAttribute("aria-label", title);
+      item.replaceChildren(link);
+    } else {
+      const text = document.createElement("span");
+      const status = document.createElement("span");
+      status.className = "sr-only";
+      status.textContent = zh ? "不支持" : " unsupported";
+      text.append(label, status);
+      item.replaceChildren(text);
+    }
+  }
 }

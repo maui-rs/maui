@@ -1,28 +1,17 @@
 ---
-import { kindLabel, platformLabel, type Plugin } from "@plugins/plugins";
+import type { Plugin } from "@plugins/plugins";
+import { cardTags } from "@plugins/display";
 
 interface Props {
   plugin: Plugin;
   zh: boolean;
-  linkCategories?: boolean;
 }
 
-const { plugin, zh, linkCategories } = Astro.props;
-const base = zh ? "/zh/plugins" : "/plugins";
+const { plugin, zh } = Astro.props;
 ---
 
 <div class="plugin-tags">
-  <span>{kindLabel(plugin.kind, zh)}</span>
-  {plugin.platforms.map((id) => (
-    <span>{platformLabel(id, zh)}</span>
+  {cardTags(plugin, zh).map((label) => (
+    <span>{label}</span>
   ))}
-  {plugin.categories.map((category) =>
-    linkCategories ? (
-      <a href={base + "?category=" + encodeURIComponent(category)}>
-        {category}
-      </a>
-    ) : (
-      <span>{category}</span>
-    ),
-  )}
 </div>
