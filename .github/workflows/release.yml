@@ -2,7 +2,7 @@ name: MAUI release
 
 on:
   push:
-    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+    tags: ['[0-9]+.[0-9]+.[0-9]+']
   # Manual runs validate the workspace and produce downloadable artifacts only.
   workflow_dispatch:
 
@@ -26,7 +26,7 @@ jobs:
           python3 - <<'PY'
           import os, pathlib, tomllib
           manifest = tomllib.loads(pathlib.Path("Cargo.toml").read_text())
-          expected = "v" + manifest["workspace"]["package"]["version"]
+          expected = manifest["workspace"]["package"]["version"]
           if os.environ["GITHUB_EVENT_NAME"] == "push" and os.environ["GITHUB_REF_NAME"] != expected:
               raise SystemExit(f"This checkout requires tag {expected}")
           print(f"Preparing MAUI {expected}")
