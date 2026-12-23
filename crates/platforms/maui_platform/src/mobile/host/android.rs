@@ -23,7 +23,7 @@ pub unsafe fn install(env: *mut c_void) {
         if (api.GetJavaVM.unwrap())(env, &mut vm) != JNI_OK {
             return;
         }
-        let class = (api.FindClass.unwrap())(env, c"dev/maui/MauiActivity".as_ptr());
+        let class = (api.FindClass.unwrap())(env, c"rs/maui/MauiActivity".as_ptr());
         if class.is_null() {
             return;
         }

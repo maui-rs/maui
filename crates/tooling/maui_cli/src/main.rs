@@ -1,15 +1,14 @@
+mod create;
 mod dependencies;
 mod platform;
 mod plugin;
 mod release;
-use plugin::Layout;
 
-use maui_build::{Build, DEFAULT_PROJECT_VERSION, Platform};
+use maui_build::{Build, Platform};
 
 use anyhow::{Context, Result, ensure};
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{Parser, Subcommand};
 use std::{
-    env,
     ffi::OsString,
     fs::{self, File},
     io::Write,
@@ -26,33 +25,12 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Action {
-    /// Create an application or a Rust service plugin.
+    /// Create an app, a reusable UI package or a platform service plugin.
     #[command(
         visible_alias = "new",
-        after_help = "Examples:\n  maui create my_app\n  maui create -t plugin device_info\n  maui create . --name my_app"
+        after_help = "Examples:\n  maui new my_app\n  maui new my_app --org com.example --platforms android,ios\n  maui new --empty my_app\n  maui new my_list --sample uniform_list\n  maui new -t package my_controls\n  maui new -t plugin device_info\n  maui new . --name my_app"
     )]
-    Create {
-        /// New or empty directory. Use . for the working directory.
-        directory: PathBuf,
-        /// Generate an application or plugin.
-        #[arg(short, long, value_enum, default_value_t = Template::App)]
-        template: Template,
-        /// Comma-separated target platforms for the app or plugin.
-        #[arg(long, value_enum, value_delimiter = ',')]
-        platforms: Vec<Platform>,
-        /// Add SwiftPM, Kotlin/JNI and OpenHarmony NDK code on selected platforms.
-        #[arg(long)]
-        native: bool,
-        /// Split a plugin into a public crate, an interface and target-specific crates.
-        #[arg(long)]
-        federated: bool,
-        /// Override the package name inferred from the directory.
-        #[arg(long)]
-        name: Option<String>,
-        /// Use a local MAUI checkout instead of the default dependencies (also MAUI_SDK).
-        #[arg(long)]
-        sdk: Option<PathBuf>,
-    },
+    Create(create::Create),
     /// Manage platform files and check plugin requirements.
     #[command(subcommand, visible_alias = "platforms")]
     Platform(platform::Action),
@@ -158,43 +136,9 @@ struct RunArgs {
     physical: bool,
 }
 
-#[derive(Clone, Copy, ValueEnum)]
-enum Template {
-    App,
-    Plugin,
-}
-
 fn main() -> Result<ExitCode> {
     match Cli::parse().command {
-        Action::Create {
-            directory,
-            template,
-            platforms,
-            native,
-            federated,
-            name,
-            sdk,
-        } => {
-            let sdk = sdk.or_else(|| env::var_os("MAUI_SDK").map(PathBuf::from));
-            let source = dependency_source(sdk, Path::new(env!("CARGO_MANIFEST_DIR")))?;
-            create(
-                &directory,
-                template,
-                name,
-                source,
-                &platforms,
-                if native {
-                    Implementation::Native
-                } else {
-                    Implementation::Rust
-                },
-                if federated {
-                    Layout::Federated
-                } else {
-                    Layout::Single
-                },
-            )?;
-        }
+        Action::Create(options) => options.run()?,
         Action::Platform(action) => action.execute()?,
         Action::Add(add) => return run_command(&mut add.command()?),
         Action::Remove(remove) => return run_command(&mut remove.command()?),
@@ -420,171 +364,6 @@ enum Implementation {
     Native,
 }
 
-fn create(
-    directory: &Path,
-    template: Template,
-    name: Option<String>,
-    source: DependencySource,
-    platforms: &[Platform],
-    implementation: Implementation,
-    layout: Layout,
-) -> Result<()> {
-    let selected = if platforms.is_empty() {
-        Platform::value_variants().to_vec()
-    } else {
-        platforms.to_vec()
-    };
-    ensure!(
-        selected
-            .iter()
-            .collect::<std::collections::BTreeSet<_>>()
-            .len()
-            == selected.len(),
-        "repeated platform"
-    );
-    ensure!(
-        implementation == Implementation::Rust
-            || (matches!(template, Template::Plugin)
-                && selected.iter().any(|p| matches!(
-                    p,
-                    Platform::Ios
-                        | Platform::Tvos
-                        | Platform::Watchos
-                        | Platform::Macos
-                        | Platform::Android
-                        | Platform::Ohos
-                        | Platform::MpWechat
-                ))),
-        "--native requires a plugin targeting macos, ios, tvos, watchos, android, ohos or mp-wechat"
-    );
-    ensure!(
-        layout == Layout::Single || matches!(template, Template::Plugin),
-        "--federated requires a plugin"
-    );
-    let path = std::path::absolute(directory)?;
-    let name = PackageName::parse(
-        name.or_else(|| path.file_name()?.to_str().map(String::from))
-            .context("specify a Rust package name using --name")?,
-    )?;
-    if path.exists() {
-        ensure!(
-            path.is_dir() && !path.is_symlink() && fs::read_dir(&path)?.next().is_none(),
-            "{} must be a new or empty directory",
-            path.display()
-        );
-    } else {
-        fs::create_dir_all(&path)
-            .with_context(|| format!("could not create {}", path.display()))?;
-    }
-    let path = path.canonicalize()?;
-    let dependency = |package: &str| source.dependency_from(&path, package);
-    fs::create_dir(path.join("src"))?;
-    let mut workspace = String::from("[workspace]\n");
-    let (deps, entry, content, next) = match template {
-        Template::App => (
-            format!(
-                r#"maui = {{ {}, features = ["plugins"] }}
-maui_platform = {{ {} }}
-
-[build-dependencies]
-maui_build = {{ {} }}"#,
-                dependency("maui")?,
-                dependency("maui_platform")?,
-                dependency("maui_build")?
-            ),
-            "src/main.rs",
-            include_str!("../templates/app.rs").replace("__IDENT__", &name.0.replace('-', "_")),
-            if selected.iter().any(|p| p.name() == env::consts::OS) {
-                "maui run".to_owned()
-            } else if selected[0] == Platform::MpWechat {
-                "maui build mp-wechat".to_owned()
-            } else {
-                format!("maui run {}", selected[0].name())
-            },
-        ),
-        Template::Plugin => {
-            let files = plugin::files(
-                &path,
-                &selected,
-                &name,
-                implementation,
-                layout,
-                &dependency("maui_plugin")?,
-            )?;
-            workspace = files.workspace;
-            (
-                files.dependencies,
-                "src/lib.rs",
-                files.lib,
-                if layout == Layout::Federated {
-                    "cargo test --workspace".to_owned()
-                } else {
-                    "cargo test".to_owned()
-                },
-            )
-        }
-    };
-    let app_metadata = if matches!(template, Template::App) {
-        let targets = selected
-            .iter()
-            .map(|p| format!("{:?}", p.name()))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let mut settings = format!("\n[package.metadata.maui]\nplatforms = [{targets}]\n");
-        if selected.iter().any(|p| *p != Platform::MpWechat) {
-            settings.push_str("icon = \"assets/icon.png\"\n");
-        }
-        if selected.iter().any(|p| p.is_desktop()) {
-            settings.push_str("\n[package.metadata.maui.window]\nwidth = 500\nheight = 500\n");
-        }
-        settings
-    } else {
-        String::new()
-    };
-    let release = match layout {
-        Layout::Single => format!("version = {DEFAULT_PROJECT_VERSION:?}\npublish = false"),
-        Layout::Federated => "version.workspace = true\npublish.workspace = true".to_owned(),
-    };
-    let manifest = format!(
-        r#"[package]
-name = "{}"
-{release}
-edition = "2024"
-{app_metadata}
-[dependencies]
-{deps}
-
-{workspace}"#,
-        name.0
-    );
-
-    if matches!(template, Template::App) {
-        maui_build::scaffold(&path, &name.0, DEFAULT_PROJECT_VERSION, &selected)?;
-        write_new(&path, "src/ui.rs", include_str!("../templates/ui.rs"))?;
-        write_new(&path, "src/lib.rs", include_str!("../templates/lib.rs"))?;
-        write_new(&path, "build.rs", include_str!("../templates/build.rs"))?;
-        fs::create_dir(path.join(".cargo"))?;
-        write_new(
-            &path,
-            ".cargo/config.toml",
-            include_str!("../templates/config.toml"),
-        )?;
-    }
-    write_new(&path, entry, &content)?;
-    write_new(
-        &path,
-        ".gitignore",
-        "**/target/\n/build/\n**/.gradle/\n**/.hvigor/\n**/oh_modules/\n**/node_modules/\n**/local.properties\n**/build/\n*.p12\n*.jks\n*.mobileprovision\n*.p7b\n*.key\n",
-    )?;
-    write_new(&path, "Cargo.toml", &manifest)?;
-    println!("Created {} in {}.", name.0, directory.display());
-    if directory != Path::new(".") {
-        println!("  cd {:?}", directory);
-    }
-    println!("  {next}");
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -597,19 +376,27 @@ mod tests {
             .join(format!("maui_cli-{}", env!("CARGO_PKG_VERSION")));
         let version = format!(">={}", env!("CARGO_PKG_VERSION"));
         for (name, template, crates) in [
-            ("my_app", Template::App, &["maui", "maui_platform"][..]),
-            ("device_info", Template::Plugin, &["maui_plugin"][..]),
+            ("my_app", "app", &["maui", "maui_platform"][..]),
+            ("my_controls", "package", &["maui"][..]),
+            ("device_info", "plugin", &["maui_plugin"][..]),
         ] {
             let project = root.path().join(name);
-            create(
-                &project,
-                template,
-                None,
-                dependency_source(None, &package)?,
-                &[],
-                Implementation::Rust,
-                Layout::Single,
-            )?;
+            let cli =
+                Cli::try_parse_from(["maui", "new", "-t", template, project.to_str().unwrap()])?;
+            let Action::Create(options) = cli.command else {
+                unreachable!()
+            };
+            options.generate(&dependency_source(None, &package)?)?;
+            if template != "app" {
+                let example = fs::read_to_string(project.join("example/Cargo.toml"))?
+                    .parse::<toml::Table>()?;
+                assert_eq!(example["dependencies"][name]["path"].as_str(), Some(".."));
+                for dep in ["maui", "maui_platform"] {
+                    let d = &example["dependencies"][dep];
+                    assert!(d.get("path").is_none());
+                    assert_eq!(d["version"].as_str(), Some(version.as_str()));
+                }
+            }
             let manifest =
                 fs::read_to_string(project.join("Cargo.toml"))?.parse::<toml::Table>()?;
             assert_eq!(manifest["package"]["version"].as_str(), Some("0.1.0"));

@@ -20,6 +20,7 @@ struct Window {
 
 #[derive(Default)]
 pub(super) struct Identity {
+    pub org: crate::Organization,
     pub display_name: Option<String>,
     pub identifier: Option<AppIdentifier>,
 }
@@ -150,6 +151,15 @@ impl Settings {
             .map(|v| AppIdentifier::parse(v, platform))
             .transpose()?;
         let identity = Identity {
+            org: settings
+                .get("org")
+                .map(|v| {
+                    v.as_str()
+                        .context("org must be a string")?
+                        .parse::<crate::Organization>()
+                })
+                .transpose()?
+                .unwrap_or_default(),
             display_name,
             identifier,
         };

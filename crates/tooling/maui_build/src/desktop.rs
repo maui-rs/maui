@@ -219,6 +219,7 @@ identifier = "org.example.windows"
             Platform::Windows,
             "notes",
             "0.9.1",
+            &settings.identity.org,
             "AppxManifest.xml",
         )?;
         let xml = msix_manifest(xml, &settings.identity)?;

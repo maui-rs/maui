@@ -7,7 +7,7 @@ publish.workspace = true
 repository.workspace = true
 homepage.workspace = true
 license = "Apache-2.0"
-description = "Create MAUI applications and platform service plugins"
+description = "Create MAUI applications, UI packages and platform service plugins"
 readme = "README.md"
 
 [lints]

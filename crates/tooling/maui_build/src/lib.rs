@@ -3,6 +3,7 @@ mod apple;
 mod build;
 mod desktop;
 mod host;
+pub use host::kotlin_package;
 mod icons;
 mod mobile;
 mod mp_wechat;
@@ -17,7 +18,7 @@ mod web;
 use anyhow::{Context, Result, bail, ensure};
 pub use build::{Build, Format, Target};
 pub use mp_wechat::mp_wechat_ci;
-pub use scaffold::{DEFAULT_PROJECT_VERSION, scaffold};
+pub use scaffold::{DEFAULT_PROJECT_VERSION, Organization, scaffold};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -343,6 +344,7 @@ impl Plugin {
                 ) || backend == "rust",
                 "unknown {platform} backend: {backend}"
             );
+            let kotlin = backend == "kotlin";
             let entry = match backend {
                 "typescript" => Some("platforms/mp-wechat/index.ts"),
                 "kotlin" => Some("platforms/android/PlatformPlugin.kt"),
@@ -360,6 +362,18 @@ impl Plugin {
                         || (entry.is_some() && key == "entry"),
                     "unknown {platform} field {key}"
                 );
+            }
+            if kotlin {
+                let org = package["metadata"]["maui"]
+                    .get("org")
+                    .map(|v| {
+                        v.as_str()
+                            .context("org must be a string")?
+                            .parse::<Organization>()
+                    })
+                    .transpose()?
+                    .unwrap_or_default();
+                fields.insert("namespace".into(), json!(org.android_plugin_package(name)));
             }
             if target == Platform::Ohos {
                 ohos::normalize(fields)?;

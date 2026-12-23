@@ -1,4 +1,4 @@
-package dev.maui
+package rs.maui
 
 import android.app.Activity
 import android.content.ClipData
@@ -19,8 +19,8 @@ import org.json.JSONObject
 import android.view.*
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
-import dev.maui.generated.MauiPlugins
-import dev.maui.generated.MauiPluginHost
+import rs.maui.generated.MauiPlugins
+import rs.maui.generated.MauiPluginHost
 
 open class MauiActivity : Activity(), SurfaceHolder.Callback, Choreographer.FrameCallback {
     private external fun connect(surface: Surface, width: Int, height: Int, scale: Float): Boolean

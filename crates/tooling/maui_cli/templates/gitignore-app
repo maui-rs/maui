@@ -1,0 +1,7 @@
+# MAUI builds and signing files
+/build/
+key.properties
+signing.properties
+*.p7b
+*.mobileprovision
+*.provisionprofile

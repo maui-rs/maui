@@ -25,7 +25,6 @@ pub(super) fn write_info(p: &Project, bundle: &Path) -> Result<()> {
     let info = p
         .host_file("Info.plist")?
         .replace("__MINIMUM_OS__", &p.min)
-        .replace("__BUNDLE_NAME__", &p.name.replace('_', "-"))
         .replace("__NAME__", &p.name);
     fs::write(&path, info)?;
     run(Command::new("plutil").args(["-lint", "-s"]).arg(&path))?;

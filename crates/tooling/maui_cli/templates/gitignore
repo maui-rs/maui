@@ -1,0 +1,27 @@
+# Cargo
+/target/
+.cargo/credentials
+.cargo/credentials.toml
+
+# Local environment and editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vs/
+*.iml
+*.rs.bk
+*.log
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+
+# Private keys and keystores
+*.key
+*.pem
+*.p8
+*.p12
+*.pfx
+*.jks
+*.keystore

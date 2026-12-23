@@ -94,7 +94,9 @@ fn init(platforms: &[Platform], dry_run: bool) -> Result<()> {
     let settings = package
         .get("metadata")
         .and_then(|t| t.get("maui"))
-        .filter(|m| m.get("plugin").is_none())
+        .filter(|m| {
+            m.get("plugin").is_none() && m.get("kind").and_then(|k| k.as_str()) != Some("ui")
+        })
         .context("expected a MAUI application")?;
     let existing = settings
         .get("platforms")
@@ -122,7 +124,16 @@ fn init(platforms: &[Platform], dry_run: bool) -> Result<()> {
         .and_then(|v| v.as_str())
         .unwrap_or(maui_build::DEFAULT_PROJECT_VERSION);
     let temp = tempfile::tempdir()?;
-    maui_build::scaffold(temp.path(), &name.0, version, platforms)?;
+    let org = settings
+        .get("org")
+        .map(|v| {
+            v.as_str()
+                .context("org must be a string")?
+                .parse::<maui_build::Organization>()
+        })
+        .transpose()?
+        .unwrap_or_default();
+    maui_build::scaffold(temp.path(), &name.0, version, &org, platforms)?;
     let mut files = Vec::new();
     plan(
         &temp.path().join("platforms"),

@@ -1,2 +1,1 @@
--keep class dev.maui.MauiActivity { *; }
--keep class dev.maui.**.PlatformPlugin { *; }
+-keep class rs.maui.MauiActivity { *; }
