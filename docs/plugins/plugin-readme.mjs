@@ -29,6 +29,12 @@ export function pluginReadme(markdown) {
           node.properties = {};
         }
       }
+      if (node.tagName === "code") {
+        const lang = node.properties.className?.[0]?.match(
+          /^language-([\w+-]{1,32})$/,
+        );
+        if (lang) node.properties.dataLanguage = lang[1];
+      }
       if (node.tagName === "h1") node.tagName = "h2";
     }
     if (node.children) node.children = node.children.map(clean);
