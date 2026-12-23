@@ -103,7 +103,7 @@ fn run_example() {
         if !example_support::load_fonts(cx) {
             return;
         }
-        cx.set_app_identity("dev.maui.system-notifications", "MAUI Notifications");
+        cx.set_app_identity("rs.maui.example.system-notifications", "MAUI Notifications");
 
         let view = cx.new(|_| SystemNotificationExample {
             revision: 0,

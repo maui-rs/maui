@@ -855,10 +855,10 @@ struct TestKeyboardLayout;
 
 impl PlatformKeyboardLayout for TestKeyboardLayout {
     fn id(&self) -> &str {
-        "maui.keyboard.example"
+        "rs.maui.example.keyboard"
     }
 
     fn name(&self) -> &str {
-        "maui.keyboard.example"
+        "rs.maui.example.keyboard"
     }
 }
