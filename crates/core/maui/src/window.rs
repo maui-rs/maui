@@ -3523,6 +3523,19 @@ impl Window {
         result
     }
 
+    /// Extra padding for a root view that should avoid system overlays.
+    /// Excludes any space already removed by keyboard and round-screen layout.
+    pub fn safe_area_padding(&self) -> crate::Edges<Pixels> {
+        let layout = self.layout_viewport_bounds();
+        let visible = self.fully_visible_bounds();
+        crate::Edges {
+            top: (visible.top() - layout.top()).clamp(px(0.), layout.size.height),
+            left: (visible.left() - layout.left()).clamp(px(0.), layout.size.width),
+            bottom: (layout.bottom() - visible.bottom()).clamp(px(0.), layout.size.height),
+            right: (layout.right() - visible.right()).clamp(px(0.), layout.size.width),
+        }
+    }
+
     fn unobscured_bounds(&self) -> Bounds<Pixels> {
         let insets = self.platform_window.insets().effective();
         let viewport = self.viewport_size();
