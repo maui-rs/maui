@@ -9,6 +9,7 @@ on:
       - "!docs/astro.plugins.config.mjs"
       - "!docs/tsconfig.plugins.json"
       - "!docs/scripts/*_plugins.py"
+      - "!docs/deploy/plugins/**"
       - "!docs/tests/test_*plugins.py"
       - "!docs/tests/plugins*.test.mjs"
       - "!docs/tests/fixtures/plugins.json"

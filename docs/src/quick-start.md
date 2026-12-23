@@ -24,16 +24,16 @@ Click the blue button. Each click adds one to the count.
 
 ### Choose a project template {#templates}
 
-`maui new` and `maui create` are equivalent. Apps run from the project root. UI packages and plugins come with an app in `example/`.
+`maui new` and `maui create` are equivalent. Apps run from the project root. Libraries and plugins come with an app in `example/`.
 
-| Command                           | Project                                                  | Working directory        |
-| --------------------------------- | -------------------------------------------------------- | ------------------------ |
-| `maui new hello_maui`             | Counter app                                              | `cd hello_maui`          |
-| `maui new -e hello_maui`          | Blank app                                                | `cd hello_maui`          |
-| `maui new -t package my_controls` | [Reusable MAUI components](./extensions.md#ui-libraries) | `cd my_controls/example` |
-| `maui new -t plugin device_info`  | [Platform service plugin](./extensions.md)               | `cd device_info/example` |
+| Command                           | Project                                            | Working directory        |
+| --------------------------------- | -------------------------------------------------- | ------------------------ |
+| `maui new hello_maui`             | Counter app                                        | `cd hello_maui`          |
+| `maui new -e hello_maui`          | Blank app                                          | `cd hello_maui`          |
+| `maui new -t package my_controls` | [Reusable Rust library](./extensions.md#libraries) | `cd my_controls/example` |
+| `maui new -t plugin device_info`  | [Platform service plugin](./extensions.md)         | `cd device_info/example` |
 
-Run `maui run` from the indicated directory. The `-e` flag is short for `--empty` and only changes the initial view. Use `--no-example` to skip the app for a package or plugin. For a general Rust library, use `cargo new --lib`.
+Run `maui run` from the indicated directory. The `-e` flag is short for `--empty` and only changes the initial view. Use `--no-example` to skip the app for a package or plugin.
 
 ### Set the project name and choose a sample {#create-options}
 

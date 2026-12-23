@@ -1,0 +1,280 @@
+---
+import { ChartLine, Table2 } from "@lucide/astro";
+import type { Plugin } from "@plugins/plugins";
+import { formatDate, trendModel } from "@plugins/display";
+
+interface Props {
+  history: Plugin["downloadHistory"];
+  zh: boolean;
+}
+
+const { history, zh } = Astro.props;
+const {
+  points,
+  line,
+  area,
+  last,
+  total,
+  number,
+  period,
+  firstLabel,
+  lastLabel,
+} = trendModel(history, zh);
+const title = zh ? "下载量" : "Downloads";
+const chartLabel = zh ? "下载趋势" : "Download trend";
+const tableLabel = zh ? "每日下载量" : "Daily downloads";
+---
+
+<section
+  class="download-trend"
+  data-history={JSON.stringify(history)}
+  aria-labelledby="download-title"
+  data-pagefind-ignore
+>
+  <div class="trend-header">
+    <h2 id="download-title">{title}</h2>
+    <div
+      class="trend-switch glass-control"
+      role="radiogroup"
+      aria-label={title}
+    >
+      <span aria-hidden="true" class="glass-selection"></span>
+      <label title={chartLabel}>
+        <input
+          class="sr-only"
+          type="radio"
+          name="downloads-view"
+          value="chart"
+          aria-label={chartLabel}
+          checked
+        />
+        <ChartLine size={16} />
+      </label>
+      <label title={tableLabel}>
+        <input
+          class="sr-only"
+          type="radio"
+          name="downloads-view"
+          value="table"
+          aria-label={tableLabel}
+        />
+        <Table2 size={16} />
+      </label>
+    </div>
+  </div>
+  <figure class="trend-chart">
+    <figcaption>
+      <strong>{number.format(total)}</strong>
+      <span>{period}</span>
+    </figcaption>
+    <div class="trend-plot" class:list={{ single: !last }}>
+      <svg viewBox="0 0 300 80" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="trend-fill" x1="0" x2="0" y1="0" y2="1">
+            <stop stop-color="currentColor" stop-opacity="0.25" />
+            <stop offset="1" stop-color="currentColor" stop-opacity="0.015" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M0 76H300 M0 41H300 M0 6H300"
+          stroke="var(--line)"
+          stroke-dasharray="3 4"
+          fill="none"
+        />
+        <polygon points={area} fill="url(#trend-fill)" />
+        <polyline
+          points={line}
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linejoin="round"
+          stroke-linecap="round"
+          vector-effect="non-scaling-stroke"
+        />
+      </svg>
+      <span
+        class="trend-marker"
+        aria-hidden="true"
+        style={{
+          left: last ? "100%" : "50%",
+          top: points[last].y * 1.25 + "%",
+        }}
+      ></span>
+      <input
+        hidden
+        type="range"
+        min="0"
+        max={last}
+        value={last}
+        aria-label={tableLabel}
+      />
+    </div>
+    <div class="trend-axis" aria-hidden="true" hidden={!last}>
+      <span>{firstLabel}</span>
+      <span>{lastLabel}</span>
+    </div>
+  </figure>
+  <div class="trend-table" tabindex="0" role="region" aria-label={tableLabel}>
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">{zh ? "日期" : "Date"}</th>
+          <th scope="col">{title}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {points.toReversed().map(({ date, value }) => (
+          <tr>
+            <th scope="row">
+              <time datetime={date}>{formatDate(date, zh)}</time>
+            </th>
+            <td>{number.format(value)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<style>
+  .download-trend {
+    font-variant-numeric: tabular-nums;
+  }
+  .trend-header,
+  .trend-axis,
+  figcaption,
+  .trend-switch {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .trend-header h2 {
+    margin: 0;
+  }
+  .trend-switch {
+    position: relative;
+    border-radius: 99px;
+    padding: 3px;
+    color: var(--muted);
+  }
+  .trend-switch label,
+  .trend-switch .glass-selection {
+    width: 34px;
+    height: 26px;
+    border-radius: inherit;
+  }
+  .trend-switch label {
+    display: grid;
+    position: relative;
+    place-items: center;
+    cursor: pointer;
+  }
+  .trend-switch label:has(:checked) {
+    color: var(--accent);
+  }
+  .trend-switch label:has(:focus-visible) {
+    outline: 2px solid var(--accent);
+  }
+  .trend-switch .glass-selection {
+    position: absolute;
+    transition: transform 260ms var(--ease);
+  }
+  .trend-switch:has([value="table"]:checked) .glass-selection {
+    transform: translateX(100%);
+  }
+  .trend-table,
+  .download-trend:has([value="table"]:checked) figure {
+    display: none;
+  }
+  .download-trend:has([value="table"]:checked) .trend-table {
+    display: block;
+  }
+  .trend-table,
+  figure {
+    margin-top: 10px;
+    animation: trend-in 180ms var(--ease);
+  }
+  @keyframes trend-in {
+    from {
+      opacity: 0.3;
+      transform: translateY(3px);
+    }
+  }
+  figcaption,
+  .trend-axis {
+    font-size: 13px;
+    color: var(--muted);
+  }
+  figcaption {
+    gap: 10px;
+    justify-content: start;
+    align-items: baseline;
+  }
+  figcaption strong {
+    color: var(--ink);
+    font-size: 24px;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+  }
+  .trend-plot {
+    position: relative;
+    height: 80px;
+    color: var(--accent);
+    margin: 8px 4px 4px;
+  }
+  .trend-plot.single {
+    height: 54px;
+  }
+  .trend-plot svg,
+  .trend-plot input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+  }
+  .trend-plot input {
+    cursor: crosshair;
+    opacity: 0;
+  }
+  .trend-plot:has(:focus-visible) {
+    outline: 2px solid currentColor;
+    outline-offset: 4px;
+  }
+  .trend-marker {
+    position: absolute;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    border: 2px solid var(--paper);
+    background: currentColor;
+    box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 15%, transparent);
+  }
+  .trend-table {
+    max-height: 190px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    font-size: 14px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  th,
+  td {
+    font-weight: 450;
+    padding: 6px 0;
+    text-align: left;
+    border-bottom: 1px solid var(--line);
+  }
+  tr > :last-child {
+    text-align: right;
+  }
+  thead th {
+    color: var(--muted);
+    position: sticky;
+    top: 0;
+    background: var(--paper);
+  }
+</style>

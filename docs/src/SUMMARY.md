@@ -24,7 +24,7 @@ English · [简体中文](../zh/SUMMARY.md)
 - [Basic Configuration](./app/platform-projects.md)
 - [Material UI](./app/material-ui.md)
 - [Accessibility](./app/accessibility.md)
-- [Platform Plugins](./extensions.md)
+- [Rust Libraries and Platform Plugins](./extensions.md)
 - [Native Plugin Integration](./native-plugins.md)
 - [External Languages and FFI](./ffi.md)
 

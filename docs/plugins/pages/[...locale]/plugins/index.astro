@@ -7,6 +7,7 @@ import {
   platformLabel,
   platforms,
 } from "@plugins/plugins";
+import PluginTags from "@plugins/PluginTags.astro";
 import "@plugins/plugins.css";
 
 export function getStaticPaths() {
@@ -22,6 +23,7 @@ const title = t("Plugins", "插件");
 const description = t("MAUI plugins on crates.io", "crates.io 上的 MAUI 插件");
 const number = new Intl.NumberFormat(zh ? "zh-CN" : "en");
 const kinds = new Set(plugins.map((p) => p.kind));
+const categories = [...new Set(plugins.flatMap((p) => p.categories))].sort();
 const supported = new Set(plugins.flatMap((p) => p.platforms));
 const ids = [...new Set([...Object.keys(platforms), ...supported])].filter(
   (id) => supported.has(id),
@@ -58,11 +60,22 @@ const ids = [...new Set([...Object.keys(platforms), ...supported])].filter(
               hidden={kinds.size < 2}
             >
               <option value="">{t("All types", "全部类型")}</option>
-              {(["ui", "service"] as const)
+              {(["library", "service"] as const)
                 .filter((kind) => kinds.has(kind))
                 .map((kind) => (
                   <option value={kind}>{kindLabel(kind, zh)}</option>
                 ))}
+            </select>
+            <select
+              class="glass-control"
+              id="plugin-category"
+              aria-label={t("Category", "分类")}
+              hidden={!categories.length || plugins.length < 2}
+            >
+              <option value="">{t("All categories", "全部分类")}</option>
+              {categories.map((category) => (
+                <option value={category}>{category}</option>
+              ))}
             </select>
             <select
               class="glass-control"
@@ -95,6 +108,7 @@ const ids = [...new Set([...Object.keys(platforms), ...supported])].filter(
           {plugins.map((plugin) => (
             <li
               data-kind={plugin.kind}
+              data-categories={plugin.categories.join(" ")}
               data-platforms={plugin.platforms.join(" ")}
               data-name={plugin.name}
               data-published={plugin.published}
@@ -106,27 +120,24 @@ const ids = [...new Set([...Object.keys(platforms), ...supported])].filter(
                     <h2>{plugin.name}</h2>
                     <span>{plugin.version}</span>
                   </div>
-                  {plugin.description && <p>{plugin.description}</p>}
+                  <p hidden={!plugin.description}>{plugin.description}</p>
                   <div class="package-meta">
                     <time datetime={plugin.published}>
                       {formatDate(plugin.published, zh)}
                     </time>
-                    {plugin.publisher && <span>{plugin.publisher}</span>}
-                    {plugin.license && <span>{plugin.license}</span>}
+                    <span hidden={!plugin.publisher}>{plugin.publisher}</span>
+                    <span hidden={!plugin.license}>{plugin.license}</span>
                   </div>
-                  <div class="plugin-tags">
-                    <span>{kindLabel(plugin.kind, zh)}</span>
-                    {plugin.platforms.map((id) => (
-                      <span>{platformLabel(id, zh)}</span>
-                    ))}
-                  </div>
+                  <PluginTags {plugin} {zh} />
                 </div>
                 <div class="plugin-downloads">
                   <strong>{number.format(plugin.downloads)}</strong>
-                  {t(
-                    plugin.downloads === 1 ? "download" : "downloads",
-                    "次下载",
-                  )}
+                  <span>
+                    {t(
+                      plugin.downloads === 1 ? "download" : "downloads",
+                      "次下载",
+                    )}
+                  </span>
                 </div>
               </a>
             </li>
@@ -149,9 +160,12 @@ const ids = [...new Set([...Object.keys(platforms), ...supported])].filter(
 </BaseLayout>
 
 <script>
+  import { refreshCards } from "@plugins/live";
   const browser = document.querySelector<HTMLElement>("#plugin-browser");
   if (browser) {
     const kind = browser.querySelector<HTMLSelectElement>("#plugin-kind")!;
+    const category =
+      browser.querySelector<HTMLSelectElement>("#plugin-category")!;
     const platform =
       browser.querySelector<HTMLSelectElement>("#plugin-platform")!;
     const sort = browser.querySelector<HTMLSelectElement>("#plugin-sort")!;
@@ -160,21 +174,26 @@ const ids = [...new Set([...Object.keys(platforms), ...supported])].filter(
     const cards = Array.from(list.querySelectorAll("li"), (el) => ({
       el,
       platforms: el.dataset.platforms!.split(" "),
+      categories: el.dataset.categories!.split(" "),
     }));
     const params = new URLSearchParams(location.search);
-    kind.value = params.get("kind") || "";
-    if (!kind.value) kind.selectedIndex = 0;
-    platform.value = params.get("platform") || "";
-    sort.value = params.get("sort") || "downloads";
-    if (!sort.value) sort.selectedIndex = 0;
-    if (!platform.value) platform.selectedIndex = 0;
+    for (const [key, select] of Object.entries({
+      kind,
+      category,
+      platform,
+      sort,
+    })) {
+      select.value = params.get(key) || "";
+      if (select.selectedIndex === -1) select.selectedIndex = 0;
+    }
     function update() {
-      platform.disabled = kind.value === "ui";
+      platform.disabled = kind.value === "library";
       if (platform.disabled) platform.value = "";
       let n = 0;
-      for (const { el, platforms } of cards) {
+      for (const { el, platforms, categories } of cards) {
         el.hidden =
           (!!kind.value && el.dataset.kind !== kind.value) ||
+          (!!category.value && !categories.includes(category.value)) ||
           (!!platform.value && !platforms.includes(platform.value));
         if (!el.hidden) n++;
       }
@@ -187,6 +206,7 @@ const ids = [...new Set([...Object.keys(platforms), ...supported])].filter(
       const url = new URL(location.href);
       for (const [key, value] of [
         ["kind", kind.value],
+        ["category", category.value],
         ["platform", platform.value],
         ["sort", sort.value === "downloads" ? "" : sort.value],
       ]) {
@@ -206,9 +226,11 @@ const ids = [...new Set([...Object.keys(platforms), ...supported])].filter(
       update();
     }
     kind.onchange = update;
+    category.onchange = update;
     platform.onchange = update;
     sort.onchange = reorder;
     browser.querySelector<HTMLElement>(".plugin-controls")!.hidden = false;
     reorder();
+    refreshCards(list, reorder);
   }
 </script>

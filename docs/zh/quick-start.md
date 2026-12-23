@@ -24,16 +24,16 @@ maui run
 
 ### 选择项目模板 {#templates}
 
-`maui new` 和 `maui create` 等价。应用在根目录运行，组件库和插件在 `example/` 中运行示例。
+`maui new` 和 `maui create` 等价。应用在根目录运行，库和插件在 `example/` 中运行示例。
 
-| 命令                              | 创建内容                                             | 工作目录                 |
-| --------------------------------- | ---------------------------------------------------- | ------------------------ |
-| `maui new hello_maui`             | 计数器应用                                           | `cd hello_maui`          |
-| `maui new -e hello_maui`          | 空白应用                                             | `cd hello_maui`          |
-| `maui new -t package my_controls` | [可复用的 MAUI 组件库](./extensions.md#ui-libraries) | `cd my_controls/example` |
-| `maui new -t plugin device_info`  | [平台服务插件](./extensions.md)                      | `cd device_info/example` |
+| 命令                              | 创建内容                                      | 工作目录                 |
+| --------------------------------- | --------------------------------------------- | ------------------------ |
+| `maui new hello_maui`             | 计数器应用                                    | `cd hello_maui`          |
+| `maui new -e hello_maui`          | 空白应用                                      | `cd hello_maui`          |
+| `maui new -t package my_controls` | [可复用的 Rust 库](./extensions.md#libraries) | `cd my_controls/example` |
+| `maui new -t plugin device_info`  | [平台服务插件](./extensions.md)               | `cd device_info/example` |
 
-进入对应目录后执行 `maui run`。`-e` 是 `--empty` 的简写，只精简初始视图。组件库和插件可加 `--no-example` 跳过示例。普通 Rust 库用 `cargo new --lib` 创建。
+进入对应目录后执行 `maui run`。`-e` 是 `--empty` 的简写，只精简初始视图。库和插件可加 `--no-example` 跳过示例。
 
 ### 指定项目名称和示例 {#create-options}
 

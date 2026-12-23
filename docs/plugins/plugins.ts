@@ -2,17 +2,19 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 export interface Plugin {
-  kind: "ui" | "service";
+  kind: "library" | "service";
   name: string;
   version: string;
   published: string;
   description: string;
   downloads: number;
+  downloadHistory: { start: string; daily: number[] };
   platforms: string[];
-  sdk: string;
+  sdk: string | null;
   implements: string | null;
   providers: Record<string, string>;
   keywords: string[];
+  categories: string[];
   readme: string;
   publisher?: string | null;
   content?: {
@@ -37,6 +39,7 @@ export interface Plugin {
 }
 
 interface Catalog {
+  schema: number | null;
   updated: string | null;
   plugins: Plugin[];
 }
@@ -51,7 +54,7 @@ if (
   throw new Error("Missing plugin catalog. Run pnpm plugins:sync first.");
 export const catalog: Catalog = existsSync(path)
   ? JSON.parse(readFileSync(path, "utf8"))
-  : { updated: null, plugins: [] };
+  : { schema: null, updated: null, plugins: [] };
 
 const names = new Set<string>();
 for (const { name } of catalog.plugins) {
@@ -60,45 +63,13 @@ for (const { name } of catalog.plugins) {
   names.add(name);
 }
 
-export function kindLabel(kind: Plugin["kind"], zh: boolean) {
-  if (kind === "ui") return zh ? "UI 组件库" : "UI library";
-  return zh ? "平台插件" : "Platform plugin";
-}
-
-export const platforms = {
-  macos: "macOS",
-  windows: "Windows",
-  linux: "Linux",
-  freebsd: "FreeBSD",
-  ios: "iOS / iPadOS",
-  tvos: "tvOS",
-  watchos: "watchOS",
-  android: "Android",
-  ohos: "HarmonyOS",
-  web: "Web",
-  "mp-wechat": "WeChat Mini Program",
-} as const;
-
-export function platformLabel(platform: string, zh: boolean) {
-  if (zh && platform === "mp-wechat") return "微信小程序";
-  return Object.hasOwn(platforms, platform)
-    ? platforms[platform as keyof typeof platforms]
-    : platform;
-}
-
-export function externalLink(value: string | null) {
-  if (!value || !URL.canParse(value)) return;
-  const url = new URL(value);
-  if (url.protocol === "https:" && !url.username && !url.password)
-    return url.href;
-}
-
-export function formatDate(value: string, zh: boolean) {
-  return new Intl.DateTimeFormat(zh ? "zh-CN" : "en", {
-    dateStyle: "medium",
-    timeZone: "UTC",
-  }).format(new Date(value));
-}
+export {
+  externalLink,
+  formatDate,
+  kindLabel,
+  platformLabel,
+  platforms,
+} from "./display";
 
 export function packageLink(name: string, zh: boolean) {
   return names.has(name)

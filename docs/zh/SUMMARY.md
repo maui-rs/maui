@@ -24,7 +24,7 @@
 - [基础配置](./app/platform-projects.md)
 - [Material UI](./app/material-ui.md)
 - [无障碍](./app/accessibility.md)
-- [平台插件](./extensions.md)
+- [Rust 库与平台插件](./extensions.md)
 - [原生插件接入](./native-plugins.md)
 - [外部语言与 FFI](./ffi.md)
 
