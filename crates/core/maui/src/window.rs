@@ -7079,6 +7079,22 @@ impl Window {
         self.touch_prediction_enabled = enabled;
     }
 
+    /// During a touch drag start, reserve only drags along this axis.
+    /// Stop propagation without preventing the default. The first move beyond
+    /// touch slop is delivered as a drag if its dominant axis matches. Taps,
+    /// long presses and pans on the other axis keep their normal behavior.
+    pub fn claim_touch_drag_on_axis(&mut self, axis: crate::Axis) {
+        self.touch_gestures
+            .claim_touch_drag(crate::gestures::DragConstraint::Axis(axis));
+    }
+
+    /// Reserve a single drag direction during touch drag start. Movement in
+    /// the opposite direction remains available to the scroll container.
+    pub fn claim_touch_drag_in_direction(&mut self, direction: crate::DragDirection) {
+        self.touch_gestures
+            .claim_touch_drag(crate::gestures::DragConstraint::Direction(direction));
+    }
+
     /// Runs the portable gesture recognizer over a raw touch event and
     /// dispatches whatever it resolves (scroll steps, synthesized taps)
     /// through the ordinary mouse-event path.
@@ -7087,7 +7103,9 @@ impl Window {
         if !self.touch_prediction_enabled {
             event.predicted_position = None;
         }
-        let recognized_gestures = self.touch_gestures.handle_event(&event);
+        let recognized_gestures = self
+            .touch_gestures
+            .handle_event_at(&event, cx.background_executor().now());
         if event.phase == crate::TouchPhase::Started
             && let Some(touch_drag) = self.touch_gestures.offer_touch_drag(event.id)
         {
@@ -7181,10 +7199,11 @@ impl Window {
 
     fn schedule_long_press_timer(&mut self, cx: &mut App) {
         self.long_press_timer.take();
-        let Some((touch_id, duration)) = self.touch_gestures.pending_long_press() else {
+        let Some((touch_id, deadline)) = self.touch_gestures.pending_long_press() else {
             return;
         };
         self.long_press_timer = Some(self.spawn(cx, async move |cx| {
+            let duration = deadline.saturating_duration_since(cx.background_executor.now());
             cx.background_executor.timer(duration).await;
             cx.update(move |window, cx| {
                 window.long_press_timer.take();
@@ -7204,7 +7223,10 @@ impl Window {
 
     fn schedule_touch_momentum_tick(&mut self) {
         self.on_next_frame(|window, cx| {
-            if let Some(gesture) = window.touch_gestures.tick_momentum() {
+            if let Some(gesture) = window
+                .touch_gestures
+                .tick_momentum_at(cx.background_executor().now())
+            {
                 window.dispatch_recognized_touch_gesture(gesture, cx);
             }
             if window.touch_gestures.has_momentum() {
