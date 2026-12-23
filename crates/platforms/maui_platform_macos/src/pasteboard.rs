@@ -30,7 +30,7 @@ const BUILTIN_IMAGE_TYPES: [(ImageFormat, &str); 9] = [
     (ImageFormat::PNM, "public.pbm"),
 ];
 
-const PRIVATE_IMAGE_TYPE_PREFIX: &str = "dev.maui.image.";
+const PRIVATE_IMAGE_TYPE_PREFIX: &str = "rs.maui.image.";
 
 pub(crate) struct Pasteboard {
     inner: Retained<NSPasteboard>,
@@ -56,8 +56,8 @@ impl Pasteboard {
         // outlive the autorelease pool in which it was created.
         Self {
             inner,
-            text_hash_type: NSString::from_str("dev.maui.text-hash"),
-            metadata_type: NSString::from_str("dev.maui.metadata"),
+            text_hash_type: NSString::from_str("rs.maui.text-hash"),
+            metadata_type: NSString::from_str("rs.maui.metadata"),
         }
     }
 
@@ -434,11 +434,11 @@ mod tests {
 
         assert_eq!(
             pasteboard.board.text_hash_type.to_string(),
-            "dev.maui.text-hash"
+            "rs.maui.text-hash"
         );
         assert_eq!(
             pasteboard.board.metadata_type.to_string(),
-            "dev.maui.metadata"
+            "rs.maui.metadata"
         );
 
         let item = ClipboardItem {
