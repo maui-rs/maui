@@ -13,7 +13,7 @@ description: 查找各平台的配置文件，修改窗口、图标、权限和�
 
 ## 添加平台或补回文件 {#init}
 
-在应用根目录先预览，再执行。命令会更新 `Cargo.toml` 的平台列表，补齐缺失文件，保留已有文件。误删的文件会恢复为模板默认值，之前的修改请从版本控制找回。
+在应用根目录先预览，再执行。`maui platform init` 只补齐缺失文件。若 `Cargo.toml` 已有 `platforms` 列表，命令会追加新平台。省略该字段时，应用始终允许构建所有平台。误删的文件会恢复为模板默认值，之前的修改请从版本控制找回。
 
 ```sh
 maui platform init ios,android --dry-run
@@ -31,7 +31,7 @@ maui new pocket_notes --org com.example
 
 Android 和 HarmonyOS 使用 `com.example.pocket_notes`，Apple 平台和 Windows MSIX 使用 `com.example.pocket-notes`。`maui platform init` 从 `Cargo.toml` 读取 `org`，只补齐缺少的文件。已有项目可用 `identifier` 更改打包标识。
 
-在现有 `[package.metadata.maui]` 中按需添加 `name` 和 `identifier`，保留已有的 `platforms` 和 `icon`。平台专用值优先。未设置时保留原生文件中的值。
+在现有 `[package.metadata.maui]` 中按需添加 `name` 和 `identifier`，保留其他已有字段。平台专用值优先。未设置时保留原生文件中的值。
 
 ```toml
 [package.metadata.maui]

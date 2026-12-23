@@ -144,14 +144,7 @@ fn rejects_invalid_options_and_names_before_writing() {
         vec!["new", "bad", "-t", "package", "--empty"],
         vec!["new", "bad", "-t", "package", "--native"],
         vec!["new", "bad", "-t", "package", "--federated"],
-        vec![
-            "new",
-            "bad",
-            "-t",
-            "package",
-            "--no-example",
-            "--platforms=ios",
-        ],
+        vec!["new", "bad", "-t", "package", "--platforms=ios,ios"],
         vec!["new", "bad", "--no-example"],
         vec!["new", "bad", "--org", "plain"],
         vec!["new", "bad", "--org", "com.42team"],
@@ -342,6 +335,7 @@ fn apps_keep_platform_sources_and_defaults_in_one_place() {
             .any(|p| p["name"] == "ohos.permission.INTERNET")
     );
     let settings = &config["package"]["metadata"]["maui"];
+    assert!(settings.get("platforms").is_none());
     assert_eq!(settings["window"]["width"].as_integer(), Some(500));
     assert!(app.join(settings["icon"].as_str().unwrap()).is_file());
     assert!(
@@ -481,6 +475,14 @@ fn libraries_get_a_standalone_app_that_consumes_the_parent_crate() {
             assert!(app.join(path).join("Cargo.toml").is_file(), "{path}");
         }
         let metadata = &lib["package"]["metadata"]["maui"];
+        assert_eq!(
+            metadata["platforms"],
+            example["package"]["metadata"]["maui"]["platforms"]
+        );
+        assert_eq!(
+            metadata["platforms"].as_array().unwrap(),
+            &[toml::Value::from("android"), toml::Value::from("mp-wechat")]
+        );
         assert!(example["package"].get("keywords").is_none());
         assert!(example["package"]["metadata"]["maui"].get("kind").is_none());
         for args in [&["platform", "init", "ios"][..], &["build", "ios"]] {
@@ -492,7 +494,8 @@ fn libraries_get_a_standalone_app_that_consumes_the_parent_crate() {
             );
         }
         if kind == "package" {
-            assert!(metadata.as_table().unwrap().is_empty());
+            assert!(metadata.get("plugin").is_none());
+            assert!(metadata.get("org").is_none());
             assert_eq!(
                 lib["package"]["keywords"].as_array().unwrap(),
                 &[toml::Value::String("maui".into())]
@@ -506,7 +509,19 @@ fn libraries_get_a_standalone_app_that_consumes_the_parent_crate() {
         } else {
             assert!(lib["package"].get("keywords").is_none());
             assert!(metadata.get("kind").is_none());
-            assert!(metadata.get("plugin").is_some());
+            assert!(metadata["plugin"].get("platforms").is_none());
+            if extra.contains(&"--federated") {
+                for target in ["android", "mp-wechat"] {
+                    let provider = manifest(&root.join("platforms").join(target));
+                    let config = &provider["package"]["metadata"]["maui"];
+                    assert_eq!(
+                        config["platforms"].as_array().unwrap(),
+                        &[toml::Value::from(target)]
+                    );
+                    assert_eq!(config["plugin"]["implements"].as_str(), Some(name));
+                    assert!(config["plugin"].get("platforms").is_none());
+                }
+            }
             let plan = maui(&root, &["publish", "--plan"]);
             assert!(!String::from_utf8_lossy(&plan.stdout).contains("_example"));
             success(plan);
@@ -529,6 +544,45 @@ fn libraries_get_a_standalone_app_that_consumes_the_parent_crate() {
 }
 
 #[test]
+fn examples_default_to_all_platforms_without_pinning_the_list() {
+    use clap::ValueEnum;
+    let tmp = tempfile::tempdir().unwrap();
+    let targets = maui_build::Platform::value_variants();
+    for kind in ["package", "plugin"] {
+        let name = format!("demo_{kind}");
+        success(maui(tmp.path(), &["create", "-t", kind, &name]));
+        let root = tmp.path().join(name);
+        let example = root.join("example");
+        let manifest = |dir: &Path| {
+            fs::read_to_string(dir.join("Cargo.toml"))
+                .unwrap()
+                .parse::<toml::Table>()
+                .unwrap()
+        };
+        let parent = manifest(&root);
+        let settings = &parent["package"]["metadata"]["maui"];
+        if kind == "plugin" {
+            let expected: Vec<_> = targets
+                .iter()
+                .map(|p| toml::Value::from(p.name()))
+                .collect();
+            assert_eq!(settings["platforms"].as_array().unwrap(), &expected);
+        } else {
+            assert!(settings.get("platforms").is_none());
+        }
+        let app = manifest(&example);
+        assert!(
+            app["package"]["metadata"]["maui"]
+                .get("platforms")
+                .is_none()
+        );
+        for platform in targets {
+            assert!(example.join("platforms").join(platform.name()).is_dir());
+        }
+    }
+}
+
+#[test]
 fn example_generation_can_be_skipped_without_changing_the_library() {
     let tmp = tempfile::tempdir().unwrap();
     for kind in ["package", "plugin"] {
@@ -538,10 +592,55 @@ fn example_generation_can_be_skipped_without_changing_the_library() {
             &["new", "-t", kind, "--no-example", &name],
         ));
         let dir = tmp.path().join(name);
+        let manifest = fs::read_to_string(dir.join("Cargo.toml"))
+            .unwrap()
+            .parse::<toml::Table>()
+            .unwrap();
+        let metadata = &manifest["package"]["metadata"]["maui"];
+        if kind == "package" {
+            assert!(metadata.as_table().unwrap().is_empty());
+        } else {
+            assert!(metadata["plugin"].is_table());
+            assert_eq!(
+                metadata["platforms"].as_array().unwrap().len(),
+                <maui_build::Platform as clap::ValueEnum>::value_variants().len()
+            );
+        }
         assert!(dir.join("src/lib.rs").is_file());
         assert!(!dir.join("example").exists());
         assert!(dir.join(".gitignore").is_file());
     }
+}
+
+#[test]
+fn a_library_can_declare_platforms_without_an_example_or_service() {
+    let tmp = tempfile::tempdir().unwrap();
+    success(maui(
+        tmp.path(),
+        &[
+            "new",
+            "-t",
+            "package",
+            "controls",
+            "--no-example",
+            "--platforms=web",
+        ],
+    ));
+    let dir = tmp.path().join("controls");
+    assert!(!dir.join("example").exists());
+    let manifest = fs::read_to_string(dir.join("Cargo.toml"))
+        .unwrap()
+        .parse::<toml::Table>()
+        .unwrap();
+    let metadata = &manifest["package"]["metadata"]["maui"];
+    assert_eq!(
+        metadata["platforms"].as_array().unwrap(),
+        &[toml::Value::from("web")]
+    );
+    assert!(metadata.get("plugin").is_none());
+    assert!(manifest["dependencies"].get("maui_plugin").is_none());
+    assert!(!maui(&dir, &["platform", "init", "web"]).status.success());
+    assert!(!dir.join("platforms").exists());
 }
 
 fn check_gitignore(root: &Path, ignored: &[&str], included: &[&str]) {
@@ -771,8 +870,12 @@ fn library_descriptions_and_example_organization_stay_separate() {
         );
         assert_eq!(manifest["package"]["name"].as_str(), Some(name.as_str()));
         let settings = &manifest["package"]["metadata"]["maui"];
+        assert_eq!(
+            settings["platforms"].as_array().unwrap(),
+            &[toml::Value::from("ios")]
+        );
         if kind == "package" {
-            assert!(settings.as_table().unwrap().is_empty());
+            assert!(settings.get("org").is_none());
         } else {
             assert_eq!(settings["org"].as_str(), Some("dev.notes"));
         }

@@ -1,3 +1,8 @@
+## 0.9.8
+
+- All project types now use `package.metadata.maui.platforms` to declare supported platforms.
+- New apps, libraries and example apps omit `platforms` by default and support all platforms.
+
 ## 0.9.7
 
 - The `package` template now includes the `maui` keyword by default.

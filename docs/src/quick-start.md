@@ -42,7 +42,9 @@ maui new --list-samples
 maui new notes --org com.example --name pocket_notes --description "Quick notes" --platforms android,ios -s uniform_list
 ```
 
-`--name` (`--project-name`) sets the Rust crate name. `--description` sets the package description. `--org` sets the [native app ID prefix](./app/platform-projects.md#identity). Both `--platform` and `--platforms` accept a comma-separated list.
+`--name` (`--project-name`) sets the Rust crate name. `--description` sets the package description. `--org` sets the [native app ID prefix](./app/platform-projects.md#identity).
+
+Projects target all platforms by default. Apps, libraries and example apps omit `platforms`. Platform plugins list each target they implement. Use `--platforms` (or `--platform`) to select a comma-separated list of targets for the project and its example.
 
 Choose `counter`, `hello_world` or `uniform_list` with `-s` (`--sample`). The CLI bundles these samples for offline use. Use either `--empty` or `--sample`.
 

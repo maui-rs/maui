@@ -171,6 +171,25 @@ fn init_adds_missing_platform_gitignores_without_rewriting_existing_rules() {
 }
 
 #[test]
+fn restoring_one_host_keeps_default_platforms_unrestricted() {
+    let temp = tempfile::tempdir().unwrap();
+    ok(temp.path(), &["new", "notes"]);
+    let app = temp.path().join("notes");
+    let manifest = app.join("Cargo.toml");
+    let before = fs::read_to_string(&manifest).unwrap();
+    assert!(
+        before.parse::<toml::Table>().unwrap()["package"]["metadata"]["maui"]
+            .get("platforms")
+            .is_none()
+    );
+    let plist = app.join("platforms/ios/Info.plist");
+    fs::remove_file(&plist).unwrap();
+    ok(&app, &["platform", "init", "ios"]);
+    assert!(plist.is_file());
+    assert_eq!(fs::read_to_string(&manifest).unwrap(), before);
+}
+
+#[test]
 fn init_restores_only_missing_files_and_preserves_dependencies() {
     let temp = tempfile::tempdir().unwrap();
     ok(temp.path(), &["new", "demo", "--platforms", "ios"]);

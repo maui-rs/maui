@@ -193,8 +193,7 @@ pub(super) fn files(
     org: &Organization,
 ) -> Result<Library> {
     let ident = package.0.replace('-', "_");
-    let names = platforms.iter().map(|p| p.name()).collect::<Vec<_>>();
-    let mut metadata = format!("\n[package.metadata.maui.plugin]\nplatforms = {names:?}\n");
+    let mut metadata = String::from("\n[package.metadata.maui.plugin]\n");
     let mut dependencies = String::new();
     let mut workspace = String::from("[workspace]\n");
     let mut modules = String::new();
@@ -217,8 +216,8 @@ pub(super) fn files(
             ));
         }
         let lib = service(INTERFACE, &modules);
-        dependencies.push_str(&metadata);
         return Ok(Library {
+            metadata,
             dependencies,
             lib,
             workspace,
@@ -263,7 +262,7 @@ pub(super) fn files(
             "\n[package.metadata.maui.plugin.{name}]\ndefault-package = {provider:?}\n"
         ));
         let mut child = format!(
-            "\n[package.metadata.maui]\norg = \"{org}\"\n\n[package.metadata.maui.plugin]\nimplements = {:?}\nplatforms = [{name:?}]\n",
+            "\n[package.metadata.maui]\norg = \"{org}\"\nplatforms = [{name:?}]\n\n[package.metadata.maui.plugin]\nimplements = {:?}\n",
             package.0
         );
         fs::create_dir_all(&dir)?;
@@ -286,10 +285,9 @@ pub(super) fn files(
     let lib = format!(
         "{interface}\n\ncfg_select! {{\n{modules}    _ => {{\n        pub fn register(_: &mut maui_plugin::Services) -> Result<(), &'static str> {{\n            Err(\"no default implementation for this target\")\n        }}\n    }}\n}}\n"
     );
-    dependencies.push_str(&format!(
-        "\n[features]\ndefault = {defaults:?}\n{features}{metadata}"
-    ));
+    dependencies.push_str(&format!("\n[features]\ndefault = {defaults:?}\n{features}"));
     Ok(Library {
+        metadata,
         dependencies,
         lib,
         workspace,

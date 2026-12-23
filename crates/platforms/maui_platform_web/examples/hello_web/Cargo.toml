@@ -54,10 +54,10 @@ path = "waker_lifecycle_test.rs"
 [dependencies]
 anyhow = "1"
 futures = "0.3"
-maui = { path = "../../../../core/maui", version = ">=0.9.7" }
-maui_platform = { path = "../../../maui_platform", version = ">=0.9.7", features = ["multithreaded"] }
-maui_foundation = { path = "../../../../foundation/maui_foundation", version = ">=0.9.7", features = ["collections", "diagnostics"] }
-maui_platform_web = { path = "../..", version = ">=0.9.7" }
+maui = { path = "../../../../core/maui", version = ">=0.9.8" }
+maui_platform = { path = "../../../maui_platform", version = ">=0.9.8", features = ["multithreaded"] }
+maui_foundation = { path = "../../../../foundation/maui_foundation", version = ">=0.9.8", features = ["collections", "diagnostics"] }
+maui_platform_web = { path = "../..", version = ">=0.9.8" }
 log = "0.4"
 unicode-segmentation = "1"
 wasm-bindgen = "0.2"

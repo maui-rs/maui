@@ -23,7 +23,7 @@ maui run
 cd ..
 ```
 
-`example/` 是独立的 MAUI 应用，直接依赖本地插件。它与插件使用相同的平台列表，单独维护 `Cargo.lock`，不会随插件发布。可加 `--no-example` 跳过生成。
+`example/` 是独立的 MAUI 应用，直接依赖本地插件。它与插件支持相同的平台，单独维护 `Cargo.lock`，不会随插件发布。可加 `--no-example` 跳过生成。
 
 默认生成所有平台的 Rust 实现。用 `--platforms=ios,android,ohos` 限定范围。iOS 和 iPadOS 共用 `ios`。Apple TV 和 Apple Watch 分别使用 `tvos` 和 `watchos`。HarmonyOS 手机、平板、PC 和智能手表共用 `ohos`。微信小程序还会生成 TypeScript 适配器。接入原生能力请看[原生插件接入](./native-plugins.md)。
 
@@ -47,14 +47,16 @@ if let Some(info) = cx.service::<dyn device_info::DeviceInfo>() {
 
 ## 插件声明与注册 {#declaration}
 
-模板已生成所需配置。把现有 Rust 库改成插件时，在 `Cargo.toml` 中声明支持的平台，并直接依赖 `maui_plugin`。仅添加依赖不会触发插件注册。
+应用和普通库可省略 `[package.metadata.maui]` 下的 `platforms`，默认支持所有平台。平台插件必须在此列出至少一个平台，直接依赖 `maui_plugin`，并用 `[package.metadata.maui.plugin]` 标记需要注册的服务。没有额外配置时也要保留这个表。
 
 ```toml
 [dependencies]
 maui_plugin = ">=0.9.4"
 
-[package.metadata.maui.plugin]
+[package.metadata.maui]
 platforms = ["android", "ios", "ohos"]
+
+[package.metadata.maui.plugin]
 ```
 
 插件只需声明用到的 SDK 最低版本。调用框架 API 时再依赖 `maui`。
@@ -157,7 +159,16 @@ keywords = ["maui"]
 - **Rust 库**直接依赖 `maui` 或包含完整的 `maui` 关键词即可。状态管理库、C 语言绑定等通用库只需添加关键词，元数据表可以留空。
 - **平台插件**需要填写[插件声明](#declaration)并直接依赖 `maui_plugin`。
 
-依赖只统计非可选的运行时依赖。官网按 Cargo 的[分类](https://crates.io/category_slugs)提供筛选，例如组件库可在 `[package]` 中填写 `categories = ["gui"]`。
+依赖只统计非可选的运行时依赖。官网将 Cargo 的[分类](https://crates.io/category_slugs)和关键词合并在一起筛选。组件库可在 `[package]` 中填写 `categories = ["gui"]`。
+
+普通库未声明平台时，官网默认按全平台展示。若库只支持部分平台，用 `maui new -t package my_controls --platforms=android,ios` 创建，或在已有 `Cargo.toml` 中设置以下字段。
+
+```toml
+[package.metadata.maui]
+platforms = ["android", "ios"]
+```
+
+普通库无需声明 `plugin` 或依赖 `maui_plugin`。`platforms` 不会改变 Cargo 的依赖解析。若只想在指定平台引入这个库，可在应用中执行 `maui add my_controls --platforms=android,ios`。
 
 发布模板生成的库前，补齐描述和许可证，将 `publish` 设为 `true`，再执行 `cargo publish`。
 
