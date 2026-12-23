@@ -6,6 +6,7 @@ import {
   catalog,
   externalLink,
   formatDate,
+  kindLabel,
   platformLabel,
   type Plugin,
 } from "@plugins/plugins";
@@ -24,6 +25,7 @@ interface Props {
   plugin: Plugin;
 }
 const { plugin } = Astro.props;
+const ui = plugin.kind === "ui";
 const zh = Astro.params.locale === "zh";
 const t = (en: string, cn: string) => (zh ? cn : en);
 const base = zh ? "/zh/plugins/" : "/plugins/";
@@ -68,6 +70,7 @@ const downloads = new Intl.NumberFormat(zh ? "zh-CN" : "en").format(
       </div>
       {plugin.description && <p>{plugin.description}</p>}
       <div class="plugin-tags">
+        <span>{kindLabel(plugin.kind, zh)}</span>
         {plugin.platforms.map((platform) => (
           <span>{platformLabel(platform, zh)}</span>
         ))}
@@ -110,9 +113,15 @@ const downloads = new Intl.NumberFormat(zh ? "zh-CN" : "en").format(
             )}
           </p>
           <pre data-language="toml"><code>{`[dependencies]\n${plugin.name} = "${plugin.version}"`}</code></pre>
-          <a href={docs + "extensions/#services"}>
-            {t("Use a plugin from Rust", "在 Rust 中调用插件")}
-          </a>
+          {ui ? (
+            <a href={docs + "extensions/#ui-libraries"}>
+              {t("Use a UI library", "使用 UI 组件库")}
+            </a>
+          ) : (
+            <a href={docs + "extensions/#services"}>
+              {t("Use a plugin from Rust", "在 Rust 中调用插件")}
+            </a>
+          )}
         </section>
         <section id="versions" class="article-body package-panel">
           <h2>{t("Recent releases", "最近版本")}</h2>
@@ -151,7 +160,7 @@ const downloads = new Intl.NumberFormat(zh ? "zh-CN" : "en").format(
         </div>
         <dl>
           <div>
-            <dt>maui_plugin</dt>
+            <dt>{ui ? "maui" : "maui_plugin"}</dt>
             <dd>{plugin.sdk}</dd>
           </div>
           {plugin.rust && (

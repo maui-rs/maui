@@ -2,6 +2,7 @@
   "updated": "2026-10-01T12:00:00Z",
   "plugins": [
     {
+      "kind": "service",
       "platforms": [
         "ios",
         "android",
@@ -35,6 +36,31 @@
       "license": "MIT",
       "rust": "1.95",
       "repository": "https://example.org",
+      "homepage": null,
+      "documentation": null
+    },
+    {
+      "kind": "ui",
+      "platforms": [],
+      "sdk": ">=0.9.6",
+      "implements": null,
+      "providers": {},
+      "keywords": [],
+      "readme": "# Demo controls\n\nReusable buttons for MAUI.",
+      "versions": [
+        {
+          "number": "0.1.0",
+          "date": "2026-10-02"
+        }
+      ],
+      "name": "demo_controls",
+      "version": "0.1.0",
+      "downloads": 24,
+      "published": "2026-10-02",
+      "description": "Reusable buttons",
+      "license": "MIT",
+      "rust": null,
+      "repository": null,
       "homepage": null,
       "documentation": null
     }

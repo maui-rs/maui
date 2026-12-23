@@ -321,8 +321,10 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .plugin-controls {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    flex-wrap: wrap;
+  }
+  .plugin-controls select {
+    flex: 1 1 125px;
   }
 }
 @media (max-width: 620px) {

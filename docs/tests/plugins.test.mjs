@@ -45,12 +45,37 @@ test("publishes just plugin pages, assets, package metadata and bilingual search
       catalog.plugins.map(({ name }) => path + name + "/"),
     );
     assert.equal(listing.includes('class="empty-plugins"'), !dirs.length);
-    for (const [, href] of cards) {
+    if (cards.length) assert.match(listing, /id="plugin-kind"/);
+    for (const [i, [, href]] of cards.entries()) {
       assert.ok(href.startsWith(path));
       const page = await readFile(
         new URL("." + href + "index.html", dist),
         "utf8",
       );
+      const { kind, name } = catalog.plugins[i];
+      const ui = kind === "ui";
+      const label = ui
+        ? lang === "zh"
+          ? "UI 组件库"
+          : "UI library"
+        : lang === "zh"
+          ? "平台插件"
+          : "Platform plugin";
+      assert.ok(listing.includes('data-kind="' + kind + '"'));
+      assert.ok(listing.includes(label));
+      assert.ok(page.includes(label));
+      assert.ok(page.includes("maui add " + name));
+      assert.ok(
+        page.includes("<dt>" + (ui ? "maui" : "maui_plugin") + "</dt>"),
+      );
+      assert.ok(
+        page.includes("extensions/#" + (ui ? "ui-libraries" : "services")),
+      );
+      if (ui)
+        assert.doesNotMatch(
+          page,
+          /<dt>maui_plugin<\/dt>|extensions\/#services/,
+        );
       assert.match(page, /data-pagefind-filter="section:plugins"/);
       assert.ok(
         page.includes('href="' + other + href.slice(path.length) + '"'),
