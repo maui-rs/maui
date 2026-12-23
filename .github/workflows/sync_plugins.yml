@@ -11,6 +11,7 @@ on:
       - "docs/astro.plugins.config.mjs"
       - "docs/tsconfig*.json"
       - "docs/scripts/*_plugins.py"
+      - "docs/scripts/plugin-platforms.json"
       - "docs/scripts/local-plugins.mjs"
       - "docs/scripts/preview.mjs"
       - "docs/deploy/plugins/**"
@@ -80,9 +81,9 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: docs/.plugins
-          key: maui-catalog-${{ hashFiles('docs/scripts/sync_plugins.py') }}-${{ github.run_id }}
+          key: maui-catalog-${{ hashFiles('docs/scripts/sync_plugins.py', 'docs/scripts/plugin-platforms.json') }}-${{ github.run_id }}
           restore-keys: |
-            maui-catalog-${{ hashFiles('docs/scripts/sync_plugins.py') }}-
+            maui-catalog-${{ hashFiles('docs/scripts/sync_plugins.py', 'docs/scripts/plugin-platforms.json') }}-
       - name: Build the live catalog
         if: github.repository == 'maui-rs/maui' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:

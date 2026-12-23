@@ -17,7 +17,8 @@ from urllib.request import Request, urlopen
 SERVICE_SDK = "maui_plugin"
 MAUI_SDK = "maui"
 FRAMEWORK_REPO = "https://github.com/maui-rs/maui"
-CATALOG_SCHEMA = 5
+CATALOG_SCHEMA = 6
+PLATFORMS = frozenset(json.loads(Path(__file__).with_name("plugin-platforms.json").read_bytes()))
 DOWNLOAD_DAYS = 90
 API = "https://crates.io/api/v1/crates"
 DATA = Path(__file__).resolve().parents[1] / ".plugins"
@@ -263,22 +264,32 @@ def read_plugin(data, name, num):
             return None
         keywords = list(dict.fromkeys(package.get("keywords", [])))
         dependencies = list(runtime_dependencies(manifest))
+        platforms = maui.get("platforms", [])
+        if "platforms" in maui and (
+            not isinstance(platforms, list) or not platforms
+            or not all(isinstance(p, str) and p in PLATFORMS for p in platforms)
+            or len(set(platforms)) != len(platforms)
+        ):
+            return None
         if "plugin" in maui:
-            # A service can also use MAUI views. Its platform contract takes precedence.
-            kind = "service"
+            # An empty table registers a Rust service with no per-platform options.
             plugin = maui["plugin"]
-            platforms = plugin.get("platforms") if isinstance(plugin, dict) else None
-            if not isinstance(platforms, list) or not platforms:
+            if not platforms or not isinstance(plugin, dict):
                 return None
-            if not all(isinstance(p, str) and re.fullmatch("[a-z][a-z0-9-]{0,39}", p) for p in platforms):
+            if set(plugin) - {"implements", "api-package", *platforms}:
                 return None
+            if any(not isinstance(plugin[p], dict) for p in platforms if p in plugin):
+                return None
+            kind = "service"
             sdk_name = SERVICE_SDK
         else:
-            if "platforms" in maui:
-                return None  # An application can ship a library target for mobile hosts.
+            # Published manifests have explicit binary targets. Unnormalized ones
+            # can also use Cargo's default executable alongside the mobile library.
+            main = package.get("autobins", True) and f"{name}-{num}/src/main.rs" in files
+            if "maui" in metadata and (manifest.get("bin") or main):
+                return None
             kind = "library"
             plugin = {}
-            platforms = []
             sdk_name = MAUI_SDK
         sdk = next((spec.get("version") for dep, spec in dependencies
                     if dep == sdk_name and not spec.get("optional")), None)
@@ -306,7 +317,7 @@ def read_plugin(data, name, num):
                 providers[platform] = config["default-package"]
         return {
             "kind": kind,
-            "platforms": list(dict.fromkeys(platforms)),
+            "platforms": platforms,
             "sdk": sdk,
             "implements": plugin.get("implements") if isinstance(plugin.get("implements"), str) else None,
             "providers": providers,

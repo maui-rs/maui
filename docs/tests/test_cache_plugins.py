@@ -23,6 +23,8 @@ class PluginCacheTests(unittest.TestCase):
         self.now = 1782864000  # 2026-07-01 UTC
         self.registry = Mock()
         self.data = dict(name="phone_info", version="1.0.0", downloads=1, publisher="user",
+                         kind="service",
+                         categories=["os"], keywords=["device"], platforms=["ios"],
                          description="First", license="MIT", published="2025-10-01",
                          readme="# First", content={}, versions=[], downloadHistory={})
         self.catalog = dict(schema=index.CATALOG_SCHEMA, updated="2026-07-01T00:00:00Z",
@@ -48,15 +50,19 @@ class PluginCacheTests(unittest.TestCase):
         self.assertEqual(self.get(), ("200 OK", self.data))
         self.registry.refresh.assert_not_called()
         self.now += 1
-        current = dict(self.data, downloads=20, version="1.1.0", readme="# New release")
+        current = dict(self.data, downloads=20, version="1.1.0", platforms=["web"], readme="# New release")
         self.registry.refresh.return_value = current
         self.assertEqual(self.get(query="version=1.0.0")[1], current)
-        self.assertNotIn("content", self.get(query="version=1.1.0")[1])
+        compact = self.get(query="version=1.1.0")[1]
+        self.assertNotIn("content", compact)
+        self.assertEqual(set(compact), {"name", "version", "downloadHistory", "versions"})
         self.start()
         self.assertEqual(self.get()[1], current)
         cards = self.get("/plugin-api/catalog.json")[1]
         self.assertEqual(cards[0]["downloads"], 20)
         self.assertNotIn("readme", cards[0])
+        for key in ("kind", "categories", "keywords", "platforms"):
+            self.assertEqual(cards[0][key], current[key])
         self.registry.refresh.assert_called_once()
         self.now += api.FRESH
         self.registry.refresh.side_effect = TimeoutError()

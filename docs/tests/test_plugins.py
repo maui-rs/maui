@@ -23,7 +23,7 @@ readme = "docs/README.md"
 """
     if plugin:
         manifest += """
-[package.metadata.maui.plugin]
+[package.metadata.maui]
 platforms = ["ios","ohos","mp-wechat"]
 [package.metadata.maui.plugin.ios]
 default-package = "phone_ios"
@@ -184,13 +184,51 @@ categories = ["external-ffi-bindings", "external-ffi-bindings"]
             self.assertEqual(entry["categories"], ["external-ffi-bindings"])
             self.assertEqual(entry["keywords"], ["maui", "ffi"])
 
+    def test_one_platform_list_for_libraries_and_services(self):
+        for dependency, marker, kind in [
+            ('[dependencies]\nmaui = "1"', '', "library"),
+            ('keywords = ["maui"]', '', "library"),
+            ('[dependencies]\nmaui_plugin = "1"', '[package.metadata.maui.plugin]', "service"),
+            ('[dependencies]\nmaui_plugin = "1"\nmaui = "1"', '[package.metadata.maui.plugin.ios]', "service"),
+        ]:
+            base = dependency + "\n[package.metadata.maui]\n"
+            with self.subTest(kind=kind, marker=marker):
+                data = package("widgets", base + 'platforms = ["ios", "web"]\n' + marker, plugin=False)
+                entry = index.read_plugin(data, "widgets", "1.0.0")
+                self.assertEqual((entry["kind"], entry["platforms"]), (kind, ["ios", "web"]))
+            for invalid in ('[]', '["weeb"]', '["ios", "ios"]', '[{}]', '"ios"'):
+                with self.subTest(kind=kind, invalid=invalid):
+                    data = package("widgets", base + f"platforms = {invalid}\n" + marker, plugin=False)
+                    self.assertIsNone(index.read_plugin(data, "widgets", "1.0.0"))
+
+    def test_service_needs_a_top_level_platform_list_and_matching_options(self):
+        for settings in [
+            '[package.metadata.maui.plugin]',
+            '[package.metadata.maui.plugin]\nplatforms = ["ios"]',
+            'platforms = ["web"]\n[package.metadata.maui.plugin]\nplatforms = ["ios"]',
+            'platforms = ["web"]\n[package.metadata.maui.plugin.ios]',
+            'platforms = ["web"]\nplugin = true',
+            'platforms = ["web"]\n[package.metadata.maui.plugin]\nweb = 1',
+        ]:
+            with self.subTest(settings=settings):
+                header = 'keywords = ["maui"]\n[dependencies]\nmaui_plugin = "1"\n[package.metadata.maui]\n'
+                data = package("widgets", header + settings, plugin=False)
+                self.assertIsNone(index.read_plugin(data, "widgets", "1.0.0"))
+
+    def test_an_app_with_a_library_target_is_not_a_directory_entry(self):
+        base = 'keywords = ["maui"]\n[package.metadata.maui]\nplatforms = ["ios"]\n[dependencies]\nmaui = "1"'
+        for bins, files in [
+            ('\n[[bin]]\nname = "notes"\npath = "app.rs"', {"app.rs": "fn main() {}"}),
+            ("", {"src/main.rs": "fn main() {}"}),
+        ]:
+            data = package("notes", base + bins, plugin=False, extra_files=files)
+            self.assertIsNone(index.read_plugin(data, "notes", "1.0.0"))
+
     def test_excludes_apps_unrelated_crates_and_invalid_plugins(self):
         for declaration in [
             '[package.metadata.maui]',
             'keywords = ["maui-tools"]',
-            'keywords = ["maui"]\n[package.metadata.maui]\nplatforms = ["ios"]\n[dependencies]\nmaui = "1"',
-            'keywords = ["maui"]\n[package.metadata.maui.plugin]\nplatforms = []',
-            'keywords = ["maui"]\n[package.metadata.maui.plugin]\nplatforms = ["web"]\n[dependencies]\nmaui = "1"',
+            'keywords = ["maui"]\n[package.metadata.maui]\nplatforms = ["web"]\n[package.metadata.maui.plugin]\n[dependencies]\nmaui = "1"',
             '[dependencies]\nmaui_plugin = "1"',
             '[dev-dependencies]\nmaui = "1"',
             '[build-dependencies]\nmaui = "1"',
@@ -203,9 +241,10 @@ categories = ["external-ffi-bindings", "external-ffi-bindings"]
     def test_platform_implementation_and_api_crates(self):
         deps = '[dependencies]\nmaui_plugin = "1"'
         child = package("phone_ios", deps + """
+[package.metadata.maui]
+platforms = ["ios"]
 [package.metadata.maui.plugin]
 implements = "phone_info"
-platforms = ["ios"]
 """, plugin=False)
         entry = index.read_plugin(child, "phone_ios", "1.0.0")
         self.assertEqual(entry["kind"], "service")
