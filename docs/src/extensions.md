@@ -1,13 +1,13 @@
 ---
-title: Platform Plugins
-description: Implement one interface on several platforms, inspect support and call a service.
+title: Rust Libraries and Platform Plugins
+description: Create a Rust library or platform plugin, use it in an app and publish it on crates.io.
 ---
 
-# Platform Plugins
+# Rust Libraries and Platform Plugins
 
 English · [简体中文](../zh/extensions.md)
 
-Implement a service for several platforms behind a single Rust interface. This example reads the operating system name.
+Use a [Rust library](#libraries) for shared logic, components or C bindings. Use a platform plugin to register a system service on each target. The example below reads the operating system name.
 
 ## Create a plugin {#create-plugin}
 
@@ -140,21 +140,27 @@ maui plugins --platform ohos --wearable --json
 
 The JSON field `implementations` lists the selected package for each platform. Use `--features` to enable optional plugins. The report covers local project dependencies. Check service results and device permissions at runtime.
 
-## UI libraries {#ui-libraries}
+## Rust libraries {#libraries}
 
-Create a library with `maui new -t package my_controls`. In a sibling app directory, run `maui add --path ../my_controls` and import the components directly. No service registration is needed.
+Run `maui new -t package my_controls` to create a Rust library with a runnable app in `example/`. In a sibling app, run `maui add --path ../my_controls` and import the library directly. The `--org` option applies to the example app.
 
-The plugin directory indexes UI libraries and platform plugins from crates.io daily. A UI library needs a direct dependency on `maui` and a type declaration in `Cargo.toml`. The template includes both.
+The template adds these entries to `Cargo.toml`.
 
 ```toml
-[dependencies]
-maui = { version = ">=0.9.6", default-features = false }
+[package]
+keywords = ["maui"]
 
 [package.metadata.maui]
-kind = "ui"
 ```
 
-To publish a UI library, add a description and license, set `publish` to `true` and run `cargo publish`. Platform plugins use the [plugin manifest](#declaration). Both types require a non-optional runtime dependency. Dev and build dependencies do not count.
+The [plugin directory](https://maui.rs/plugins) scans crates.io daily.
+
+- **Rust libraries** qualify through a direct dependency on `maui` or the exact keyword `maui`. The keyword works on its own for libraries such as state containers and C bindings. The metadata table can stay empty.
+- **Platform plugins** need a [plugin declaration](#declaration) and a direct dependency on `maui_plugin`.
+
+Only required runtime dependencies count. Use Cargo’s [categories](https://crates.io/category_slugs) to help readers filter by topic. For example, a component library can set `categories = ["gui"]` under `[package]`.
+
+Before publishing a generated library, add a description and license, set `publish = true` and run `cargo publish`.
 
 ## Other languages {#validate}
 

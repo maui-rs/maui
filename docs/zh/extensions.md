@@ -1,13 +1,13 @@
 ---
-title: 平台插件
-description: 为同一个接口编写多个平台实现，查看支持范围并在应用中调用。
+title: Rust 库与平台插件
+description: 创建 Rust 库和平台插件，在应用中调用并发布到 crates.io。
 ---
 
-# 平台插件
+# Rust 库与平台插件
 
 [English](../src/extensions.md) · 简体中文
 
-用一个 Rust 接口为不同平台提供同一种服务。这里以读取系统名称为例。
+共享逻辑、组件或 C 库绑定可以写成 [Rust 库](#libraries)。需要按平台注册系统服务时，使用平台插件。下面以读取系统名称为例。
 
 ## 创建插件 {#create-plugin}
 
@@ -139,21 +139,27 @@ maui plugins --platform ohos --wearable --json
 
 JSON 中的 `implementations` 列出各平台选中的实现包。可选插件可用 `--features` 启用。查询范围是当前项目的依赖。运行时还应检查服务返回值和设备权限。
 
-## UI 组件库 {#ui-libraries}
+## Rust 库 {#libraries}
 
-用 `maui new -t package my_controls` 创建组件库。在同级应用目录运行 `maui add --path ../my_controls`，直接导入组件，无需注册服务。
+用 `maui new -t package my_controls` 创建 Rust 库。在同级应用目录执行 `maui add --path ../my_controls` 即可直接导入。`--org` 只设置 `example/` 中示例应用的标识前缀。
 
-官网每天从 crates.io 收录组件库和平台插件。组件库需要直接依赖 `maui`，并在 `Cargo.toml` 声明类型。模板已写好这两项。
+模板会在 `Cargo.toml` 中写入以下内容。
 
 ```toml
-[dependencies]
-maui = { version = ">=0.9.6", default-features = false }
+[package]
+keywords = ["maui"]
 
 [package.metadata.maui]
-kind = "ui"
 ```
 
-发布组件库前，补齐描述和许可证，将 `publish` 设为 `true`，再用 `cargo publish` 发布。平台插件沿用[插件声明](#declaration)。两类包都需要非可选的普通依赖，开发和构建依赖不计入。
+[插件目录](https://maui.rs/zh/plugins)每天从 crates.io 收录两类包。
+
+- **Rust 库**直接依赖 `maui` 或包含完整的 `maui` 关键词即可。状态管理库、C 语言绑定等通用库只需添加关键词，元数据表可以留空。
+- **平台插件**需要填写[插件声明](#declaration)并直接依赖 `maui_plugin`。
+
+依赖只统计非可选的运行时依赖。官网按 Cargo 的[分类](https://crates.io/category_slugs)提供筛选，例如组件库可在 `[package]` 中填写 `categories = ["gui"]`。
+
+发布模板生成的库前，补齐描述和许可证，将 `publish` 设为 `true`，再执行 `cargo publish`。
 
 ## 其他语言 {#validate}
 
