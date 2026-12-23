@@ -513,7 +513,10 @@ fn native_identity_is_preserved_when_adding_or_repairing_platforms() {
     let activity =
         "platforms/android/app/src/main/kotlin/com/example/apps/pocket_notes/MainActivity.kt";
     let source = get(activity);
-    assert!(source.starts_with("package com.example.apps.pocket_notes\n"));
+    assert_eq!(
+        source.lines().next(),
+        Some("package com.example.apps.pocket_notes")
+    );
     assert!(source.contains("import rs.maui.MauiActivity"));
     fs::remove_file(root.join(activity)).unwrap();
     ok(&root, &["platform", "init", "android"]);

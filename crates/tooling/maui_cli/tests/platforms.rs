@@ -559,10 +559,10 @@ fn native_host_exports_are_opt_in_and_never_overwrite_an_existing_host() {
             .unwrap()
             .contains("OH_GetSdkApiVersion")
     );
-    assert!(
-        fs::read_to_string(plugin.join("platforms/android/PlatformPlugin.kt"))
-            .unwrap()
-            .starts_with("package rs.maui.plugins.phone_info\n")
+    let kotlin = fs::read_to_string(plugin.join("platforms/android/PlatformPlugin.kt")).unwrap();
+    assert_eq!(
+        kotlin.lines().next(),
+        Some("package rs.maui.plugins.phone_info")
     );
     assert!(
         fs::read_to_string(plugin.join("platforms/android/mod.rs"))
@@ -1716,7 +1716,8 @@ fn native_plugins_keep_their_own_namespace_in_a_different_app() {
         ok(&app, &["add", "--offline", "--path", &format!("../{name}")]);
         let dir = root.join(name).join("platforms/android");
         let kotlin = fs::read_to_string(dir.join("PlatformPlugin.kt")).unwrap();
-        assert!(kotlin.starts_with(&format!("package {org}.plugins.{provider}\n")));
+        let expected = format!("package {org}.plugins.{provider}");
+        assert_eq!(kotlin.lines().next(), Some(expected.as_str()));
         let symbol = format!(
             "Java_{}_plugins_{}_PlatformPlugin_publishLevel",
             org.replace('.', "_"),
