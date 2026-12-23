@@ -1,12 +1,7 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
-import {
-  catalog,
-  formatDate,
-  kindLabel,
-  platformLabel,
-  platforms,
-} from "@plugins/plugins";
+import { catalog, formatDate } from "@plugins/plugins";
+import { platformLabel, platforms, supportedPlatforms } from "@plugins/display";
 import PluginTags from "@plugins/PluginTags.astro";
 import "@plugins/plugins.css";
 
@@ -22,12 +17,6 @@ const docs = zh ? "/docs/zh/" : "/docs/";
 const title = t("Plugins", "插件");
 const description = t("MAUI plugins on crates.io", "crates.io 上的 MAUI 插件");
 const number = new Intl.NumberFormat(zh ? "zh-CN" : "en");
-const kinds = new Set(plugins.map((p) => p.kind));
-const categories = [...new Set(plugins.flatMap((p) => p.categories))].sort();
-const supported = new Set(plugins.flatMap((p) => p.platforms));
-const ids = [...new Set([...Object.keys(platforms), ...supported])].filter(
-  (id) => supported.has(id),
-);
 ---
 
 <BaseLayout title={title + " — MAUI"} {description}>
@@ -57,34 +46,23 @@ const ids = [...new Set([...Object.keys(platforms), ...supported])].filter(
               class="glass-control"
               id="plugin-kind"
               aria-label={t("Type", "类型")}
-              hidden={kinds.size < 2}
             >
               <option value="">{t("All types", "全部类型")}</option>
-              {(["library", "service"] as const)
-                .filter((kind) => kinds.has(kind))
-                .map((kind) => (
-                  <option value={kind}>{kindLabel(kind, zh)}</option>
-                ))}
             </select>
             <select
               class="glass-control"
-              id="plugin-category"
-              aria-label={t("Category", "分类")}
-              hidden={!categories.length || plugins.length < 2}
+              id="plugin-keyword"
+              aria-label={t("Keyword", "关键词")}
             >
-              <option value="">{t("All categories", "全部分类")}</option>
-              {categories.map((category) => (
-                <option value={category}>{category}</option>
-              ))}
+              <option value="">{t("All keywords", "全部关键词")}</option>
             </select>
             <select
               class="glass-control"
               id="plugin-platform"
               aria-label={t("Platform", "平台")}
-              hidden={!ids.length}
             >
               <option value="">{t("All platforms", "全部平台")}</option>
-              {ids.map((id) => (
+              {Object.keys(platforms).map((id) => (
                 <option value={id}>{platformLabel(id, zh)}</option>
               ))}
             </select>
@@ -109,7 +87,8 @@ const ids = [...new Set([...Object.keys(platforms), ...supported])].filter(
             <li
               data-kind={plugin.kind}
               data-categories={plugin.categories.join(" ")}
-              data-platforms={plugin.platforms.join(" ")}
+              data-keywords={plugin.keywords.join(" ")}
+              data-platforms={supportedPlatforms(plugin).join(" ")}
               data-name={plugin.name}
               data-published={plugin.published}
               data-downloads={plugin.downloads}
@@ -161,56 +140,94 @@ const ids = [...new Set([...Object.keys(platforms), ...supported])].filter(
 
 <script>
   import { refreshCards } from "@plugins/live";
+  import { kindLabel, packageKeywords } from "@plugins/display";
   const browser = document.querySelector<HTMLElement>("#plugin-browser");
   if (browser) {
     const kind = browser.querySelector<HTMLSelectElement>("#plugin-kind")!;
-    const category =
-      browser.querySelector<HTMLSelectElement>("#plugin-category")!;
+    const keyword =
+      browser.querySelector<HTMLSelectElement>("#plugin-keyword")!;
     const platform =
       browser.querySelector<HTMLSelectElement>("#plugin-platform")!;
     const sort = browser.querySelector<HTMLSelectElement>("#plugin-sort")!;
     const status = browser.querySelector("[role=status]")!;
     const list = browser.querySelector("ul")!;
-    const cards = Array.from(list.querySelectorAll("li"), (el) => ({
-      el,
-      platforms: el.dataset.platforms!.split(" "),
-      categories: el.dataset.categories!.split(" "),
-    }));
-    const params = new URLSearchParams(location.search);
-    for (const [key, select] of Object.entries({
-      kind,
-      category,
-      platform,
-      sort,
-    })) {
-      select.value = params.get(key) || "";
-      if (select.selectedIndex === -1) select.selectedIndex = 0;
+    const zh = document.documentElement.lang === "zh";
+    const controls = { kind, keyword, platform, sort };
+    const tokens = (value: string) => (value ? value.split(" ") : []);
+    function readCards() {
+      return Array.from(list.querySelectorAll("li"), (el) => ({
+        el,
+        categories: tokens(el.dataset.categories!),
+        keywords: tokens(el.dataset.keywords!),
+        platforms: tokens(el.dataset.platforms!),
+      }));
+    }
+    let cards: ReturnType<typeof readCards>;
+
+    // Cards from a newer release can introduce additional filters.
+    function filters() {
+      cards = readCards();
+      const kinds = new Set(cards.map(({ el }) => el.dataset.kind));
+      const params = new URLSearchParams(location.search);
+      function options<T extends string>(
+        select: HTMLSelectElement,
+        values: T[],
+        label: (value: T) => string,
+        hide: boolean,
+      ) {
+        select.replaceChildren(
+          select.options[0],
+          ...values.map((value) => new Option(label(value), value)),
+        );
+        select.hidden = !values.length || hide;
+      }
+      options(
+        kind,
+        (["library", "service"] as const).filter((k) => kinds.has(k)),
+        (k) => kindLabel(k, zh),
+        kinds.size < 2,
+      );
+      options(
+        keyword,
+        packageKeywords({
+          categories: cards.flatMap((card) => card.categories).sort(),
+          keywords: cards.flatMap((card) => card.keywords).sort(),
+        }),
+        (value) => value,
+        cards.length < 2,
+      );
+      for (const [key, select] of Object.entries(controls)) {
+        select.value = params.get(key) || "";
+        if (select.selectedIndex === -1) select.selectedIndex = 0;
+        if (select.value && key !== "sort") select.hidden = false;
+      }
+      reorder();
     }
     function update() {
-      platform.disabled = kind.value === "library";
-      if (platform.disabled) platform.value = "";
       let n = 0;
-      for (const { el, platforms, categories } of cards) {
+      for (const { el, categories, keywords, platforms } of cards) {
         el.hidden =
           (!!kind.value && el.dataset.kind !== kind.value) ||
-          (!!category.value && !categories.includes(category.value)) ||
+          (!!keyword.value &&
+            !categories.includes(keyword.value) &&
+            !keywords.includes(keyword.value)) ||
           (!!platform.value && !platforms.includes(platform.value));
         if (!el.hidden) n++;
       }
-      status.textContent =
-        document.documentElement.lang === "zh"
-          ? `共 ${n} 个插件`
-          : n === 1
-            ? "1 plugin"
-            : `${n} plugins`;
+      status.textContent = zh
+        ? `共 ${n} 个插件`
+        : n === 1
+          ? "1 plugin"
+          : `${n} plugins`;
+    }
+    function change(event: Event) {
+      if (event.target === sort) reorder();
+      else update();
       const url = new URL(location.href);
-      for (const [key, value] of [
-        ["kind", kind.value],
-        ["category", category.value],
-        ["platform", platform.value],
-        ["sort", sort.value === "downloads" ? "" : sort.value],
-      ]) {
-        if (value) url.searchParams.set(key, value);
+      for (const [key, select] of Object.entries(controls)) {
+        const value = select.value;
+        if (value && !(key === "sort" && value === "downloads"))
+          url.searchParams.set(key, value);
         else url.searchParams.delete(key);
       }
       history.replaceState(null, "", url);
@@ -225,12 +242,10 @@ const ids = [...new Set([...Object.keys(platforms), ...supported])].filter(
       list.replaceChildren(...cards.map(({ el }) => el));
       update();
     }
-    kind.onchange = update;
-    category.onchange = update;
-    platform.onchange = update;
-    sort.onchange = reorder;
-    browser.querySelector<HTMLElement>(".plugin-controls")!.hidden = false;
-    reorder();
-    refreshCards(list, reorder);
+    const toolbar = browser.querySelector<HTMLElement>(".plugin-controls")!;
+    toolbar.onchange = change;
+    filters();
+    toolbar.hidden = false;
+    refreshCards(list, filters);
   }
 </script>

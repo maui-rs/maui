@@ -19,7 +19,8 @@ FRESH = 3600
 RETRY = 300
 MAX_PENDING = 16
 ROUTE = re.compile(r"/plugin-api/packages/([a-zA-Z0-9_][a-zA-Z0-9_-]*)\.json")
-CARD_FIELDS = ("name", "version", "published", "downloads", "publisher", "description", "license")
+CARD_FIELDS = ("name", "version", "published", "downloads", "publisher", "description", "license",
+               "kind", "categories", "keywords", "platforms")
 
 
 class PackageCache:
@@ -153,7 +154,8 @@ def application(cache):
             # Avoid resending README, changelog and source for the rendered release.
             version = parse_qs(environ.get("QUERY_STRING", "")).get("version", [None])[0]
             if version == package["version"]:
-                package = {k: package[k] for k in ("name", "version", "downloads", "downloadHistory", "versions")}
+                fields = ("name", "version", "downloadHistory", "versions")
+                package = {k: package[k] for k in fields}
             elif version and (related := cache.related(package)):
                 package = {**package, "related": related}
             return respond("200 OK", package)

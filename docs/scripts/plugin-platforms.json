@@ -1,0 +1,13 @@
+{
+  "macos": "macOS",
+  "windows": "Windows",
+  "linux": "Linux",
+  "freebsd": "FreeBSD",
+  "ios": "iOS / iPadOS",
+  "tvos": "tvOS",
+  "watchos": "watchOS",
+  "android": "Android",
+  "ohos": "HarmonyOS",
+  "web": "Web",
+  "mp-wechat": "WeChat Mini Program"
+}

@@ -50,7 +50,7 @@ export function downloadTrend(zh: boolean) {
   input.addEventListener("blur", reset);
 
   return (history: Plugin["downloadHistory"]) => {
-    if (JSON.stringify(history) === chart.dataset.history) return data.total;
+    if (JSON.stringify(history) === chart.dataset.history) return;
     data = trendModel(history, zh);
     const { points, last, line, area, number, firstLabel, lastLabel } = data;
     chart.querySelector(".trend-plot")!.classList.toggle("single", !last);
@@ -77,6 +77,5 @@ export function downloadTrend(zh: boolean) {
     chart.dataset.history = JSON.stringify(history);
     active = -1;
     reset();
-    return data.total;
   };
 }

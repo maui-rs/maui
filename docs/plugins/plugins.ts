@@ -63,13 +63,7 @@ for (const { name } of catalog.plugins) {
   names.add(name);
 }
 
-export {
-  externalLink,
-  formatDate,
-  kindLabel,
-  platformLabel,
-  platforms,
-} from "./display";
+export { formatDate, kindLabel, platformLabel, platforms } from "./display";
 
 export function packageLink(name: string, zh: boolean) {
   return names.has(name)

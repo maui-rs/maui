@@ -1,5 +1,5 @@
 {
-  "schema": 5,
+  "schema": 6,
   "updated": "2026-10-03T12:00:00Z",
   "plugins": [
     {
@@ -106,7 +106,8 @@
       "implements": null,
       "providers": {},
       "keywords": [
-        "maui"
+        "maui",
+        "gui"
       ],
       "readme": "# Demo controls\n\nReusable buttons for MAUI.",
       "versions": [
@@ -138,7 +139,10 @@
     },
     {
       "kind": "library",
-      "platforms": [],
+      "platforms": [
+        "macos",
+        "linux"
+      ],
       "sdk": null,
       "implements": null,
       "providers": {},

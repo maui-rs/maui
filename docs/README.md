@@ -47,6 +47,8 @@ pnpm --dir docs preview
 
 Run `pnpm --dir docs plugins:serve` in a second terminal after building the plugin site. Both preview and dev forward `/plugin-api/` to the local service on port 4381. Without the service, the site displays the last static build.
 
-The daily scan controls membership, categories and search. Opening a package refreshes its registry data at most once an hour. The listing reads cached updates without fetching every crate. A new release updates the README, changelog and example together. Failed requests keep the last successful data.
+The daily scan updates the directory and search index. Opening a package refreshes its data at most once an hour. If a request fails, the site keeps the last successful data.
+
+The keyword filter combines crates.io categories and keywords, listing categories first and removing duplicates. The directory reads keyword and platform updates from the same cache as the README, changelog and example.
 
 For Caddy and systemd, see `docs/deploy/plugins/README.md`.

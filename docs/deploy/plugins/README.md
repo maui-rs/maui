@@ -6,7 +6,7 @@ The unit expects Python 3.11+, Gunicorn at `/usr/bin/gunicorn` and the `caddy` g
 
 ```sh
 sudo install -d /opt/maui-plugin-cache/scripts
-sudo install -m 644 docs/scripts/{sync_plugins,cache_plugins}.py /opt/maui-plugin-cache/scripts/
+sudo install -m 644 docs/scripts/{sync_plugins.py,cache_plugins.py,plugin-platforms.json} /opt/maui-plugin-cache/scripts/
 sudo install -m 644 docs/deploy/plugins/maui-plugin-cache.service /etc/systemd/system/
 sudo install -m 644 docs/deploy/{maui.caddy,plugins/plugin-api.caddy} /etc/caddy/
 sudo systemctl daemon-reload
@@ -24,4 +24,4 @@ curl -fsS https://maui.rs/plugin-api/packages/material_ui.json
 
 The service uses one worker to limit registry traffic across both languages. The list endpoint returns only updates since the daily build and may return `[]`. The SQLite cache lives in `/var/lib/maui-plugin-cache`, outside the directory replaced on deploy.
 
-When either Python module changes, reinstall both and run `sudo systemctl restart maui-plugin-cache`. Match the service and catalog schema when releasing changes. Static content remains available during restarts.
+After changing either module or the platform list, reinstall all three files and run `sudo systemctl restart maui-plugin-cache`. Match the service and catalog schema when releasing changes. Static content remains available during restarts.

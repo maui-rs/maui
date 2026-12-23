@@ -4,6 +4,15 @@ import { test } from "node:test";
 
 import { checkHeader } from "./header.mjs";
 
+const targets = Object.keys(
+  JSON.parse(
+    await readFile(
+      new URL("../scripts/plugin-platforms.json", import.meta.url),
+      "utf8",
+    ),
+  ),
+);
+
 const dist = new URL("../dist-plugins/", import.meta.url);
 const json = async (path) =>
   JSON.parse(await readFile(new URL(path, dist), "utf8"));
@@ -48,6 +57,9 @@ test("publishes just plugin pages, assets, package metadata and bilingual search
     );
     assert.equal((listing.match(/type="search"/g) ?? []).length, 1);
     const cards = [...listing.matchAll(/class="plugin-card" href="([^"]+)"/g)];
+    const attributes = [
+      ...listing.matchAll(/<li data-kind="[^"]+"[^>]*>/g),
+    ].map(([tag]) => tag);
     const dirs = (await readdir(dir, { withFileTypes: true })).filter((d) =>
       d.isDirectory(),
     );
@@ -59,7 +71,15 @@ test("publishes just plugin pages, assets, package metadata and bilingual search
     assert.equal(listing.includes('class="empty-plugins"'), !dirs.length);
     if (cards.length) {
       assert.match(listing, /id="plugin-kind"/);
-      assert.match(listing, /id="plugin-category"/);
+      assert.doesNotMatch(listing, /id="plugin-category"/);
+      assert.match(listing, /id="plugin-keyword"/);
+      const options = listing
+        .split('id="plugin-platform"')[1]
+        .split("</select>")[0];
+      assert.deepEqual(
+        [...options.matchAll(/<option value="([^"]+)"/g)].map(([, id]) => id),
+        targets,
+      );
     }
     for (const [i, [, href]] of cards.entries()) {
       assert.ok(href.startsWith(path + "/"));
@@ -67,7 +87,9 @@ test("publishes just plugin pages, assets, package metadata and bilingual search
         new URL("." + href + "/index.html", dist),
         "utf8",
       );
-      const { kind, name, sdk, categories } = catalog.plugins[i];
+      const summary = catalog.plugins[i];
+      const { kind, name, sdk, categories, keywords, platforms, publisher } =
+        summary;
       assert.ok(["service", "library"].includes(kind));
       const library = kind === "library";
       const label = library
@@ -79,20 +101,15 @@ test("publishes just plugin pages, assets, package metadata and bilingual search
           : "Platform plugin";
       assert.ok(listing.includes('data-kind="' + kind + '"'));
       assert.ok(listing.includes(label));
-      assert.ok(page.includes(label));
+      const header = page.match(
+        /<header class="package-header"[^>]*>(.*?)<\/header>/s,
+      )[1];
+      assert.doesNotMatch(header, /plugin-tags|crates\.io\/users|data-stat/);
       assert.ok(page.includes("maui add " + name));
       assert.equal(
-        page.includes("<dt>" + (library ? "maui" : "maui_plugin") + "</dt>"),
+        page.includes("<dt>" + (library ? "MAUI" : "maui_plugin") + "</dt>"),
         !!sdk,
       );
-      for (const category of categories) {
-        assert.ok(listing.includes('value="' + category + '"'));
-        assert.ok(
-          page.includes(
-            'href="' + path + "?category=" + encodeURIComponent(category) + '"',
-          ),
-        );
-      }
       assert.ok(
         page.includes("extensions#" + (library ? "libraries" : "services")),
       );
@@ -110,11 +127,123 @@ test("publishes just plugin pages, assets, package metadata and bilingual search
       );
       const zh = lang === "zh";
       const aside = page.split('<aside class="package-facts"')[1];
+      assert.doesNotMatch(
+        page,
+        /class="package-stats"|data-stat=|data-topic="platform"/,
+      );
+      const support = page.match(
+        /<ul class="package-platforms"[^>]*>(.*?)<\/ul>/s,
+      )[1];
+      const entries = [
+        ...support.matchAll(/<li data-platform="([^"]+)"(.*?)<\/li>/gs),
+      ];
+      assert.deepEqual(
+        entries.map(([, id]) => id),
+        targets,
+      );
+      const implicit = library && platforms.length === 0;
+      const enabled = implicit ? targets : platforms;
+      assert.ok(
+        enabled.length > 0 && enabled.every((id) => targets.includes(id)),
+      );
+      for (const [, id, entry] of entries) {
+        const url = path + "?platform=" + id;
+        assert.equal(
+          entry.includes('href="' + url + '"'),
+          enabled.includes(id),
+        );
+        if (!enabled.includes(id)) {
+          assert.doesNotMatch(entry, /<a\b/);
+          assert.match(entry, zh ? /不支持/ : /unsupported/);
+        }
+        assert.equal(
+          entry.includes(zh ? "默认支持" : "Assumed supported"),
+          implicit,
+        );
+      }
+      assert.ok(support.includes(zh ? "微信小程序" : "WeChat Mini Program"));
+      assert.ok(page.indexOf("install-command") < page.indexOf(support));
+      assert.ok(page.indexOf(support) < page.indexOf(aside));
+      const resources = aside.match(
+        /<ul class="package-links">(.*?)<\/ul>/s,
+      )[1];
+      assert.deepEqual(
+        [...resources.matchAll(/<a\b[^>]*>([^<]+)<\/a>/g)].map(
+          ([, label]) => label,
+        ),
+        zh
+          ? ["主页", "源代码", "API 文档"]
+          : ["Homepage", "Repository", "API documentation"],
+      );
+      const rust = aside.match(
+        /<div data-rust[^>]*><dt>Rust<\/dt><dd>([^<]*)<\/dd>/,
+      )[1];
+      assert.equal(
+        rust.replace("&gt;", ">"),
+        summary.rust ? ">=" + summary.rust : "",
+      );
+      const requirement = aside.match(
+        /<div data-sdk[^>]*><dt>[^<]*<\/dt><dd>([^<]*)<\/dd>/,
+      )[1];
+      assert.equal(
+        requirement.replaceAll("&gt;", ">").replaceAll("&lt;", "<"),
+        sdk ?? "",
+      );
+      assert.match(
+        aside,
+        /<div data-rust\b.*?<div data-sdk\b.*?<div data-license\b/s,
+      );
+      assert.doesNotMatch(aside, /<h2>(About|简介)<\/h2>/);
+      assert.match(
+        aside,
+        /<p class="package-description"[^>]*>.*?<\/p>\s*<section class="package-publisher"/s,
+      );
+      assert.equal(
+        aside.includes('class="package-description" hidden'),
+        !summary.description,
+      );
+      assert.equal(
+        aside.includes('class="package-publisher" hidden'),
+        !publisher,
+      );
+      if (publisher) {
+        assert.ok(aside.includes(zh ? ">发布者<" : ">Publisher<"));
+        assert.ok(
+          aside.includes(
+            "https://crates.io/users/" + encodeURIComponent(publisher),
+          ),
+        );
+      }
+      assert.doesNotMatch(aside, /data-topic="category"|\?category=/);
+      for (const [field, values] of Object.entries({
+        categories,
+        keywords,
+        platforms: enabled,
+      })) {
+        const attribute =
+          "data-" + field + (values.length ? `="${values.join(" ")}"` : "");
+        assert.ok(attributes[i].includes(attribute + " "));
+      }
+      const merged = [...new Set([...categories, ...keywords])];
+      const section = aside
+        .split('data-topic="keyword"')[1]
+        .split("</section>")[0];
+      assert.equal(section.startsWith(" hidden"), !merged.length);
+      assert.deepEqual(
+        [...section.matchAll(/href="([^"]+)"/g)].map(([, href]) => href),
+        merged.map((value) => path + "?keyword=" + encodeURIComponent(value)),
+      );
+      assert.deepEqual(
+        [...section.matchAll(/<a [^>]*>([^<]+)<\/a>/g)].map(([, text]) => text),
+        merged,
+      );
       const trend = aside.match(
         /<section class="download-trend"[^>]*>(.*?)<\/section>/s,
       )?.[1];
       assert.ok(
-        trend && aside.indexOf(trend) < aside.indexOf(zh ? "简介" : "About"),
+        trend &&
+          aside.indexOf("package-publisher") < aside.indexOf(trend) &&
+          aside.indexOf(trend) < aside.indexOf("package-requirements"),
       );
       assert.match(trend, zh ? /下载趋势/ : /Download trend/);
       const days = [
@@ -151,7 +280,7 @@ test("publishes just plugin pages, assets, package metadata and bilingual search
         assert.ok(page.includes('aria-labelledby="tab-' + id + '"'));
       assert.ok(
         page.indexOf('id="tab-readme"') <
-          page.indexOf('class="plugin-columns"'),
+          page.indexOf('class="package-content"'),
       );
       assert.doesNotMatch(page, /class="plugin-icon"/);
       const table = page.match(
