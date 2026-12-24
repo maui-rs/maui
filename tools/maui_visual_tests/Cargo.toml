@@ -25,7 +25,8 @@ doctest = false
 # feature the crate only compares images, so that `cargo check --workspace` checks the other
 # crates without `test-support`, and `compare_scenes` builds without MAUI. Tests turn it on
 # through the dev-dependency below.
-test-support = ["dep:maui", "dep:maui_platform", "maui/test-support"]
+# The sprites scene exercises font selection and fallback inside SVG text.
+test-support = ["dep:maui", "dep:maui_platform", "maui/test-support", "maui/svg-text"]
 
 [[bin]]
 name = "render_scenes"
