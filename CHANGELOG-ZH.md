@@ -1,3 +1,20 @@
+## 0.9.11
+
+- 渲染 SVG 中的文字需启用 `svg-text`。
+- Web 发布包不再包含 Wasm 函数名表。
+- 仅使用 WebGPU 时可关闭 `webgl`，降低包体大小。
+- 将跨平台默认支持的图片格式缩减为 PNG、JPEG、GIF 和 WebP。
+- 其他图片格式可按需启用，或用 `image-all` 全部开启。
+- Web 初始化时保留应用自定义的 panic 处理函数。
+- Web 本地预览支持并发加载资源，大文件下载不再阻塞热重载检查。
+- `CursorStyle` 和 `ImageFormat` 内置 `iter()`。
+- 无障碍快照的 `frame.rendered_at` 改用 Unix 毫秒时间戳。
+- 使用 `TestScheduler` 需启用 `test-support`。
+- 示例和测试日志默认不再显示时间戳。
+- 修复 `maui_scheduler` 单独编译到 Web 时的错误。
+- 修复关闭 `DedicatedExecutor` 后排队任务未释放的问题。
+- 修复高频事件导致的 `Entity::condition` 卡死。
+
 ## 0.9.10
 
 - 弹窗和排队通知沿用触发控件所在区域的主题和文案。

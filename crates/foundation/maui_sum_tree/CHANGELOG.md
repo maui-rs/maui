@@ -1,3 +1,20 @@
+## 0.9.11
+
+- Rendering text in SVGs now requires `svg-text`.
+- Web releases omit the Wasm function name table.
+- WebGPU-only apps can disable `webgl` to reduce bundle size.
+- Limited the default cross-platform image formats to PNG, JPEG, GIF and WebP.
+- Enable extra image formats individually or all at once with `image-all`.
+- Web initialization preserves the application's panic hook.
+- Web previews now serve files concurrently so large downloads no longer block reload checks.
+- `CursorStyle` and `ImageFormat` now provide `iter()` directly.
+- Accessibility snapshots use Unix milliseconds for `frame.rendered_at`.
+- `TestScheduler` now requires `test-support`.
+- Example and test logs now omit timestamps by default.
+- Fixed standalone Web builds of `maui_scheduler`.
+- Fixed a leak of queued tasks when dropping a `DedicatedExecutor`.
+- Fixed a hang in `Entity::condition` during event bursts.
+
 ## 0.9.10
 
 - Dialogs and queued notices inherit local settings from the control that opens them.
