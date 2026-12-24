@@ -1,12 +1,27 @@
 //! The development server exposes only the staged Web build at its deployment path.
 use anyhow::{Context, Result};
+use futures_util::{
+    TryStreamExt,
+    future::{Either, select},
+};
+use http_body_util::{BodyExt, Full, StreamBody, combinators::BoxBody};
+use hyper::{
+    Method, Request, Response, StatusCode,
+    body::{Bytes, Frame, Incoming},
+    header::{self, HeaderValue},
+    server::conn::http1,
+    service::service_fn,
+};
+use hyper_util::rt::{TokioIo, TokioTimer};
 use maui_build::BaseHref;
 use percent_encoding::percent_decode_str;
 use std::{
+    convert::Infallible,
     fs::{self, File},
     io,
-    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     path::{Path, PathBuf},
+    pin::pin,
     process::{Command, Stdio},
     sync::{
         Arc,
@@ -14,13 +29,20 @@ use std::{
     },
     thread,
 };
-use tiny_http::{Header, Method, Request, Response, Server};
+use tokio::{
+    net::TcpListener,
+    runtime::{Builder, Runtime},
+    sync::{Semaphore, oneshot},
+};
+use tokio_util::io::ReaderStream;
+
+type Body = BoxBody<Bytes, io::Error>;
 
 // The dev script and revision endpoint only exist on this preview server.
 // A published build never contains a reload client.
 pub(super) struct Live {
     revision: Arc<AtomicU64>,
-    server: Arc<Server>,
+    shutdown: Option<(oneshot::Sender<()>, thread::JoinHandle<()>)>,
 }
 
 impl Live {
@@ -31,7 +53,11 @@ impl Live {
 
 impl Drop for Live {
     fn drop(&mut self) {
-        self.server.unblock();
+        if let Some((stop, worker)) = self.shutdown.take() {
+            let _ = stop.send(());
+            // Release the port and all keep-alive connections before returning.
+            let _ = worker.join();
+        }
     }
 }
 
@@ -76,10 +102,16 @@ fn open_browser(executable: &Path, url: &str) -> Result<()> {
 }
 
 pub(super) struct Preview {
-    server: Arc<Server>,
+    runtime: Runtime,
+    listener: TcpListener,
+    site: Site,
+}
+
+struct Site {
     root: PathBuf,
     prefix: String,
     threads: bool,
+    revision: Option<Arc<AtomicU64>>,
 }
 
 impl Preview {
@@ -92,18 +124,21 @@ impl Preview {
         browser: Option<&Path>,
     ) -> Result<Self> {
         let host = host.unwrap_or(Ipv4Addr::LOCALHOST.into());
-        let listener = TcpListener::bind((host, port.unwrap_or(8080)))
-            .or_else(|err| {
-                if port.is_none() && err.kind() == io::ErrorKind::AddrInUse {
-                    TcpListener::bind((host, 0))
-                } else {
-                    Err(err)
+        let runtime = Builder::new_current_thread()
+            .enable_io()
+            .enable_time()
+            .build()?;
+        let listener = runtime
+            .block_on(async {
+                match TcpListener::bind((host, port.unwrap_or(8080))).await {
+                    Err(err) if port.is_none() && err.kind() == io::ErrorKind::AddrInUse => {
+                        TcpListener::bind((host, 0)).await
+                    }
+                    result => result,
                 }
             })
             .context("could not start web preview, check --web-hostname and --web-port")?;
         let address = listener.local_addr()?;
-        let server =
-            Server::from_listener(listener, None).map_err(|err| anyhow::anyhow!("{err}"))?;
         let root = root.canonicalize()?;
         let prefix = base.map_or("/", BaseHref::as_str);
         let url = preview_url(address, prefix);
@@ -112,38 +147,68 @@ impl Preview {
             open_browser(executable, &url)?;
         }
         Ok(Self {
-            server: Arc::new(server),
-            root,
-            prefix: prefix.to_owned(),
-            threads,
+            runtime,
+            listener,
+            site: Site {
+                root,
+                prefix: prefix.to_owned(),
+                threads,
+                revision: None,
+            },
         })
     }
 
-    pub(super) fn serve(self) {
-        self.run(None);
+    pub(super) fn serve(self) -> io::Result<()> {
+        self.runtime.block_on(self.site.serve(self.listener))
     }
 
-    pub(super) fn live(self) -> Result<Live> {
-        let server = self.server.clone();
+    pub(super) fn live(mut self) -> Result<Live> {
         let revision = Arc::new(AtomicU64::new(1));
-        let current = revision.clone();
-        thread::Builder::new()
+        self.site.revision = Some(revision.clone());
+        let (stop, stopped) = oneshot::channel();
+        let worker = thread::Builder::new()
             .name("maui-preview".into())
-            .spawn(move || self.run(Some(&current)))?;
-        Ok(Live { server, revision })
+            .spawn(move || {
+                let serving = pin!(self.site.serve(self.listener));
+                if let Either::Right((Err(error), _)) =
+                    self.runtime.block_on(select(stopped, serving))
+                {
+                    eprintln!("Web preview: {error}");
+                }
+            })?;
+        Ok(Live {
+            revision,
+            shutdown: Some((stop, worker)),
+        })
     }
+}
 
-    fn run(self, revision: Option<&AtomicU64>) {
-        for request in self.server.incoming_requests() {
-            if let Err(error) = respond(
-                request,
-                &self.root,
-                &self.prefix,
-                self.threads,
-                revision.map(|n| n.load(Ordering::Relaxed)),
-            ) {
-                eprintln!("Web preview: {error}");
-            }
+impl Site {
+    async fn serve(self, listener: TcpListener) -> io::Result<()> {
+        let site = Arc::new(self);
+        let mut http = http1::Builder::new();
+        http.timer(TokioTimer::new());
+        // Bound open sockets and in-flight file streams, including slow clients.
+        let connections = Arc::new(Semaphore::new(128));
+        loop {
+            let permit = connections
+                .clone()
+                .acquire_owned()
+                .await
+                .expect("semaphore stays open");
+            let (stream, _) = listener.accept().await?;
+            let site = site.clone();
+            let service = service_fn(move |request| site.clone().respond(request));
+            let connection = http.serve_connection(TokioIo::new(stream), service);
+            tokio::spawn(async move {
+                let _permit = permit;
+                if let Err(error) = connection.await
+                    && !error.is_incomplete_message()
+                    && !error.is_closed()
+                {
+                    eprintln!("Web preview: {error}");
+                }
+            });
         }
     }
 }
@@ -177,61 +242,219 @@ fn live_index(mut html: String, prefix: &str, revision: u64) -> String {
     html
 }
 
-fn respond(
-    request: Request,
-    root: &Path,
-    prefix: &str,
-    threads: bool,
-    revision: Option<u64>,
-) -> io::Result<()> {
-    if !matches!(request.method(), Method::Get | Method::Head) {
-        return request.respond(Response::empty(405));
-    }
-    let Some(relative) = route(prefix, request.url()) else {
-        return request.respond(Response::empty(404));
-    };
-    let (mime, mut response) = match (revision, relative.as_str()) {
-        (Some(n), "__maui_revision") => (
-            "text/plain".to_string(),
-            Response::from_string(n.to_string()).boxed(),
-        ),
-        (Some(_), "__maui_reload.js") => (
-            "text/javascript".to_string(),
-            Response::from_string(include_str!("reload.js")).boxed(),
-        ),
-        _ => {
-            let Some(path) = asset(root, &relative) else {
-                return request.respond(Response::empty(404));
-            };
-            let mime = mime_guess::from_path(&path)
-                .first_or_octet_stream()
-                .to_string();
-            let response = if let Some(n) = revision
-                && path == root.join("index.html")
-            {
-                Response::from_string(live_index(fs::read_to_string(&path)?, prefix, n)).boxed()
-            } else {
-                Response::from_file(File::open(path)?).boxed()
-            };
-            (mime, response)
+fn bytes(data: impl Into<Bytes>) -> Body {
+    Full::new(data.into())
+        .map_err(|never| match never {})
+        .boxed()
+}
+
+fn empty(status: StatusCode) -> Response<Body> {
+    let mut response = Response::new(bytes(Bytes::new()));
+    *response.status_mut() = status;
+    response
+}
+
+fn content(mime: &'static str, length: u64, body: Body) -> Response<Body> {
+    Response::builder()
+        .header(header::CONTENT_TYPE, mime)
+        .header(header::CONTENT_LENGTH, length)
+        .body(body)
+        .expect("valid preview response headers")
+}
+
+fn text(mime: &'static str, data: impl Into<Bytes>) -> Response<Body> {
+    let data = data.into();
+    content(mime, data.len() as u64, bytes(data))
+}
+
+impl Site {
+    async fn respond(
+        self: Arc<Self>,
+        request: Request<Incoming>,
+    ) -> Result<Response<Body>, Infallible> {
+        let threads = self.threads;
+        let mut response = self.response(request).await.unwrap_or_else(|error| {
+            eprintln!("Web preview: {error}");
+            empty(StatusCode::INTERNAL_SERVER_ERROR)
+        });
+        let headers = response.headers_mut();
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        if threads {
+            headers.insert(
+                "cross-origin-opener-policy",
+                HeaderValue::from_static("same-origin"),
+            );
+            headers.insert(
+                "cross-origin-embedder-policy",
+                HeaderValue::from_static("require-corp"),
+            );
         }
-    };
-    let mut header = |name: &str, value: &str| {
-        response.add_header(Header::from_bytes(name, value).expect("valid preview header"));
-    };
-    header("Content-Type", &mime);
-    header("Cache-Control", "no-store");
-    if threads {
-        header("Cross-Origin-Opener-Policy", "same-origin");
-        header("Cross-Origin-Embedder-Policy", "require-corp");
+        Ok(response)
     }
-    request.respond(response)
+
+    async fn response(self: Arc<Self>, request: Request<Incoming>) -> io::Result<Response<Body>> {
+        let head = match *request.method() {
+            Method::GET => false,
+            Method::HEAD => true,
+            _ => {
+                let mut response = empty(StatusCode::METHOD_NOT_ALLOWED);
+                response
+                    .headers_mut()
+                    .insert(header::ALLOW, HeaderValue::from_static("GET, HEAD"));
+                return Ok(response);
+            }
+        };
+        let Some(relative) = route(&self.prefix, request.uri().path()) else {
+            return Ok(empty(StatusCode::NOT_FOUND));
+        };
+        let revision = self.revision.as_ref().map(|n| n.load(Ordering::Relaxed));
+        match (revision, relative.as_str()) {
+            (Some(n), "__maui_revision") => Ok(text("text/plain", n.to_string())),
+            (Some(_), "__maui_reload.js") => Ok(text("text/javascript", include_str!("reload.js"))),
+            // Resolve paths and open files off the I/O thread. Only the live index
+            // needs to be read in full to inject the reload script.
+            _ => tokio::task::spawn_blocking(move || self.file(&relative, revision, head)).await?,
+        }
+    }
+
+    fn file(
+        &self,
+        relative: &str,
+        revision: Option<u64>,
+        head: bool,
+    ) -> io::Result<Response<Body>> {
+        let Some(path) = asset(&self.root, relative) else {
+            return Ok(empty(StatusCode::NOT_FOUND));
+        };
+        let mime = mime_guess::from_path(&path)
+            .first_raw()
+            .unwrap_or("application/octet-stream");
+        if let Some(n) = revision
+            && path == self.root.join("index.html")
+        {
+            return Ok(text(
+                mime,
+                live_index(fs::read_to_string(path)?, &self.prefix, n),
+            ));
+        }
+        if head {
+            return Ok(content(mime, path.metadata()?.len(), bytes(Bytes::new())));
+        }
+        let file = File::open(path)?;
+        let length = file.metadata()?.len();
+        let chunks = ReaderStream::with_capacity(tokio::fs::File::from_std(file), 64 * 1024);
+        Ok(content(
+            mime,
+            length,
+            StreamBody::new(chunks.map_ok(Frame::data)).boxed(),
+        ))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
+    use std::{
+        io::{BufRead, BufReader, Read, Write},
+        net::TcpStream,
+        time::Duration,
+    };
+
+    fn request(address: SocketAddr, target: &str) -> Result<(String, BufReader<TcpStream>)> {
+        let timeout = Duration::from_secs(5);
+        let mut socket = TcpStream::connect_timeout(&address, timeout)?;
+        socket.set_read_timeout(Some(timeout))?;
+        write!(
+            socket,
+            "{target} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+        )?;
+        let mut reader = BufReader::new(socket);
+        let mut headers = String::new();
+        while !headers.ends_with("\r\n\r\n") {
+            anyhow::ensure!(reader.read_line(&mut headers)? > 0, "incomplete response");
+        }
+        Ok((headers, reader))
+    }
+
+    fn fetch(address: SocketAddr, target: &str) -> Result<(String, Vec<u8>)> {
+        let (headers, mut reader) = request(address, target)?;
+        let mut body = Vec::new();
+        reader.read_to_end(&mut body)?;
+        Ok((headers, body))
+    }
+
+    #[test]
+    fn stalled_wasm_download_does_not_block_assets_reload_or_shutdown() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        File::create(root.path().join("app.wasm"))?.set_len(64 * 1024 * 1024)?;
+        fs::write(root.path().join("index.html"), "<body></body>")?;
+        let base = "/gallery/".parse()?;
+        let preview = Preview::bind(root.path(), Some(&base), None, Some(0), true, None)?;
+        let address = preview.listener.local_addr()?;
+        let live = preview.live()?;
+
+        // Leave the bulk response unread so its socket cannot finish writing.
+        let (headers, mut stalled) = request(address, "GET /gallery/app.wasm")?;
+        assert!(headers.starts_with("HTTP/1.1 200"));
+        assert!(headers.contains("content-type: application/wasm\r\n"));
+        assert!(headers.contains("content-length: 67108864\r\n"));
+        stalled.read_exact(&mut [0; 4])?;
+
+        let (headers, html) = fetch(address, "GET /gallery/?v=1")?;
+        assert!(headers.contains("cross-origin-opener-policy: same-origin\r\n"));
+        assert!(headers.contains("cross-origin-embedder-policy: require-corp\r\n"));
+        assert!(headers.contains("cache-control: no-store\r\n"));
+        assert_eq!(
+            html,
+            live_index("<body></body>".into(), "/gallery/", 1).as_bytes()
+        );
+        assert_eq!(
+            fetch(address, "GET /gallery/__maui_reload.js?v=1")?.1,
+            include_bytes!("reload.js")
+        );
+        live.refresh();
+        assert_eq!(fetch(address, "GET /gallery/__maui_revision")?.1, b"2");
+        assert_eq!(
+            fetch(address, "GET /gallery/")?.1,
+            live_index("<body></body>".into(), "/gallery/", 2).as_bytes()
+        );
+        drop(live);
+        assert!(TcpStream::connect_timeout(&address, Duration::from_secs(1)).is_err());
+        drop(stalled);
+        Ok(())
+    }
+
+    #[test]
+    fn standalone_preview_streams_files_and_omits_live_routes() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let data: Vec<u8> = (0..=255).cycle().take(160_003).collect();
+        fs::write(root.path().join("app data.bin"), &data)?;
+        fs::write(root.path().join("index.html"), "<body></body>")?;
+        let preview = Preview::bind(root.path(), None, None, Some(0), false, None)?;
+        let address = preview.listener.local_addr()?;
+        preview.runtime.block_on(async move {
+            tokio::spawn(preview.site.serve(preview.listener));
+            tokio::task::spawn_blocking(move || -> Result<()> {
+                let (headers, body) = fetch(address, "GET /app%20data.bin?v=1")?;
+                assert_eq!(body, data);
+                assert!(!headers.contains("cross-origin-"));
+                let (headers, body) = fetch(address, "HEAD /app%20data.bin")?;
+                assert!(headers.contains("content-length: 160003\r\n"));
+                assert!(body.is_empty());
+                assert_eq!(fetch(address, "GET /")?.1, b"<body></body>");
+                for path in ["/__maui_revision", "/__maui_reload.js", "/missing"] {
+                    assert!(
+                        fetch(address, &format!("GET {path}"))?
+                            .0
+                            .starts_with("HTTP/1.1 404")
+                    );
+                }
+                assert!(fetch(address, "POST /")?.0.starts_with("HTTP/1.1 405"));
+                Ok(())
+            })
+            .await?
+        })
+    }
 
     #[test]
     fn browser_url_uses_the_listening_port_and_a_reachable_host() -> Result<()> {

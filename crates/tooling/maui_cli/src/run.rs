@@ -344,7 +344,7 @@ impl Run {
         };
         let app = options.package(platform, true)?;
         if platform == Platform::Web {
-            preview(&app.path)?.serve();
+            preview(&app.path)?.serve()?;
         } else {
             app.launch(self.device.as_deref(), &self.args)?;
         }
