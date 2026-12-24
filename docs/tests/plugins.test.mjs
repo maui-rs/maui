@@ -46,6 +46,7 @@ test("publishes just plugin pages, assets, package metadata and bilingual search
     );
   }
   for (const lang of ["en", "zh"]) {
+    const wechatLabel = lang === "zh" ? "微信小程序" : "WeChat";
     const path = lang === "zh" ? "/zh/plugins" : "/plugins";
     const other = lang === "zh" ? "/plugins" : "/zh/plugins";
     const dir = new URL("." + path + "/", dist);
@@ -107,6 +108,10 @@ test("publishes just plugin pages, assets, package metadata and bilingual search
       const options = listing
         .split('class="platform-options"')[1]
         .split("</div>")[0];
+      assert.equal(
+        options.match(/value="mp-wechat"[^>]*>([^<]*)<\/label>/)?.[1].trim(),
+        wechatLabel,
+      );
       assert.deepEqual(
         [
           ...options.matchAll(
@@ -176,6 +181,13 @@ test("publishes just plugin pages, assets, package metadata and bilingual search
         enabled.length > 0 && enabled.every((id) => targets.includes(id)),
       );
       for (const [, id, entry] of entries) {
+        if (id === "mp-wechat") {
+          assert.equal(
+            entry.match(/<(?:a|span)\b[^>]*>([^<]*)</)?.[1].trim(),
+            wechatLabel,
+          );
+          assert.ok(entry.includes(`title="${wechatLabel} · `));
+        }
         const url = path + "?platform=" + id;
         assert.equal(
           entry.includes('href="' + url + '"'),
@@ -190,7 +202,6 @@ test("publishes just plugin pages, assets, package metadata and bilingual search
           implicit,
         );
       }
-      assert.ok(support.includes(zh ? "微信小程序" : "WeChat Mini Program"));
       assert.ok(page.indexOf("install-command") < page.indexOf(support));
       assert.ok(page.indexOf(support) < page.indexOf(aside));
       const resources = aside.match(
