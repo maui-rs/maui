@@ -15,6 +15,8 @@ pub struct VirtualGrid {
     height: Pixels,
     edges: Vec<Pixels>,
     build: CellBuilder,
+    row_key: Option<Box<dyn Fn(usize) -> ElementId>>,
+    keyboard: bool,
     handle: Option<ScrollHandle>,
 }
 impl VirtualGrid {
@@ -36,8 +38,20 @@ impl VirtualGrid {
             height: height.max(px(1.)),
             edges,
             build: Box::new(move |r, c, w, cx| build(r, c, w, cx).into_any_element()),
+            row_key: None,
+            keyboard: false,
             handle: None,
         }
+    }
+    /// Preserve per-cell state when rows are sorted or reordered.
+    pub fn row_key(mut self, key: impl Fn(usize) -> ElementId + 'static) -> Self {
+        self.row_key = Some(Box::new(key));
+        self
+    }
+    /// Move between cells with the arrow keys and keep the active cell visible.
+    pub fn keyboard_navigation(mut self, enabled: bool) -> Self {
+        self.keyboard = enabled;
+        self
     }
     /// Share an application-owned handle for programmatic scrolling.
     pub fn track(mut self, handle: &ScrollHandle) -> Self {
@@ -54,6 +68,13 @@ impl RenderOnce for VirtualGrid {
         });
         let width = *self.edges.last().unwrap();
         let height = self.height;
+        let rows = self.rows;
+        let active = (self.keyboard && rows > 0 && self.edges.len() > 1).then(|| {
+            w.use_keyed_state((self.id.clone(), "active-cell"), cx, |_, cx| {
+                (cx.focus_handle().tab_stop(true), 0usize, 0usize)
+            })
+        });
+        let navigation = active.as_ref().map(|s| (s.clone(), self.edges.clone()));
         let content = canvas(
             move |b, w, cx| {
                 let clip = b.intersect(&w.content_mask().bounds);
@@ -65,20 +86,54 @@ impl RenderOnce for VirtualGrid {
                     (f32::from(clip.top() - b.top()) / f32::from(height)).floor() as usize;
                 let end_row =
                     (f32::from(clip.bottom() - b.top()) / f32::from(height)).ceil() as usize;
+                let rtl = w.system_preferences().right_to_left;
+                let (start, end) = if rtl {
+                    (b.right() - clip.right(), b.right() - clip.left())
+                } else {
+                    (clip.left() - b.left(), clip.right() - b.left())
+                };
                 let first_col = self
                     .edges
-                    .partition_point(|x| *x <= clip.left() - b.left())
+                    .partition_point(|x| *x <= start)
                     .saturating_sub(1);
                 let end_col = self
                     .edges
-                    .partition_point(|x| *x < clip.right() - b.left())
+                    .partition_point(|x| *x < end)
                     .min(self.edges.len() - 1);
                 for r in first_row..end_row.min(self.rows) {
+                    let key = self.row_key.as_ref().map(|key| key(r));
                     for c in first_col..end_col {
                         let width = self.edges[c + 1] - self.edges[c];
-                        let origin = point(b.left() + self.edges[c], b.top() + height * r as f32);
+                        let left = if rtl {
+                            b.right() - self.edges[c + 1]
+                        } else {
+                            b.left() + self.edges[c]
+                        };
+                        let origin = point(left, b.top() + height * r as f32);
                         let mut el = div()
-                            .id(r * (self.edges.len() - 1) + c)
+                            .id(key.clone().map_or_else(
+                                || ElementId::from(r * (self.edges.len() - 1) + c),
+                                |row| (row, c.to_string()).into(),
+                            ))
+                            .when_some(active.as_ref(), |el, state| {
+                                let (focus, ri, ci) = state.read(cx);
+                                let selected = focus.is_focused(w) && (r, c) == (*ri, *ci);
+                                let state = state.clone();
+                                el.when(selected, |el| {
+                                    el.border_1().border_color(w.text_style().color)
+                                })
+                                .on_mouse_down(
+                                    crate::MouseButton::Left,
+                                    move |_, w, cx| {
+                                        state.update(cx, |(focus, row, col), cx| {
+                                            *row = r;
+                                            *col = c;
+                                            focus.focus(w, cx);
+                                            cx.notify();
+                                        });
+                                    },
+                                )
+                            })
                             .w(width)
                             .h(height)
                             .overflow_hidden()
@@ -105,6 +160,57 @@ impl RenderOnce for VirtualGrid {
             .size_full()
             .overflow_scroll()
             .track_scroll(&handle)
+            .when_some(navigation, |el, (state, edges)| {
+                el.track_focus(&state.read(cx).0)
+                    .on_key_down(move |event, w, cx| {
+                        if event.keystroke.modifiers.modified() || w.default_prevented() {
+                            return;
+                        }
+                        let (_, r, c) = state.read(cx);
+                        let (mut row, mut col) = ((*r).min(rows - 1), (*c).min(edges.len() - 2));
+                        let rtl = w.system_preferences().right_to_left;
+                        match event.keystroke.key.as_str() {
+                            "up" => row = row.saturating_sub(1),
+                            "down" => row = (row + 1).min(rows - 1),
+                            key @ ("left" | "right") => {
+                                if (key == "right") ^ rtl {
+                                    col = (col + 1).min(edges.len() - 2)
+                                } else {
+                                    col = col.saturating_sub(1)
+                                }
+                            }
+                            "home" => col = 0,
+                            "end" => col = edges.len() - 2,
+                            _ => return,
+                        }
+                        let reveal = |pos: Pixels, lo: Pixels, hi: Pixels, extent: Pixels| {
+                            -(-pos).clamp((hi - extent).min(lo), lo)
+                        };
+                        let b = handle.bounds().size;
+                        let old = handle.offset();
+                        let (left, right) = if rtl {
+                            (width - edges[col + 1], width - edges[col])
+                        } else {
+                            (edges[col], edges[col + 1])
+                        };
+                        handle.set_offset(point(
+                            reveal(old.x, left, right, b.width),
+                            reveal(
+                                old.y,
+                                height * row as f32,
+                                height * (row + 1) as f32,
+                                b.height,
+                            ),
+                        ));
+                        state.update(cx, |s, cx| {
+                            s.1 = row;
+                            s.2 = col;
+                            cx.notify()
+                        });
+                        w.prevent_default();
+                        cx.stop_propagation()
+                    })
+            })
             .child(content)
     }
 }

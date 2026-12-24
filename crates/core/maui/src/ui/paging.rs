@@ -177,6 +177,30 @@ struct Position {
     velocity: DragVelocity,
 }
 
+type PageObserver = Rc<dyn Fn(usize, f32, &mut App)>;
+/// A shared position sampled by page indicators during paint.
+#[derive(Clone, Default)]
+pub struct PageProgress {
+    position: Rc<Cell<Option<(usize, f32)>>>,
+    observer: Option<PageObserver>,
+    jump: Rc<Cell<bool>>,
+}
+impl PageProgress {
+    /// The controlled page and signed fractional displacement, kept separate
+    /// to avoid losing precision on large lists.
+    pub fn position(&self) -> Option<(usize, f32)> {
+        self.position.get()
+    }
+    /// Observe changes after layout. Unchanged frames do not notify the listener.
+    pub fn on_progress(mut self, f: impl Fn(usize, f32, &mut App) + 'static) -> Self {
+        self.observer = Some(Rc::new(f));
+        self
+    }
+    /// Settle the next render at the controlled destination immediately.
+    pub fn jump(&self) {
+        self.jump.set(true);
+    }
+}
 /// A controlled paging surface. Weights describe the fractions visible at rest.
 /// Only visible items and incoming items during a drag are constructed.
 #[derive(crate::IntoElement)]
@@ -185,6 +209,11 @@ pub struct PageView {
     count: usize,
     index: usize,
     widths: Vec<f32>,
+    axis: Axis,
+    reverse: bool,
+    threshold: f32,
+    progress: Option<PageProgress>,
+    allowed: Option<Rc<dyn Fn(usize) -> bool>>,
     motion: Option<SpringConfig>,
     render: Box<dyn FnMut(usize, &mut Window, &mut App) -> crate::AnyElement>,
     change: Rc<dyn Fn(usize, &mut Window, &mut App)>,
@@ -203,6 +232,11 @@ impl PageView {
             count,
             index: index.min(count.saturating_sub(1)),
             widths: vec![1.],
+            axis: Axis::Horizontal,
+            reverse: false,
+            threshold: 0.28,
+            progress: None,
+            allowed: None,
             motion: Some(SpringConfig::new(320., 34., 1.)),
             render: Box::new(move |i, w, cx| build(i, w, cx).into_any_element()),
             change: Rc::new(change),
@@ -228,6 +262,37 @@ impl PageView {
             .iter()
             .map(|&w| (f64::from(w) / total) as f32)
             .collect();
+        self
+    }
+    /// Read the latest destination from a controller at render time.
+    pub fn index(mut self, index: usize) -> Self {
+        self.index = index.min(self.count.saturating_sub(1));
+        self
+    }
+
+    /// Configure the paging axis.
+    pub fn axis(mut self, axis: Axis) -> Self {
+        self.axis = axis;
+        self
+    }
+    /// Reverse physical movement, independently of reading direction.
+    pub fn reverse(mut self, value: bool) -> Self {
+        self.reverse = value;
+        self
+    }
+    /// Fraction of one slot needed to commit a slow swipe.
+    pub fn snap_threshold(mut self, value: f32) -> Self {
+        self.threshold = value.clamp(0., 1.);
+        self
+    }
+    /// Share live position with a tab strip or another indicator.
+    pub fn progress(mut self, progress: &PageProgress) -> Self {
+        self.progress = Some(progress.clone());
+        self
+    }
+    /// Reject a proposed landing before sending a selection change.
+    pub fn can_select(mut self, allow: impl Fn(usize) -> bool + 'static) -> Self {
+        self.allowed = Some(Rc::new(allow));
         self
     }
     /// Disable snapping animations or use a custom spring.
@@ -283,6 +348,10 @@ impl RenderOnce for PageView {
         let spring = self
             .motion
             .filter(|_| !cx.reduce_motion() && !w.system_preferences().reduce_motion);
+        let jump = self
+            .progress
+            .as_ref()
+            .is_some_and(|p| p.jump.replace(false));
         let x = state.update(cx, |s, _| {
             if s.index != index {
                 let shift = if s.index > index {
@@ -297,11 +366,18 @@ impl RenderOnce for PageView {
                 }
                 s.velocity = DragVelocity::default();
             }
+            if jump {
+                s.anchor = None;
+                s.value = SpringState {
+                    position: target,
+                    velocity: 0.,
+                };
+                s.velocity = DragVelocity::default();
+            }
             let dt = now.saturating_duration_since(s.updated).as_secs_f32();
             s.updated = now;
             if s.anchor.is_none() {
                 if let Some(config) = spring
-                    && (s.value.position - target).abs() <= 3.
                     && !config.is_settled(s.value, target, 0.001)
                 {
                     s.value = config.step(s.value, target, dt);
@@ -315,7 +391,16 @@ impl RenderOnce for PageView {
             }
             s.value.position.clamp(min, max)
         });
-        let rtl = w.system_preferences().right_to_left;
+        if let Some(progress) = self.progress {
+            if progress.position.replace(Some((index, x))) != Some((index, x))
+                && let Some(report) = progress.observer
+            {
+                cx.defer(move |cx| report(index, x, cx));
+            }
+        }
+        let axis = self.axis;
+        let vertical = matches!(axis, Axis::Vertical);
+        let rtl = (!vertical && w.system_preferences().right_to_left) ^ self.reverse;
         let width_factor = if n < self.widths.len() {
             self.widths[0] / self.widths[..n].iter().sum::<f32>()
         } else {
@@ -326,11 +411,15 @@ impl RenderOnce for PageView {
             self.id.clone(),
             w,
             cx,
-            |_, _| Some(DragConstraint::Axis(Axis::Horizontal)),
+            move |_, _| Some(DragConstraint::Axis(axis)),
             move |e, b, w, cx| {
-                let width = (f32::from(b.size.width) * width_factor).max(1.);
-                let delta = f32::from(e.start_position.x - e.position.x) / width
-                    * if rtl { -1. } else { 1. };
+                let (distance, extent) = if vertical {
+                    (e.start_position.y - e.position.y, b.size.height)
+                } else {
+                    (e.start_position.x - e.position.x, b.size.width)
+                };
+                let width = (f32::from(extent) * width_factor).max(1.);
+                let delta = f32::from(distance) / width * if rtl { -1. } else { 1. };
                 let now = cx.background_executor().now();
                 let landing = state.update(cx, |s, cx| {
                     let base = *s.anchor.get_or_insert(s.value.position);
@@ -355,14 +444,21 @@ impl RenderOnce for PageView {
                     // advance relative to the controlled destination on release.
                     let distance = delta;
                     let projected = (target + distance + speed * 0.16).clamp(min, max);
-                    let mut next = projected.round();
-                    if next == target && distance.abs() >= 0.28 && speed * distance >= 0. {
+                    let mut next = if projected.abs() < self.threshold {
+                        0.
+                    } else {
+                        projected.round()
+                    };
+                    if next == target && distance.abs() >= self.threshold && speed * distance >= 0.
+                    {
                         next += distance.signum()
                     }
                     let next = next.clamp(min, max);
                     (next != target).then(|| index.saturating_add_signed(next as isize).min(n - 1))
                 });
-                if let Some(i) = landing {
+                if let Some(i) = landing
+                    && self.allowed.as_ref().is_none_or(|allow| allow(i))
+                {
                     change(i, w, cx)
                 }
             },
@@ -389,9 +485,11 @@ impl RenderOnce for PageView {
                 div()
                     .id(i)
                     .absolute()
-                    .left(relative(x))
-                    .w(relative(width))
-                    .h_full()
+                    .when_else(
+                        vertical,
+                        |el| el.top(relative(x)).h(relative(width)).w_full(),
+                        |el| el.left(relative(x)).w(relative(width)).h_full(),
+                    )
                     .child((self.render)(i, w, cx)),
             );
         }

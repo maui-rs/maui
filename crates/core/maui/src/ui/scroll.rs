@@ -10,6 +10,93 @@ use std::{
     time::Duration,
 };
 
+/// Scroll position shared by fixed viewports and measured lists.
+#[derive(Clone)]
+pub enum ScrollPosition {
+    /// A scrollable div or uniform list.
+    View(ScrollHandle),
+    /// A variable-height list.
+    List(crate::ListState),
+}
+impl From<&ScrollHandle> for ScrollPosition {
+    fn from(handle: &ScrollHandle) -> Self {
+        Self::View(handle.clone())
+    }
+}
+impl From<&crate::ListState> for ScrollPosition {
+    fn from(handle: &crate::ListState) -> Self {
+        Self::List(handle.clone())
+    }
+}
+impl ScrollPosition {
+    /// Current translation of the scrolled content.
+    pub fn offset(&self) -> crate::Point<Pixels> {
+        match self {
+            Self::View(v) => v.offset(),
+            Self::List(v) => v.scroll_px_offset_for_scrollbar(),
+        }
+    }
+    /// Extent measured by the attached viewport.
+    pub fn max_offset(&self) -> crate::Point<Pixels> {
+        match self {
+            Self::View(v) => v.max_offset(),
+            Self::List(v) => v.max_offset_for_scrollbar(),
+        }
+    }
+    /// Move the viewport without rebuilding the scroll model.
+    pub fn set_offset(&self, p: crate::Point<Pixels>) {
+        match self {
+            Self::View(v) => v.set_offset(p),
+            Self::List(v) => v.set_offset_from_scrollbar(p),
+        }
+    }
+}
+/// Time-based edge scrolling for a captured drag. Keep this state with the
+/// drag, call update on pointer events, and tick while rendering the viewport.
+#[derive(Default, Clone)]
+pub struct EdgeAutoScroll {
+    velocity: f32,
+    previous: Option<crate::Instant>,
+}
+impl EdgeAutoScroll {
+    /// Distance is measured from the viewport's logical top. Speed is pixels per second.
+    pub fn update(&mut self, distance: Pixels, extent: Pixels, edge: Pixels, speed: f32, cx: &App) {
+        let zone = f32::from(edge.min(extent * 0.5)).max(1.);
+        let pressure = |d: Pixels| (1. - f32::from(d) / zone).clamp(0., 1.);
+        let velocity = (pressure(distance) - pressure(extent - distance)) * speed.max(0.);
+        if self.velocity.signum() != velocity.signum() || self.velocity == 0. {
+            self.previous = Some(cx.background_executor().now());
+        }
+        self.velocity = velocity;
+    }
+    /// Stop requesting frames after release, cancellation or removal.
+    pub fn stop(&mut self) {
+        *self = Self::default()
+    }
+    /// Advance the handle, returning its displacement since the last frame.
+    pub fn tick(&mut self, handle: impl Into<ScrollPosition>, window: &Window, cx: &App) -> Pixels {
+        let handle = handle.into();
+        if self.velocity == 0. {
+            return px(0.);
+        }
+        let now = cx.background_executor().now();
+        let dt = now
+            .saturating_duration_since(self.previous.replace(now).unwrap_or(now))
+            .as_secs_f32()
+            .min(0.05);
+        let mut next = handle.offset();
+        let old = next.y;
+        next.y = (old + px(dt * self.velocity)).clamp(-handle.max_offset().y, px(0.));
+        if old != next.y {
+            handle.set_offset(next);
+        }
+        if dt == 0. || old != next.y {
+            window.request_animation_frame();
+        }
+        next.y - old
+    }
+}
+
 /// When to show the thumb of an overlay scrollbar.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ScrollbarVisibility {
@@ -108,34 +195,48 @@ impl ScrollbarState {
     }
 }
 
-type Paint = Box<dyn FnOnce(Bounds<Pixels>, &mut Window, &mut App)>;
+type Paint = Box<dyn FnOnce(Bounds<Pixels>, super::ControlState, &mut Window, &mut App)>;
 
-/// A vertical scrollbar overlay. The parent supplies the same scroll handle
+/// A horizontal or vertical scrollbar overlay. The parent supplies the same scroll handle
 /// as its viewport, and paints a thumb inside the provided hit target.
 #[derive(crate::IntoElement)]
 pub struct Scrollbar {
     id: ElementId,
-    handle: ScrollHandle,
+    handle: ScrollPosition,
     width: Pixels,
     minimum: Pixels,
     visibility: ScrollbarVisibility,
     fade: Duration,
+    horizontal: bool,
+    leading: bool,
+    track: Option<Paint>,
     paint: Paint,
 }
 impl Scrollbar {
     /// Create a scrollbar for the trailing edge of a relatively positioned container.
     pub fn new(
         id: impl Into<ElementId>,
-        handle: &ScrollHandle,
+        handle: impl Into<ScrollPosition>,
         paint: impl FnOnce(Bounds<Pixels>, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        Self::with_state(id, handle, move |bounds, _, w, cx| paint(bounds, w, cx))
+    }
+    /// Paint a thumb with the live hover and drag state of its hit target.
+    pub fn with_state(
+        id: impl Into<ElementId>,
+        handle: impl Into<ScrollPosition>,
+        paint: impl FnOnce(Bounds<Pixels>, super::ControlState, &mut Window, &mut App) + 'static,
     ) -> Self {
         Self {
             id: id.into(),
-            handle: handle.clone(),
+            handle: handle.into(),
             width: px(12.),
             minimum: px(24.),
             visibility: ScrollbarVisibility::Auto,
             fade: Duration::from_millis(220),
+            horizontal: false,
+            leading: false,
+            track: None,
             paint: Box::new(paint),
         }
     }
@@ -152,6 +253,31 @@ impl Scrollbar {
         self
     }
 
+    /// Follow the viewport along its horizontal axis.
+    pub fn horizontal(mut self, enabled: bool) -> Self {
+        self.horizontal = enabled;
+        self
+    }
+    /// Put a vertical bar on the leading edge, or a horizontal bar on top.
+    pub fn leading(mut self, enabled: bool) -> Self {
+        self.leading = enabled;
+        self
+    }
+    /// Paint the track behind the thumb, with the same fade and clipping.
+    pub fn track(
+        self,
+        paint: impl FnOnce(Bounds<Pixels>, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.track_with_state(move |bounds, _, w, cx| paint(bounds, w, cx))
+    }
+    /// Paint the track with the same input state as its thumb.
+    pub fn track_with_state(
+        mut self,
+        paint: impl FnOnce(Bounds<Pixels>, super::ControlState, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.track = Some(Box::new(paint));
+        self
+    }
     /// Choose the width of the draggable hit area and the minimum thumb length.
     pub fn dimensions(mut self, width: Pixels, minimum: Pixels) -> Self {
         self.width = width.max(px(1.));
@@ -161,7 +287,10 @@ impl Scrollbar {
 }
 impl RenderOnce for Scrollbar {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let rtl = window.system_preferences().right_to_left;
+        let horizontal = self.horizontal;
+        let leading = self.leading;
+        let left = window.system_preferences().right_to_left ^ leading;
+        let coordinate = move |p: crate::Point<Pixels>| if horizontal { p.x } else { p.y };
         let auto = match self.visibility {
             ScrollbarVisibility::System => cx.should_auto_hide_scrollbars(),
             ScrollbarVisibility::Auto => true,
@@ -177,8 +306,12 @@ impl RenderOnce for Scrollbar {
         canvas(
             |bounds, w, _| w.insert_hitbox(bounds, HitboxBehavior::Normal),
             move |b, hit, w, cx| {
-                let h = b.size.height;
-                let max = handle.max_offset().y;
+                let h = if horizontal {
+                    b.size.width
+                } else {
+                    b.size.height
+                };
+                let max = coordinate(handle.max_offset());
                 if h <= px(1.) || max <= px(0.) || self.visibility == ScrollbarVisibility::Hidden {
                     state.grab.set(None);
                     state.pointer.set(None);
@@ -189,19 +322,29 @@ impl RenderOnce for Scrollbar {
                 }
                 let length = (h * (h / (h + max))).max(self.minimum).min(h - px(1.));
                 let travel = h - length;
-                let offset = travel * (-handle.offset().y / max).clamp(0., 1.);
-                let rect =
-                    Bounds::new(b.origin + point(px(0.), offset), size(b.size.width, length));
-                let opacity = state.opacity(handle.offset().y, auto, self.fade, w, cx);
+                let offset = travel * (-coordinate(handle.offset()) / max).clamp(0., 1.);
+                let start = coordinate(b.origin);
+                let rect = if horizontal {
+                    Bounds::new(
+                        b.origin + point(offset, px(0.)),
+                        size(length, b.size.height),
+                    )
+                } else {
+                    Bounds::new(b.origin + point(px(0.), offset), size(b.size.width, length))
+                };
+                let opacity = state.opacity(coordinate(handle.offset()), auto, self.fade, w, cx);
                 let owner = w.current_view();
-                if auto {
+                {
                     let edge = hit.clone();
                     let hover = state.clone();
                     w.on_mouse_event(move |ev: &MouseMoveEvent, phase, w, cx| {
                         if phase.bubble() && !ev.dragging() {
                             let position = edge.is_hovered(w).then_some(ev.position);
-                            if hover.pointer.replace(position) != position && position.is_some() {
+                            let old = hover.pointer.replace(position);
+                            if auto && position.is_some() && position != old {
                                 hover.active.set(Some(cx.background_executor().now()));
+                                cx.notify(owner);
+                            } else if position.is_some() != old.is_some() {
                                 cx.notify(owner);
                             }
                         }
@@ -212,24 +355,39 @@ impl RenderOnce for Scrollbar {
                 if opacity <= 0. {
                     return;
                 }
-                w.with_element_opacity(Some(opacity), |w| (self.paint)(rect, w, cx));
+                let input = super::ControlState {
+                    pressed: state.grab.get().is_some(),
+                    hovered: hit.is_hovered(w),
+                    focused: false,
+                };
+                w.with_element_opacity(Some(opacity), |w| {
+                    if let Some(track) = self.track {
+                        track(b, input, w, cx)
+                    }
+                    (self.paint)(rect, input, w, cx)
+                });
                 let active = state.clone();
                 let move_to = Rc::new(
                     move |y: Pixels, begin: Option<Pixels>, w: &mut Window, cx: &mut App| {
                         if let Some(origin) = begin {
-                            let grab = if (rect.top()..=rect.bottom()).contains(&origin) {
-                                origin - rect.top()
-                            } else {
-                                length / 2.
-                            };
+                            let grab =
+                                if (start + offset..=start + offset + length).contains(&origin) {
+                                    origin - start - offset
+                                } else {
+                                    length / 2.
+                                };
                             active.grab.set(Some(grab));
                             cx.notify(owner);
                         }
                         if let Some(grab) = active.grab.get() {
-                            let next = -max * ((y - b.top() - grab) / travel).clamp(0., 1.);
+                            let next = -max * ((y - start - grab) / travel).clamp(0., 1.);
                             let old = handle.offset();
-                            if next != old.y {
-                                handle.set_offset(point(old.x, next));
+                            if next != coordinate(old) {
+                                handle.set_offset(if horizontal {
+                                    point(next, old.y)
+                                } else {
+                                    point(old.x, next)
+                                });
                                 cx.notify(owner);
                             }
                             w.prevent_default();
@@ -241,7 +399,12 @@ impl RenderOnce for Scrollbar {
                 let touch_hit = hit.clone();
                 w.on_mouse_event(move |ev: &MouseDownEvent, phase, w, cx| {
                     if phase.bubble() && hit.is_hovered(w) && ev.button == MouseButton::Left {
-                        down(ev.position.y, Some(ev.position.y), w, cx)
+                        down(
+                            coordinate(ev.position),
+                            Some(coordinate(ev.position)),
+                            w,
+                            cx,
+                        )
                     }
                 });
                 let moving = state.clone();
@@ -249,7 +412,7 @@ impl RenderOnce for Scrollbar {
                 w.on_mouse_event(move |ev: &MouseMoveEvent, phase, w, cx| {
                     if phase.capture() && moving.grab.get().is_some() {
                         if ev.dragging() {
-                            on_move(ev.position.y, None, w, cx);
+                            on_move(coordinate(ev.position), None, w, cx);
                         } else {
                             moving.end_drag(owner, cx);
                         }
@@ -269,9 +432,14 @@ impl RenderOnce for Scrollbar {
                         TouchPhase::Started
                             if b.contains(&ev.start_position) && touch_hit.is_hovered(w) =>
                         {
-                            move_to(ev.position.y, Some(ev.start_position.y), w, cx)
+                            move_to(
+                                coordinate(ev.position),
+                                Some(coordinate(ev.start_position)),
+                                w,
+                                cx,
+                            )
                         }
-                        TouchPhase::Moved => move_to(ev.position.y, None, w, cx),
+                        TouchPhase::Moved => move_to(coordinate(ev.position), None, w, cx),
                         TouchPhase::Started => {}
                         TouchPhase::Ended | TouchPhase::Cancelled => state.end_drag(owner, cx),
                     }
@@ -279,11 +447,20 @@ impl RenderOnce for Scrollbar {
             },
         )
         .absolute()
-        .top_0()
-        .when(rtl, |el| el.left_0())
-        .when(!rtl, |el| el.right_0())
-        .h_full()
-        .w(self.width)
+        .when(!horizontal, |el| {
+            el.top_0()
+                .when(left, |el| el.left_0())
+                .when(!left, |el| el.right_0())
+                .h_full()
+                .w(self.width)
+        })
+        .when(horizontal, |el| {
+            el.left_0()
+                .when(leading, |el| el.top_0())
+                .when(!leading, |el| el.bottom_0())
+                .w_full()
+                .h(self.width)
+        })
     }
 }
 

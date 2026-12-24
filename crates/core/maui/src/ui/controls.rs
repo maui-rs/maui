@@ -29,9 +29,10 @@ pub struct WidgetState {
     pub error: bool,
 }
 
+type StyleResolver = dyn Fn(WidgetState, &Window, &App) -> crate::StyleRefinement;
 /// Style resolver inherited by participating controls, including deferred popups.
 #[derive(Clone)]
-pub struct ControlStyle(Rc<dyn Fn(WidgetState) -> crate::StyleRefinement>);
+pub struct ControlStyle(Rc<StyleResolver>);
 impl PartialEq for ControlStyle {
     fn eq(&self, other: &Self) -> bool {
         Rc::ptr_eq(&self.0, &other.0)
@@ -39,11 +40,18 @@ impl PartialEq for ControlStyle {
 }
 impl ControlStyle {
     /// Supply a pure resolver. It can run in both layout and paint.
-    pub fn new(resolve: impl Fn(WidgetState) -> crate::StyleRefinement + 'static) -> Self {
+    pub fn new(
+        resolve: impl Fn(WidgetState, &Window, &App) -> crate::StyleRefinement + 'static,
+    ) -> Self {
         Self(Rc::new(resolve))
     }
-    pub(crate) fn resolve(&self, state: WidgetState) -> crate::StyleRefinement {
-        (self.0)(state)
+    pub(crate) fn resolve(
+        &self,
+        state: WidgetState,
+        w: &Window,
+        cx: &App,
+    ) -> crate::StyleRefinement {
+        (self.0)(state, w, cx)
     }
 }
 impl ControlState {
@@ -154,6 +162,7 @@ type Change = Rc<dyn Fn(Selection, &mut Window, &mut App)>;
 pub struct ChoiceGroup {
     id: ElementId,
     labels: Vec<SharedString>,
+    minimum: usize,
     selected: Rc<Selection>,
     disabled: BTreeSet<usize>,
     change: Change,
@@ -170,6 +179,7 @@ impl ChoiceGroup {
         Self {
             id: id.into(),
             labels: labels.into_iter().map(Into::into).collect(),
+            minimum: 0,
             selected: Rc::new(selected),
             disabled: BTreeSet::new(),
             change: Rc::new(change),
@@ -186,6 +196,11 @@ impl ChoiceGroup {
         self
     }
 
+    /// Reject attempts to remove a selected choice below this count in a multiple selection.
+    pub fn minimum_selected(mut self, count: usize) -> Self {
+        self.minimum = count;
+        self
+    }
     /// Disable individual choices.
     pub fn disabled(mut self, indices: impl IntoIterator<Item = usize>) -> Self {
         self.disabled.extend(indices);
@@ -207,20 +222,13 @@ impl ChoiceGroup {
 
     /// Render into a container that may already contain a shared background.
     /// The renderer can sample per-item motion while constructing the control.
-    pub fn render_items_in(
+    pub fn render_items_in<E: IntoElement>(
         &self,
         container: Div,
         role: Role,
         window: &mut Window,
         cx: &mut App,
-        mut render: impl FnMut(
-            usize,
-            &SharedString,
-            bool,
-            Stateful<Div>,
-            &mut Window,
-            &mut App,
-        ) -> Stateful<Div>,
+        mut render: impl FnMut(usize, &SharedString, bool, Stateful<Div>, &mut Window, &mut App) -> E,
     ) -> Stateful<Div> {
         let mut group = container.id(self.id.clone()).flex();
         let enabled = |i: &usize| !self.disabled.contains(i);
@@ -244,7 +252,12 @@ impl ChoiceGroup {
             let selected = self.selected.contains(i);
             let change = self.change.clone();
             let selection = self.selected.clone();
+            let minimum = self.minimum;
             let mut item = pressable(i, role, label.clone(), !enabled(&i), move |_, w, cx| {
+                if matches!(&*selection, Selection::Multiple(values) if values.contains(&i) && values.len()<=minimum)
+                {
+                    return;
+                }
                 change(selection.choosing(i), w, cx);
             });
             item = match role {

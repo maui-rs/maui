@@ -23,6 +23,8 @@ pub enum ModalPlacement {
     BottomEnd,
     /// Attach to the leading edge, with the full safe-area height available to the panel.
     Start,
+    /// Attach to the trailing side of the viewport.
+    End,
     /// Fit a popup at a window coordinate.
     At(Point<Pixels>),
 }
@@ -114,6 +116,12 @@ impl RenderOnce for Modal {
         let is_route = matches!(self.placement, ModalPlacement::FullScreen);
         let back = move |e: &crate::BackGestureEvent, w: &mut Window, cx: &mut App| {
             if e.phase == BackGesturePhase::Committed {
+                if is_route {
+                    progress.update(cx, |p, cx| {
+                        *p = 0.;
+                        cx.notify()
+                    });
+                }
                 dismiss(w, cx)
             } else if is_route && !w.system_preferences().reduce_motion && !cx.reduce_motion() {
                 progress.update(cx, |p, cx| {
@@ -212,6 +220,7 @@ impl RenderOnce for Modal {
             ModalPlacement::Center => layer.child(panel(content)),
             ModalPlacement::Bottom => layer.items_end().child(panel(content)),
             ModalPlacement::BottomEnd => layer.items_end().justify_end().child(panel(content)),
+            ModalPlacement::End => layer.justify_end().child(panel(content.h_full())),
             ModalPlacement::Start => layer.justify_start().child(panel(content.h_full())),
             ModalPlacement::At(point) => layer.child(
                 anchored()
@@ -255,6 +264,7 @@ pub struct Dropdown {
     width: Option<Pixels>,
     above: bool,
     submenu: bool,
+    allow_overlap: bool,
     height: Pixels,
     content: AnyElement,
     dismiss: Option<Dismiss>,
@@ -269,6 +279,12 @@ impl Dropdown {
     /// and keep clicks on the submenu inside the parent dismissal region.
     pub fn submenu(mut self, value: bool) -> Self {
         self.submenu = value;
+        self
+    }
+    /// Let the popup overlap its anchor when neither side has room for its
+    /// preferred height. Useful for hints attached to large content regions.
+    pub fn allow_overlap(mut self, value: bool) -> Self {
+        self.allow_overlap = value;
         self
     }
     /// Prefer the area above the anchor when it has enough room.
@@ -293,6 +309,7 @@ pub fn dropdown(height: Pixels, content: impl IntoElement) -> Dropdown {
         width: None,
         above: false,
         submenu: false,
+        allow_overlap: false,
         height,
         content: content.into_any_element(),
         dismiss: None,
@@ -305,6 +322,7 @@ impl RenderOnce for Dropdown {
             width,
             above: prefer_above,
             submenu,
+            allow_overlap,
             height,
             content,
             dismiss,
@@ -327,7 +345,7 @@ impl RenderOnce for Dropdown {
                 let below = visible.bottom() - anchor.bottom();
                 let upwards =
                     (prefer_above && above >= height) || (below < height && above > below);
-                let height = height.min(if submenu {
+                let height = height.min(if submenu || allow_overlap {
                     visible.size.height
                 } else if upwards {
                     above
@@ -354,12 +372,16 @@ impl RenderOnce for Dropdown {
                 }
                 .clamp(visible.left(), visible.right() - width);
                 let y = if submenu {
-                    anchor.top().clamp(visible.top(), visible.bottom() - height)
+                    anchor.top()
                 } else if upwards {
                     anchor.top() - height
                 } else {
                     anchor.bottom()
-                };
+                }
+                .clamp(
+                    visible.top(),
+                    (visible.bottom() - height).max(visible.top()),
+                );
                 let mut popup = div()
                     .w(width)
                     .h(height)

@@ -3507,7 +3507,7 @@ impl Interactivity {
                         && hit.is_hovered(window)
                 }
             }
-            style.refine(&resolve.resolve(state));
+            style.refine(&resolve.resolve(state, window, cx));
         }
         style
     }

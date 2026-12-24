@@ -86,11 +86,23 @@ pub struct RangeControl {
     disabled: bool,
     change: Change,
     projection: Option<Projection>,
+    begin: Option<Release>,
+    format: Option<Rc<dyn Fn(f64) -> SharedString>>,
     release: Option<Release>,
     motion: Option<crate::SpringConfig>,
 }
 
 impl RangeControl {
+    /// Called once when a pointer or touch drag captures a thumb.
+    pub fn on_drag_start(mut self, begin: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.begin = Some(Rc::new(begin));
+        self
+    }
+    /// Provide a human-readable value while preserving the numeric accessibility range.
+    pub fn value_format(mut self, format: impl Fn(f64) -> SharedString + 'static) -> Self {
+        self.format = Some(Rc::new(format));
+        self
+    }
     /// Bind the first thumb. Use [Self::end] for interval selection.
     pub fn new(
         id: impl Into<ElementId>,
@@ -107,6 +119,8 @@ impl RangeControl {
             end: None,
             disabled: false,
             projection: None,
+            begin: None,
+            format: None,
             release: None,
             motion: None,
             change: Rc::new(change),
@@ -167,6 +181,8 @@ impl RangeControl {
             disabled,
             change,
             projection,
+            begin: started,
+            format,
             release,
             motion,
         } = self;
@@ -231,6 +247,7 @@ impl RangeControl {
                 .aria_label(title)
                 .aria_disabled(disabled)
                 .aria_numeric_value(value)
+                .when_some(format.as_ref(), |el, format| el.aria_value(format(value)))
                 .aria_numeric_value_step(range.increment())
                 .aria_min_numeric_value(if upper { start } else { range.min })
                 .aria_max_numeric_value(if upper {
@@ -316,7 +333,11 @@ impl RangeControl {
                                 let t = range.fraction(at(origin));
                                 let upper = high
                                     .is_some_and(|h| t > (h + low) / 2. || (low == h && t >= h));
-                                active.set(Some(upper));
+                                if active.replace(Some(upper)).is_none()
+                                    && let Some(start) = &started
+                                {
+                                    start(w, cx);
+                                }
                                 handles[usize::from(upper)].focus(w, cx);
                             }
                             if let Some(upper) = active.get() {

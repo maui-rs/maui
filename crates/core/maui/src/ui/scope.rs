@@ -24,14 +24,60 @@ pub(crate) struct Inherited {
     // Propagate this flag through nested scopes and deferred draws. Hit testing
     // and event registration only need to inspect the top of the stack.
     inert: bool,
+    local_only: bool,
 }
 impl PartialEq for Inherited {
     fn eq(&self, other: &Self) -> bool {
         self.inert == other.inert
+            && self.local_only == other.local_only
             && (Rc::ptr_eq(&self.value, &other.value) || self.value.equals(other.value.value()))
     }
 }
+/// The scoped values visible where an event or presentation was created.
+/// This captures local overrides only. Window preferences remain live.
+#[derive(Clone, Default)]
+pub struct ScopeSnapshot(Vec<Inherited>);
+impl ScopeSnapshot {
+    /// Apply the captured overrides to an independent subtree.
+    pub fn wrap(&self, child: impl IntoElement) -> AnyElement {
+        self.0
+            .iter()
+            .rev()
+            .fold(child.into_any_element(), |child, value| {
+                Scope {
+                    value: value.clone(),
+                    child,
+                }
+                .into_any_element()
+            })
+    }
+    /// Run an event callback with its original inherited values.
+    pub fn run<R>(&self, w: &mut Window, f: impl FnOnce(&mut Window) -> R) -> R {
+        if self.0.is_empty() && w.inherited.is_empty() {
+            return f(w);
+        }
+        let original = std::mem::replace(&mut w.inherited, self.0.clone());
+        let mut guard = scopeguard::guard(w, |w| w.inherited = original);
+        f(&mut guard)
+    }
+}
 impl Window {
+    /// Capture the local overrides for a later callback or presentation.
+    pub fn capture_scope(&self) -> ScopeSnapshot {
+        ScopeSnapshot(
+            self.inherited
+                .iter()
+                .filter(|item| !item.local_only)
+                .cloned()
+                .collect(),
+        )
+    }
+    /// Find all overrides of this type, from the outermost to the nearest.
+    pub fn inherited_values<T: 'static>(&self) -> impl Iterator<Item = &T> {
+        self.inherited
+            .iter()
+            .filter_map(|e| e.value.value().downcast_ref())
+    }
     /// Nearest value of this type in the subtree currently being drawn.
     pub fn inherited<T: 'static>(&self) -> Option<&T> {
         self.inherited
@@ -58,6 +104,7 @@ pub fn scope<T: PartialEq + 'static>(value: T, child: impl IntoElement) -> Scope
         value: Inherited {
             value: Rc::new(value),
             inert: false,
+            local_only: false,
         },
         child: child.into_any_element(),
     }
@@ -77,6 +124,13 @@ pub fn inert(child: impl IntoElement) -> Scope {
 pub struct Scope {
     value: Inherited,
     child: AnyElement,
+}
+impl Scope {
+    /// Prevent frame-local collectors from being retained by callbacks and popups.
+    pub(crate) fn local(mut self) -> Self {
+        self.value.local_only = true;
+        self
+    }
 }
 impl Element for Scope {
     type RequestLayoutState = ();

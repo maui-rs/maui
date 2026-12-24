@@ -871,6 +871,8 @@ impl TextLayout {
         window: &mut Window,
         _: &mut App,
     ) -> LayoutId {
+        let mut runs = runs;
+        crate::ui::collect_text(window, self, &text, &mut runs);
         window.request_keyed_measure(
             &crate::Style::default(),
             self.measurement(text, runs, window),
@@ -1073,6 +1075,9 @@ impl TextLayout {
             .collect()
     }
 
+    pub(crate) fn placed_bounds(&self) -> Option<Bounds<Pixels>> {
+        self.0.borrow().as_ref()?.placement.map(|p| p.bounds)
+    }
     /// The bounds of this layout.
     pub fn bounds(&self) -> Bounds<Pixels> {
         self.0.borrow().as_ref().unwrap().placement.unwrap().bounds

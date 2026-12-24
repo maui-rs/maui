@@ -40,6 +40,8 @@ pub struct TestPlatform {
         RefCell<Option<Box<dyn FnMut(&dyn crate::Action) -> Option<crate::MenuCommandState>>>>,
     displays: RefCell<Vec<TestDisplay>>,
     displays_changed_callback: RefCell<Option<Box<dyn FnMut()>>>,
+    text_scale: Cell<f32>,
+    text_scale_changed: RefCell<Option<Box<dyn FnMut()>>>,
     active_cursor: Mutex<CursorStyle>,
     cursor_visible: Cell<bool>,
     current_clipboard_item: Mutex<Option<ClipboardItem>>,
@@ -93,6 +95,21 @@ pub(crate) struct TestPrompts {
 }
 
 impl TestPlatform {
+    pub(super) fn simulate_text_scale(&self, value: f32) {
+        let value = if value.is_finite() && value > 0. {
+            value
+        } else {
+            1.
+        };
+        if self.text_scale.replace(value) != value {
+            let callback = self.text_scale_changed.take();
+            if let Some(mut callback) = callback {
+                callback();
+                self.text_scale_changed.replace(Some(callback));
+            }
+        }
+    }
+
     #[cfg(any(test, feature = "test-support"))]
     pub(super) fn restore_cursor_visibility(&self) {
         self.cursor_visible.set(true);
@@ -215,6 +232,8 @@ impl TestPlatform {
             cursor_visible: Cell::new(true),
             displays: RefCell::new(vec![TestDisplay::new()]),
             displays_changed_callback: Default::default(),
+            text_scale: Cell::new(1.),
+            text_scale_changed: Default::default(),
             windows: Default::default(),
             active_window: Default::default(),
             menu_command_state: Default::default(),
@@ -489,6 +508,14 @@ impl TestPlatform {
 }
 
 impl Platform for TestPlatform {
+    fn text_scale_factor(&self) -> f32 {
+        self.text_scale.get()
+    }
+
+    fn on_text_scale_factor_change(&self, callback: Box<dyn FnMut()>) {
+        self.text_scale_changed.replace(Some(callback));
+    }
+
     fn http_client(&self) -> std::sync::Arc<dyn crate::http_client::HttpClient> {
         crate::http_client::offline_client()
     }

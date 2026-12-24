@@ -549,3 +549,30 @@ fn inert_subtrees_keep_layout_but_pass_through_input_and_focus(cx: &mut TestAppC
         assert!(!nodes.iter().any(|(_, n)| n.label() == Some("Closing")));
     });
 }
+
+#[crate::test]
+fn host_text_scale_updates_open_windows(cx: &mut crate::TestAppContext) {
+    struct Label;
+    impl crate::Render for Label {
+        fn render(
+            &mut self,
+            _: &mut crate::Window,
+            _: &mut crate::Context<Self>,
+        ) -> impl crate::IntoElement {
+            crate::div()
+        }
+    }
+    let (_, cx) = cx.add_window_view(|_, _| Label);
+    for scale in [1.5, 2., 1.] {
+        cx.platform_window()
+            .simulate_preferences_change(crate::SystemPreferences {
+                text_scale: scale,
+                ..Default::default()
+            });
+        cx.run_until_parked();
+        cx.update(|w, cx| {
+            assert_eq!(cx.text_scale_factor(), scale);
+            assert_eq!(w.system_preferences().text_scale, scale);
+        });
+    }
+}

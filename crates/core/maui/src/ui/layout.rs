@@ -328,6 +328,24 @@ impl Field {
                 log::error!("Could not draw input text: {err}");
             }
         }
+        if let Some(observer) = self.rules.rows.clone() {
+            let rows = layout
+                .paragraphs
+                .iter()
+                .map(|p| p.line.row_count())
+                .sum::<usize>()
+                .max(1);
+            if self.observed_rows.replace(rows) != Some(rows) {
+                cx.defer(move |cx| observer(rows, cx))
+            }
+        }
+        if let Some(observer) = self.rules.selection.clone() {
+            let range = self.units(self.selection());
+            if self.observed_selection.as_ref() != Some(&range) {
+                self.observed_selection = Some(range.clone());
+                cx.defer(move |cx| observer(range, cx));
+            }
+        }
         self.layout = Some(layout);
     }
 }

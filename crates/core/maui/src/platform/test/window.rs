@@ -460,7 +460,17 @@ impl TestWindow {
 
     /// Simulate live changes to the system locale and accessibility settings.
     pub fn simulate_preferences_change(&self, preferences: crate::SystemPreferences) {
-        self.0.lock().preferences = preferences;
+        // Font scale belongs to the host, just as on a real platform.
+        // Notify it without holding the window lock: observers re-read this window.
+        let scale = preferences.text_scale;
+        let platform = {
+            let mut state = self.0.lock();
+            state.preferences = preferences;
+            state.platform.upgrade()
+        };
+        if let Some(platform) = platform {
+            platform.simulate_text_scale(scale);
+        }
         self.notify_appearance_changed();
     }
 

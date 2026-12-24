@@ -534,6 +534,7 @@ pub(crate) struct ElementMouseListener<
     F: ?Sized = dyn Fn(&dyn Any, DispatchPhase, &Hitbox, &mut Window, &mut App),
 > {
     hitbox: Option<Hitbox>,
+    scope: crate::ui::ScopeSnapshot,
     callback: F,
 }
 
@@ -542,6 +543,7 @@ impl ElementMouseListener {
         listener: impl Fn(&E, DispatchPhase, &Hitbox, &mut Window, &mut App) + 'static,
     ) -> Box<Self> {
         Box::new(ElementMouseListener {
+            scope: Default::default(),
             hitbox: None,
             callback: move |event: &dyn Any,
                             phase,
@@ -571,7 +573,9 @@ impl AnyMouseListener {
                     .hitbox
                     .as_ref()
                     .expect("listener registered without a hitbox");
-                (listener.callback)(event, phase, hitbox, window, cx);
+                listener
+                    .scope
+                    .run(window, |w| (listener.callback)(event, phase, hitbox, w, cx));
             }
         }
     }
@@ -4591,6 +4595,7 @@ impl Window {
         let scale_factor = self.scale_factor();
         #[cfg(feature = "profiler")]
         let request_layout_start = self.window_profiler.now();
+        self.presentations.notice_bounds = None;
         let mut root_element = self.root.as_ref().unwrap().clone().into_any_element();
         let root_layout_id = root_element.request_layout(self, cx);
         #[cfg(feature = "profiler")]
@@ -6771,6 +6776,7 @@ impl Window {
             return;
         }
 
+        let scope = self.capture_scope();
         self.rendered_frame
             .records
             .current()
@@ -6778,7 +6784,7 @@ impl Window {
             .push(AnyMouseListener::Window(Box::new(
                 move |event: &dyn Any, phase: DispatchPhase, window: &mut Window, cx: &mut App| {
                     if let Some(event) = event.downcast_ref() {
-                        listener(event, phase, window, cx)
+                        scope.run(window, |w| listener(event, phase, w, cx))
                     }
                 },
             )));
@@ -6793,6 +6799,7 @@ impl Window {
         if self.is_inert() {
             return;
         }
+        listener.scope = self.capture_scope();
         listener.hitbox = Some(hitbox.clone());
         self.rendered_frame
             .records
@@ -6818,10 +6825,11 @@ impl Window {
             return;
         }
 
+        let scope = self.capture_scope();
         self.rendered_frame.dispatch_tree.on_key_event(Rc::new(
             move |event: &dyn Any, phase, window: &mut Window, cx: &mut App| {
                 if let Some(event) = event.downcast_ref::<Event>() {
-                    listener(event, phase, window, cx)
+                    scope.run(window, |w| listener(event, phase, w, cx))
                 }
             },
         ));
@@ -6842,11 +6850,12 @@ impl Window {
             return;
         }
 
+        let scope = self.capture_scope();
         self.rendered_frame
             .dispatch_tree
             .on_modifiers_changed(Rc::new(
                 move |event: &ModifiersChangedEvent, window: &mut Window, cx: &mut App| {
-                    listener(event, window, cx)
+                    scope.run(window, |w| listener(event, w, cx))
                 },
             ));
     }
@@ -8290,9 +8299,11 @@ impl Window {
             return;
         }
 
-        self.rendered_frame
-            .dispatch_tree
-            .on_action(action_type, Rc::new(listener));
+        let scope = self.capture_scope();
+        self.rendered_frame.dispatch_tree.on_action(
+            action_type,
+            Rc::new(move |action, phase, w, cx| scope.run(w, |w| listener(action, phase, w, cx))),
+        );
     }
 
     /// Register a capturing action listener on this node for the next frame if the condition is true.
@@ -8418,10 +8429,14 @@ impl Window {
         &mut self,
         node_id: accesskit::NodeId,
         action: accesskit::Action,
-        listener: impl FnMut(Option<&accesskit::ActionData>, &mut Window, &mut App) + 'static,
+        mut listener: impl FnMut(Option<&accesskit::ActionData>, &mut Window, &mut App) + 'static,
     ) {
-        self.a11y
-            .add_action_listener(node_id, action, Box::new(listener));
+        let scope = self.capture_scope();
+        self.a11y.add_action_listener(
+            node_id,
+            action,
+            Box::new(move |data, w, cx| scope.run(w, |w| listener(data, w, cx))),
+        );
     }
 
     pub(crate) fn handle_a11y_action(&mut self, request: accesskit::ActionRequest, cx: &mut App) {

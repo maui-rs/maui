@@ -17,6 +17,11 @@ use std::{
 #[must_use = "await the result or call detach for fire-and-forget surfaces"]
 pub struct Presentation<T>(oneshot::Receiver<T>);
 impl<T> Presentation<T> {
+    /// An absent result, for example when route replacement is vetoed.
+    pub fn cancelled() -> Self {
+        let (_, rx) = oneshot::channel();
+        Self(rx)
+    }
     /// Keep the surface visible without consuming its result.
     pub fn detach(self) {}
 }
@@ -31,10 +36,12 @@ impl<T> Future for Presentation<T> {
 struct Lifecycle {
     animation: Cell<Option<(SpringTrack, Option<SpringConfig>)>>,
     closing: Cell<bool>,
+    allow_dismiss: RefCell<Option<Rc<dyn Fn() -> bool>>>,
 }
 
 struct Entry {
     route: bool,
+    scope: super::ScopeSnapshot,
     key: Rc<Lifecycle>,
     view: AnyView,
     cancel: Box<dyn Fn()>,
@@ -49,6 +56,7 @@ impl Drop for Entry {
 pub(crate) struct Presentations {
     stack: Vec<Entry>,
     queue: VecDeque<Entry>,
+    pub(crate) notice_bounds: Option<crate::Bounds<crate::Pixels>>,
 }
 impl Presentations {
     pub(crate) fn elements(&self) -> Vec<AnyElement> {
@@ -56,7 +64,7 @@ impl Presentations {
             .front()
             .into_iter()
             .chain(&self.stack)
-            .map(|e| e.view.clone().into_any_element())
+            .map(|e| e.scope.wrap(e.view.clone()))
             .collect()
     }
     fn close(&mut self, key: &Rc<Lifecycle>, finish: impl FnOnce()) -> bool {
@@ -101,7 +109,20 @@ impl<T> Clone for Response<T> {
         }
     }
 }
+impl Lifecycle {
+    fn accepts_dismissal(&self) -> bool {
+        self.allow_dismiss
+            .borrow()
+            .as_ref()
+            .is_none_or(|guard| guard())
+    }
+}
 impl<T> Response<T> {
+    /// Register a guard for Back, Escape, gestures and programmatic dismissal.
+    /// Completing with an explicit result remains possible, e.g. after saving.
+    pub fn on_dismiss_request(&self, guard: impl Fn() -> bool + 'static) {
+        *self.key.allow_dismiss.borrow_mut() = Some(Rc::new(guard));
+    }
     /// Animate a presented surface from 0 (hidden) to 1 (shown) and back.
     /// Call once in the presentation builder on each render. Results are
     /// delivered immediately. The next queued notice starts after the exit.
@@ -145,7 +166,23 @@ impl<T> Response<T> {
     }
     /// Dismiss without submitting.
     pub fn dismiss(&self, w: &mut Window) -> bool {
-        if !w.presentations.close(&self.key, || {}) {
+        if !w
+            .presentations
+            .stack
+            .last()
+            .is_some_and(|e| Rc::ptr_eq(&e.key, &self.key))
+            && !w
+                .presentations
+                .queue
+                .front()
+                .is_some_and(|e| Rc::ptr_eq(&e.key, &self.key))
+        {
+            return false;
+        }
+        if self.is_closing()
+            || !self.key.accepts_dismissal()
+            || !w.presentations.close(&self.key, || {})
+        {
             return false;
         }
         w.refresh();
@@ -197,6 +234,11 @@ impl Window {
     }
     /// Pop routes and their child surfaces, resolving outstanding results as cancelled.
     pub fn pop_routes_to(&mut self, depth: usize) {
+        self.try_pop_routes_to(depth);
+    }
+    /// Check every affected guard before mutating the stack. A refusal keeps
+    /// all pending results and their owning routes intact.
+    pub fn try_pop_routes_to(&mut self, depth: usize) -> bool {
         if let Some((index, _)) = self
             .presentations
             .stack
@@ -205,9 +247,17 @@ impl Window {
             .filter(|(_, e)| e.route && !e.key.closing.get())
             .nth(depth)
         {
+            if self.presentations.stack[index..]
+                .iter()
+                .rev()
+                .any(|e| !e.key.closing.get() && !e.key.accepts_dismissal())
+            {
+                return false;
+            }
             self.presentations.stack.truncate(index);
             self.refresh();
         }
+        true
     }
     fn present_inner<T: 'static, E: IntoElement>(
         &mut self,
@@ -252,10 +302,19 @@ impl Window {
                     }
                     lifecycle.animation.set(Some((track, exit)));
                 }
-                build(response.clone(), w, cx).into_any_element()
+                let child = build(response.clone(), w, cx).into_any_element();
+                if queued {
+                    // An absolutely positioned notice needs a containing block. The
+                    // root itself is sized by the window, not by the notice.
+                    use crate::prelude::*;
+                    div().relative().size_full().child(child).into_any_element()
+                } else {
+                    child
+                }
             }))
         });
         let entry = Entry {
+            scope: self.capture_scope(),
             route,
             key,
             view: view.into(),
@@ -278,11 +337,35 @@ impl Window {
             return false;
         };
         let key = entry.key.clone();
-        if !self.presentations.close(&key, || {}) {
+        if key.closing.get() || !key.accepts_dismissal() || !self.presentations.close(&key, || {}) {
             return false;
         }
         self.refresh();
         true
+    }
+    /// Reserve the unobstructed area for transient content during prepaint.
+    pub fn set_notice_bounds(&mut self, bounds: crate::Bounds<crate::Pixels>) {
+        self.presentations.notice_bounds = Some(bounds);
+    }
+    /// The active content area clipped to keyboard and system insets.
+    pub fn notice_bounds(&self) -> crate::Bounds<crate::Pixels> {
+        let visible = self.fully_visible_bounds();
+        self.presentations
+            .notice_bounds
+            .map(|b| b.intersect(&visible))
+            .filter(|b| !b.is_empty())
+            .unwrap_or(visible)
+    }
+    /// Close the current notice without cancelling queued notices.
+    pub fn dismiss_notice(&mut self) -> bool {
+        let Some(key) = self.presentations.queue.front().map(|e| e.key.clone()) else {
+            return false;
+        };
+        let result = self.presentations.close(&key, || {});
+        if result {
+            self.refresh()
+        }
+        result
     }
     /// Cancel both visible and pending transient surfaces.
     pub fn clear_notices(&mut self) {
@@ -357,5 +440,72 @@ mod tests {
                 42.
             );
         });
+    }
+}
+
+/// View-owned navigation history for an embedded navigator. The application
+/// chooses stable route identifiers and decides where to persist the snapshot.
+/// A restored history never contains callbacks or in-flight overlay responses.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RouteStack<R> {
+    root: R,
+    children: Vec<R>,
+}
+impl<R> RouteStack<R> {
+    /// A stack always has a root.
+    pub fn new(root: R) -> Self {
+        Self {
+            root,
+            children: vec![],
+        }
+    }
+    /// Restore a nonempty path in root-to-leaf order.
+    pub fn restore(path: impl IntoIterator<Item = R>) -> Option<Self> {
+        let mut path = path.into_iter();
+        Some(Self {
+            root: path.next()?,
+            children: path.collect(),
+        })
+    }
+    /// The visible route.
+    pub fn current(&self) -> &R {
+        self.children.last().unwrap_or(&self.root)
+    }
+    /// Enumerate the identifiers to save, including the root.
+    pub fn path(&self) -> impl Iterator<Item = &R> {
+        std::iter::once(&self.root).chain(&self.children)
+    }
+    /// Push an identifier onto this stack only.
+    pub fn push(&mut self, route: R) {
+        self.children.push(route)
+    }
+    /// Whether a back action can be consumed.
+    pub fn can_pop(&self) -> bool {
+        !self.children.is_empty()
+    }
+    /// Pop only after the active page grants permission.
+    pub fn pop_if(&mut self, allow: impl FnOnce(&R) -> bool) -> Option<R> {
+        if !allow(self.children.last()?) {
+            return None;
+        }
+        self.children.pop()
+    }
+    /// Return to the previous route.
+    pub fn pop(&mut self) -> Option<R> {
+        self.pop_if(|_| true)
+    }
+}
+#[cfg(test)]
+mod history_tests {
+    use super::RouteStack;
+    #[test]
+    fn restore_and_intercept_nested_back() {
+        let mut history = RouteStack::restore(["root", "edit"]).unwrap();
+        assert_eq!(history.pop_if(|_| false), None);
+        assert_eq!(history.current(), &"edit");
+        assert_eq!(history.pop(), Some("edit"));
+        assert!(!history.can_pop());
+        assert_eq!(history.pop(), None);
+        assert!(RouteStack::<u8>::restore([]).is_none());
     }
 }

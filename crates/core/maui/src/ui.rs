@@ -1,18 +1,21 @@
 //! Shared interaction primitives for controls, text editors and modal surfaces.
 
 mod controls;
+mod selection_area;
+pub use selection_area::SelectionArea;
+pub(crate) use selection_area::collect_text;
 mod editor;
 use editor::InputRules;
-pub use editor::{TextController, character_count};
+pub use editor::{TextController, TextEditingValue, TextScaling, character_count};
 mod grid;
 pub use grid::VirtualGrid;
 mod layout;
 mod motion;
 mod paging;
-pub use paging::{DragVelocity, PageView, drag_region};
+pub use paging::{DragVelocity, PageProgress, PageView, drag_region};
 mod presentation;
 pub(crate) use presentation::Presentations;
-pub use presentation::{Presentation, Response};
+pub use presentation::{Presentation, Response, RouteStack};
 mod contour;
 pub use contour::{Contour, ContourMorph};
 pub use motion::{SpringTrack, Translation, reveal, spring_value, spring_value_from, translate};
@@ -21,7 +24,7 @@ mod range;
 mod scope;
 mod scroll;
 pub(crate) use scope::Inherited;
-pub use scope::{Scope, inert, scope};
+pub use scope::{Scope, ScopeSnapshot, inert, scope};
 mod suggestions;
 use crate::{
     App, Bounds, ClipboardItem, Context, CursorStyle, ElementInputHandler, EntityInputHandler,
@@ -36,7 +39,9 @@ pub use controls::{
 use layout::EditorLayout;
 pub use overlay::{Dropdown, Modal, ModalPlacement, dropdown};
 pub use range::{RangeControl, ValueRange};
-pub use scroll::{ScrollCoordinator, Scrollbar, ScrollbarVisibility};
+pub use scroll::{
+    EdgeAutoScroll, ScrollCoordinator, ScrollPosition, Scrollbar, ScrollbarVisibility,
+};
 use std::ops::Range;
 pub use suggestions::{ListBoxState, SuggestionMatches, Suggestions};
 use unicode_segmentation::UnicodeSegmentation;
@@ -67,6 +72,8 @@ struct Field {
     blur_subscription: Option<crate::Subscription>,
     edit: Edit,
     rules: InputRules,
+    observed_rows: Option<usize>,
+    observed_selection: Option<Range<usize>>,
     clipboard_revision: u64,
 }
 
@@ -518,7 +525,39 @@ impl EntityInputHandler for Field {
                 text,
                 self.configuration.multiline,
             );
-            self.replace_and_mark_text_in_range(Some(self.units(bytes)), &value, None, window, cx);
+            if let Some(filter) = &self.rules.filter {
+                let old = TextEditingValue {
+                    text: self.text.clone(),
+                    selection: self.units(self.selection()),
+                };
+                let mut next = old.clone();
+                let end =
+                    next.text[..bytes.start].encode_utf16().count() + value.encode_utf16().count();
+                next.text.replace_range(bytes, &value);
+                next.selection = end..end;
+                let mut next = filter(&old, next);
+                if let Some(limit) = self.rules.limit
+                    && let Some((cut, _)) = next.text.grapheme_indices(true).nth(limit)
+                {
+                    next.text.truncate(cut);
+                }
+                let all = self.units(0..self.text.len());
+                self.replace_and_mark_text_in_range(
+                    Some(all),
+                    &next.text,
+                    Some(next.selection),
+                    window,
+                    cx,
+                );
+            } else {
+                self.replace_and_mark_text_in_range(
+                    Some(self.units(bytes)),
+                    &value,
+                    None,
+                    window,
+                    cx,
+                );
+            }
             self.marked = None;
         }
     }
@@ -870,6 +909,8 @@ impl Field {
             layout: None,
             edit: Box::new(|_, _| {}),
             rules: InputRules::default(),
+            observed_rows: None,
+            observed_selection: None,
             clipboard_revision: 0,
             preferred_x: None,
             reveal: true,
@@ -933,6 +974,12 @@ impl RenderOnce for TextField {
             controller.bind(&editor);
         }
         let focus = editor.update(cx, |field, cx| {
+            if rules.rows.is_none() {
+                field.observed_rows = None
+            }
+            if rules.selection.is_none() {
+                field.observed_selection = None
+            }
             field.rules = rules;
             if let Some(handle) = requested_focus {
                 if handle.id != field.focus.id {
@@ -976,10 +1023,46 @@ impl RenderOnce for TextField {
         if disabled && focus.is_focused(window) {
             window.blur(cx);
         }
+        let field = editor.read(cx);
+        let lens = field
+            .rules
+            .magnifier
+            .as_ref()
+            .filter(|_| field.handle_drag && !field.obscured() && focus.is_focused(window))
+            .and_then(|build| {
+                let at = field
+                    .layout
+                    .as_ref()?
+                    .handle(field.display_index(field.cursor));
+                let before = &field.text[..field.cursor];
+                let start = before
+                    .grapheme_indices(true)
+                    .rev()
+                    .take(4)
+                    .last()
+                    .map_or(0, |v| v.0);
+                let after = &field.text[field.cursor..];
+                let end = after
+                    .grapheme_indices(true)
+                    .nth(4)
+                    .map_or(after.len(), |v| v.0);
+                let body = build(&before[start..], &after[..end]);
+                Some(
+                    crate::deferred(
+                        crate::anchored()
+                            .within_bounds(window.fully_visible_bounds())
+                            .position(at - point(px(64.), px(32.)))
+                            .anchor(crate::Anchor::BottomLeft)
+                            .snap_to_window()
+                            .child(inert(body)),
+                    )
+                    .priority(overlay::OVERLAY_PRIORITY),
+                )
+            });
         let menu = editor
             .read(cx)
             .menu
-            .filter(|_| focus.is_focused(window))
+            .filter(|_| lens.is_none() && focus.is_focused(window))
             .map(|at| {
                 let zh = window
                     .system_preferences()
@@ -1150,6 +1233,7 @@ impl RenderOnce for TextField {
                 )
             })
             .children(menu)
+            .children(lens)
             .on_scroll(window.listener_for(&editor, Field::scroll_by))
             .when(!disabled, |el| {
                 el.on_key_down(window.listener_for(&editor, Field::key))
@@ -1274,6 +1358,7 @@ impl RenderOnce for TextField {
                                             field.handle_drag =
                                                 bounds.contains(&p) && da.min(db) < px(14.);
                                             if field.handle_drag {
+                                                cx.notify();
                                                 if da < db {
                                                     std::mem::swap(
                                                         &mut field.anchor,
@@ -1286,6 +1371,7 @@ impl RenderOnce for TextField {
                                             field.drag_to(event.position, window, cx);
                                             if event.phase != crate::TouchPhase::Moved {
                                                 field.handle_drag = false;
+                                                cx.notify();
                                             }
                                         }
                                     });
