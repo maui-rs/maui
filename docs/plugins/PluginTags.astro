@@ -1,6 +1,6 @@
 ---
 import type { Plugin } from "@plugins/plugins";
-import { cardTags } from "@plugins/display";
+import { keywordLinks } from "@plugins/display";
 
 interface Props {
   plugin: Plugin;
@@ -10,8 +10,8 @@ interface Props {
 const { plugin, zh } = Astro.props;
 ---
 
-<div class="plugin-tags">
-  {cardTags(plugin, zh).map((label) => (
-    <span>{label}</span>
+<div class="package-topics">
+  {keywordLinks(plugin, zh).map(({ href, label }) => (
+    <a href={href}>{label}</a>
   ))}
 </div>

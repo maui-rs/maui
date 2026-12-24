@@ -4,7 +4,7 @@ import type { Plugin } from "./plugins";
 export { platforms };
 
 export function kindLabel(kind: Plugin["kind"], zh: boolean) {
-  if (kind === "library") return zh ? "Rust 库" : "Rust library";
+  if (kind === "library") return zh ? "库" : "Library";
   return zh ? "平台插件" : "Platform plugin";
 }
 
@@ -15,18 +15,10 @@ export function packageKeywords({
   return [...new Set([...categories, ...keywords])];
 }
 
-export function cardTags(
-  plugin: Pick<Plugin, "kind" | "platforms" | "categories" | "keywords">,
+export function keywordLinks(
+  plugin: Pick<Plugin, "categories" | "keywords">,
   zh: boolean,
 ) {
-  return [
-    kindLabel(plugin.kind, zh),
-    ...plugin.platforms.map((id) => platformLabel(id, zh)),
-    ...packageKeywords(plugin),
-  ];
-}
-
-export function keywordLinks(plugin: Plugin, zh: boolean) {
   const base = zh ? "/zh/plugins" : "/plugins";
   return packageKeywords(plugin).map((label) => ({
     href: base + "?keyword=" + encodeURIComponent(label),

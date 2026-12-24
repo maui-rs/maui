@@ -1,12 +1,11 @@
 import { enhanceCode } from "@/lib/code";
 import {
-  keywordLinks,
   packagePlatforms,
   packageResources,
   platformLabel,
   rustRequirement,
 } from "./display";
-import { optionalText, publication } from "./live";
+import { optionalText, publication, updateKeywords } from "./live";
 import { pluginReadme } from "./plugin-readme.mjs";
 import type { Plugin } from "./plugins";
 
@@ -152,17 +151,8 @@ export function updateRelease(
       return item;
     }),
   );
-  const keywords = keywordLinks(plugin, zh);
-  const topics = facts.querySelector(".package-topics")!;
-  topics.parentElement!.hidden = !keywords.length;
-  topics.replaceChildren(
-    ...keywords.map(({ href, label }) => {
-      const link = document.createElement("a");
-      link.href = href;
-      link.textContent = label;
-      return link;
-    }),
-  );
+  facts.querySelector<HTMLElement>('[data-topic="keyword"]')!.hidden =
+    !updateKeywords(facts, plugin, zh);
 
   for (const { id, label, href, title } of packagePlatforms(plugin, zh)) {
     const item = root.querySelector<HTMLElement>(`[data-platform="${id}"]`)!;

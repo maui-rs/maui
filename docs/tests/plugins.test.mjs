@@ -56,7 +56,10 @@ test("publishes just plugin pages, assets, package metadata and bilingual search
       /catalog-hero|plugin-art|plugin-icon|\/_astro\//,
     );
     assert.equal((listing.match(/type="search"/g) ?? []).length, 1);
-    const cards = [...listing.matchAll(/class="plugin-card" href="([^"]+)"/g)];
+    const cards = [...listing.matchAll(/class="plugin-name" href="([^"]+)"/g)];
+    const cardTopics = [
+      ...listing.matchAll(/<div class="package-topics">(.*?)<\/div>/gs),
+    ];
     const attributes = [
       ...listing.matchAll(/<li data-kind="[^"]+"[^>]*>/g),
     ].map(([tag]) => tag);
@@ -64,6 +67,7 @@ test("publishes just plugin pages, assets, package metadata and bilingual search
       d.isDirectory(),
     );
     assert.equal(cards.length, dirs.length);
+    assert.equal(cardTopics.length, cards.length);
     assert.deepEqual(
       cards.map(([, href]) => href),
       catalog.plugins.map(({ name }) => path + "/" + name),
@@ -73,12 +77,22 @@ test("publishes just plugin pages, assets, package metadata and bilingual search
       assert.match(listing, /id="plugin-kind"/);
       assert.doesNotMatch(listing, /id="plugin-category"/);
       assert.match(listing, /id="plugin-keyword"/);
+      assert.doesNotMatch(
+        listing,
+        /id="plugin-platform"|catalog-toolbar|>\d+ plugins?<|共 \d+ 个插件|>Rust library<|>Rust 库</,
+      );
       const options = listing
-        .split('id="plugin-platform"')[1]
-        .split("</select>")[0];
+        .split('class="platform-options"')[1]
+        .split("</div>")[0];
       assert.deepEqual(
-        [...options.matchAll(/<option value="([^"]+)"/g)].map(([, id]) => id),
-        targets,
+        [
+          ...options.matchAll(
+            /<input type="checkbox" name="platform" value="([^"]+)"/g,
+          ),
+        ]
+          .map(([, id]) => id)
+          .sort(),
+        [...targets].sort(),
       );
     }
     for (const [i, [, href]] of cards.entries()) {
@@ -92,15 +106,7 @@ test("publishes just plugin pages, assets, package metadata and bilingual search
         summary;
       assert.ok(["service", "library"].includes(kind));
       const library = kind === "library";
-      const label = library
-        ? lang === "zh"
-          ? "Rust 库"
-          : "Rust library"
-        : lang === "zh"
-          ? "平台插件"
-          : "Platform plugin";
       assert.ok(listing.includes('data-kind="' + kind + '"'));
-      assert.ok(listing.includes(label));
       const header = page.match(
         /<header class="package-header"[^>]*>(.*?)<\/header>/s,
       )[1];
@@ -229,6 +235,10 @@ test("publishes just plugin pages, assets, package metadata and bilingual search
         .split('data-topic="keyword"')[1]
         .split("</section>")[0];
       assert.equal(section.startsWith(" hidden"), !merged.length);
+      assert.equal(
+        cardTopics[i][1],
+        section.match(/<div class="package-topics">(.*?)<\/div>/s)[1],
+      );
       assert.deepEqual(
         [...section.matchAll(/href="([^"]+)"/g)].map(([, href]) => href),
         merged.map((value) => path + "?keyword=" + encodeURIComponent(value)),

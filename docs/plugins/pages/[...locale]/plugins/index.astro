@@ -1,5 +1,6 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
+import { ChevronDown } from "@lucide/astro";
 import { catalog, formatDate } from "@plugins/plugins";
 import { platformLabel, platforms, supportedPlatforms } from "@plugins/display";
 import PluginTags from "@plugins/PluginTags.astro";
@@ -17,6 +18,9 @@ const docs = zh ? "/docs/zh/" : "/docs/";
 const title = t("Plugins", "插件");
 const description = t("MAUI plugins on crates.io", "crates.io 上的 MAUI 插件");
 const number = new Intl.NumberFormat(zh ? "zh-CN" : "en");
+const platformIds = Object.keys(platforms).sort((a, b) =>
+  platformLabel(a, false).localeCompare(platformLabel(b, false), "en"),
+);
 ---
 
 <BaseLayout title={title + " — MAUI"} {description}>
@@ -34,13 +38,29 @@ const number = new Intl.NumberFormat(zh ? "zh-CN" : "en");
         id="plugin-browser"
         aria-label={t("Plugin directory", "插件目录")}
       >
-        <div class="catalog-toolbar">
-          <span role="status">
-            {t(
-              plugins.length === 1 ? "1 plugin" : `${plugins.length} plugins`,
-              `共 ${plugins.length} 个插件`,
-            )}
-          </span>
+        <details class="platform-filter" hidden>
+          <summary>
+            <span id="platform-label">{t("Platforms", "平台")}</span>
+            <span class="platform-count"></span>
+            <ChevronDown size={16} aria-hidden="true" />
+          </summary>
+          <div
+            class="platform-options"
+            role="group"
+            aria-labelledby="platform-label"
+          >
+            {platformIds.map((id) => (
+              <label>
+                <input type="checkbox" name="platform" value={id} />
+                {platformLabel(id, zh)}
+              </label>
+            ))}
+          </div>
+          <button type="button" class="plugin-link clear-platforms" hidden>
+            {t("Clear selection", "清除选择")}
+          </button>
+        </details>
+        <div class="plugin-results">
           <div class="plugin-controls" hidden>
             <select
               class="glass-control"
@@ -58,16 +78,6 @@ const number = new Intl.NumberFormat(zh ? "zh-CN" : "en");
             </select>
             <select
               class="glass-control"
-              id="plugin-platform"
-              aria-label={t("Platform", "平台")}
-            >
-              <option value="">{t("All platforms", "全部平台")}</option>
-              {Object.keys(platforms).map((id) => (
-                <option value={id}>{platformLabel(id, zh)}</option>
-              ))}
-            </select>
-            <select
-              class="glass-control"
               hidden={plugins.length < 2}
               id="plugin-sort"
               aria-label={t("Sort", "排序")}
@@ -81,47 +91,54 @@ const number = new Intl.NumberFormat(zh ? "zh-CN" : "en");
               <option value="name">{t("Name", "按名称")}</option>
             </select>
           </div>
+          <ul class="plugin-list">
+            {plugins.map((plugin) => (
+              <li
+                data-kind={plugin.kind}
+                data-categories={plugin.categories.join(" ")}
+                data-keywords={plugin.keywords.join(" ")}
+                data-platforms={supportedPlatforms(plugin).join(" ")}
+                data-name={plugin.name}
+                data-published={plugin.published}
+                data-downloads={plugin.downloads}
+              >
+                <article class="plugin-card">
+                  <div class="plugin-summary">
+                    <div class="package-title">
+                      <h2>
+                        <a class="plugin-name" href={base + plugin.name}>
+                          {plugin.name}
+                        </a>
+                      </h2>
+                      <span>{plugin.version}</span>
+                    </div>
+                    <p hidden={!plugin.description}>{plugin.description}</p>
+                    <div class="package-meta">
+                      <time datetime={plugin.published}>
+                        {formatDate(plugin.published, zh)}
+                      </time>
+                      <span hidden={!plugin.publisher}>{plugin.publisher}</span>
+                      <span hidden={!plugin.license}>{plugin.license}</span>
+                    </div>
+                    <PluginTags {plugin} {zh} />
+                  </div>
+                  <div class="plugin-downloads">
+                    <strong>{number.format(plugin.downloads)}</strong>
+                    <span>
+                      {t(
+                        plugin.downloads === 1 ? "download" : "downloads",
+                        "次下载",
+                      )}
+                    </span>
+                  </div>
+                </article>
+              </li>
+            ))}
+          </ul>
+          <p class="no-matches" role="status" hidden>
+            {t("No plugins match these filters.", "没有符合筛选条件的插件。")}
+          </p>
         </div>
-        <ul class="plugin-list">
-          {plugins.map((plugin) => (
-            <li
-              data-kind={plugin.kind}
-              data-categories={plugin.categories.join(" ")}
-              data-keywords={plugin.keywords.join(" ")}
-              data-platforms={supportedPlatforms(plugin).join(" ")}
-              data-name={plugin.name}
-              data-published={plugin.published}
-              data-downloads={plugin.downloads}
-            >
-              <a class="plugin-card" href={base + plugin.name}>
-                <div class="plugin-summary">
-                  <div class="package-title">
-                    <h2>{plugin.name}</h2>
-                    <span>{plugin.version}</span>
-                  </div>
-                  <p hidden={!plugin.description}>{plugin.description}</p>
-                  <div class="package-meta">
-                    <time datetime={plugin.published}>
-                      {formatDate(plugin.published, zh)}
-                    </time>
-                    <span hidden={!plugin.publisher}>{plugin.publisher}</span>
-                    <span hidden={!plugin.license}>{plugin.license}</span>
-                  </div>
-                  <PluginTags {plugin} {zh} />
-                </div>
-                <div class="plugin-downloads">
-                  <strong>{number.format(plugin.downloads)}</strong>
-                  <span>
-                    {t(
-                      plugin.downloads === 1 ? "download" : "downloads",
-                      "次下载",
-                    )}
-                  </span>
-                </div>
-              </a>
-            </li>
-          ))}
-        </ul>
       </section>
     ) : (
       <section class="empty-plugins">
@@ -146,13 +163,19 @@ const number = new Intl.NumberFormat(zh ? "zh-CN" : "en");
     const kind = browser.querySelector<HTMLSelectElement>("#plugin-kind")!;
     const keyword =
       browser.querySelector<HTMLSelectElement>("#plugin-keyword")!;
-    const platform =
-      browser.querySelector<HTMLSelectElement>("#plugin-platform")!;
+    const platformFilter =
+      browser.querySelector<HTMLDetailsElement>(".platform-filter")!;
+    const checkboxes = Array.from(platformFilter.querySelectorAll("input"));
+    const clear =
+      platformFilter.querySelector<HTMLButtonElement>(".clear-platforms")!;
+    const selectedCount = platformFilter.querySelector(".platform-count")!;
     const sort = browser.querySelector<HTMLSelectElement>("#plugin-sort")!;
-    const status = browser.querySelector("[role=status]")!;
-    const list = browser.querySelector("ul")!;
+    const noMatches = browser.querySelector<HTMLElement>(".no-matches")!;
+    const list = browser.querySelector<HTMLElement>(".plugin-list")!;
     const zh = document.documentElement.lang === "zh";
-    const controls = { kind, keyword, platform, sort };
+    const controls = { kind, keyword, sort };
+    const selectedPlatforms = () =>
+      checkboxes.filter((box) => box.checked).map((box) => box.value);
     const tokens = (value: string) => (value ? value.split(" ") : []);
     function readCards() {
       return Array.from(list.querySelectorAll("li"), (el) => ({
@@ -169,6 +192,8 @@ const number = new Intl.NumberFormat(zh ? "zh-CN" : "en");
       cards = readCards();
       const kinds = new Set(cards.map(({ el }) => el.dataset.kind));
       const params = new URLSearchParams(location.search);
+      const selected = params.getAll("platform");
+      for (const box of checkboxes) box.checked = selected.includes(box.value);
       function options<T extends string>(
         select: HTMLSelectElement,
         values: T[],
@@ -204,21 +229,19 @@ const number = new Intl.NumberFormat(zh ? "zh-CN" : "en");
       reorder();
     }
     function update() {
-      let n = 0;
+      const selected = selectedPlatforms();
+      if (cards.length === 1) keyword.hidden = !keyword.value;
+      selectedCount.textContent = selected.length ? `(${selected.length})` : "";
+      clear.hidden = !selected.length;
       for (const { el, categories, keywords, platforms } of cards) {
         el.hidden =
           (!!kind.value && el.dataset.kind !== kind.value) ||
           (!!keyword.value &&
             !categories.includes(keyword.value) &&
             !keywords.includes(keyword.value)) ||
-          (!!platform.value && !platforms.includes(platform.value));
-        if (!el.hidden) n++;
+          !selected.every((id) => platforms.includes(id));
       }
-      status.textContent = zh
-        ? `共 ${n} 个插件`
-        : n === 1
-          ? "1 plugin"
-          : `${n} plugins`;
+      noMatches.hidden = cards.some(({ el }) => !el.hidden);
     }
     function change(event: Event) {
       if (event.target === sort) reorder();
@@ -230,6 +253,9 @@ const number = new Intl.NumberFormat(zh ? "zh-CN" : "en");
           url.searchParams.set(key, value);
         else url.searchParams.delete(key);
       }
+      url.searchParams.delete("platform");
+      for (const id of selectedPlatforms())
+        url.searchParams.append("platform", id);
       history.replaceState(null, "", url);
     }
     function reorder() {
@@ -244,7 +270,32 @@ const number = new Intl.NumberFormat(zh ? "zh-CN" : "en");
     }
     const toolbar = browser.querySelector<HTMLElement>(".plugin-controls")!;
     toolbar.onchange = change;
+    platformFilter.onchange = change;
+    // Apply a keyword in place so it keeps the chosen platforms and sort order.
+    list.onclick = (event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+        return;
+      const tag = (event.target as Element).closest<HTMLAnchorElement>(
+        ".package-topics a",
+      );
+      if (!tag) return;
+      event.preventDefault();
+      keyword.value = tag.textContent;
+      change(event);
+    };
+    clear.onclick = (event) => {
+      for (const box of checkboxes) box.checked = false;
+      platformFilter.querySelector("summary")!.focus();
+      change(event);
+    };
+    const compact = matchMedia("(max-width: 720px)");
+    const layout = () => {
+      platformFilter.open = !compact.matches;
+    };
+    layout();
+    compact.addEventListener("change", layout);
     filters();
+    platformFilter.hidden = false;
     toolbar.hidden = false;
     refreshCards(list, filters);
   }

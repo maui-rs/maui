@@ -1,5 +1,5 @@
 import type { Plugin } from "./plugins";
-import { cardTags, formatDate, supportedPlatforms } from "./display";
+import { formatDate, keywordLinks, supportedPlatforms } from "./display";
 
 type Card = Pick<
   Plugin,
@@ -44,6 +44,20 @@ export function optionalText(element: HTMLElement, value?: string | null) {
   element.textContent = value || "";
 }
 
+export function updateKeywords(root: Element, plugin: Card, zh: boolean) {
+  const topics = root.querySelector(".package-topics")!;
+  const links = keywordLinks(plugin, zh);
+  topics.replaceChildren(
+    ...links.map(({ href, label }) => {
+      const link = document.createElement("a");
+      link.href = href;
+      link.textContent = label;
+      return link;
+    }),
+  );
+  return links.length;
+}
+
 export async function refreshCards(list: HTMLElement, onUpdate: () => void) {
   const cards = await loadUpdate<Card[]>("catalog.json");
   if (!cards?.length) return;
@@ -62,13 +76,7 @@ export async function refreshCards(list: HTMLElement, onUpdate: () => void) {
       item.dataset.categories = card.categories.join(" ");
       item.dataset.keywords = card.keywords.join(" ");
       item.dataset.platforms = supportedPlatforms(card).join(" ");
-      item.querySelector(".plugin-tags")!.replaceChildren(
-        ...cardTags(card, zh).map((label) => {
-          const tag = document.createElement("span");
-          tag.textContent = label;
-          return tag;
-        }),
-      );
+      updateKeywords(item, card, zh);
     }
     publication(item, card, zh);
     optionalText(item.querySelector("p")!, card.description);

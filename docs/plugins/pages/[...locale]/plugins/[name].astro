@@ -10,8 +10,8 @@ import {
 } from "@plugins/plugins";
 import { pluginReadme } from "@plugins/plugin-readme.mjs";
 import DownloadTrend from "@plugins/DownloadTrend.astro";
+import PluginTags from "@plugins/PluginTags.astro";
 import {
-  keywordLinks,
   packageKeywords,
   packagePlatforms,
   packageResources,
@@ -53,7 +53,7 @@ const sections = [
 const number = new Intl.NumberFormat(zh ? "zh-CN" : "en");
 const command = "maui add " + plugin.name;
 const targets = packagePlatforms(plugin, zh);
-const keywords = keywordLinks(plugin, zh);
+const keywords = packageKeywords(plugin);
 ---
 
 <BaseLayout
@@ -85,7 +85,7 @@ const keywords = keywordLinks(plugin, zh);
       <span class="sr-only">
         {[
           plugin.description,
-          ...packageKeywords(plugin),
+          ...keywords,
           ...targets.filter(({ href }) => href).map(({ label }) => label),
         ].join(" ")}
       </span>
@@ -300,11 +300,7 @@ const keywords = keywordLinks(plugin, zh);
       </dl>
       <section data-topic="keyword" hidden={!keywords.length}>
         <h2>{t("Keywords", "关键词")}</h2>
-        <div class="package-topics">
-          {keywords.map(({ href, label }) => (
-            <a href={href}>{label}</a>
-          ))}
-        </div>
+        <PluginTags {plugin} {zh} />
       </section>
       <section>
         <h2>{t("Links", "相关链接")}</h2>
