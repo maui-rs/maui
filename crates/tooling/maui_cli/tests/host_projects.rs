@@ -9,9 +9,13 @@ use std::{
     process::{Command, Output},
 };
 
+mod support;
+use support::offline_app;
+
 fn cli(root: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_maui"))
         .env_remove("MAUI_SDK")
+        .env("CARGO_NET_OFFLINE", "true")
         .current_dir(root)
         .args(args)
         .output()
@@ -273,7 +277,7 @@ fn checks_permissions_on_the_enabled_implementation_only() {
             "--federated",
         ],
     );
-    let root = dir.join("demo");
+    let root = offline_app(dir, "demo");
     let provider = dir.join("camera/platforms/android/Cargo.toml");
     let mut cargo = fs::read_to_string(&provider).unwrap();
     cargo.push_str(
@@ -391,8 +395,8 @@ fn restore_keeps_custom_android_sources_and_reports_missing_manifests() {
 #[test]
 fn checks_usage_text_capabilities_and_host_permissions_across_targets() {
     let temp = tempfile::tempdir().unwrap();
-    let app = temp.path().join("demo");
     ok(temp.path(), &["new", "demo"]);
+    let app = offline_app(temp.path(), "demo");
     ok(
         temp.path(),
         &[

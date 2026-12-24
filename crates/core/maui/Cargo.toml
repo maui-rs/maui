@@ -56,13 +56,6 @@ wayland = []
 x11 = []
 profiler = ["dep:hdrhistogram"]
 stacker = ["dep:stacksafe"]
-hot-reload = [
-    "dep:async-io",
-    "dep:async-tungstenite",
-    "dep:dioxus-cli-config",
-    "dep:dioxus-devtools-types",
-    "dep:subsecond",
-]
 
 [lib]
 path = "src/maui.rs"
@@ -148,13 +141,6 @@ blocking.workspace = true
 ureq.workspace = true
 
 pollster.workspace = true
-
-[target.'cfg(any(target_os = "macos", all(target_os = "linux", not(target_env = "ohos")), target_os = "windows", target_os = "ios"))'.dependencies]
-async-io = { workspace = true, optional = true }
-async-tungstenite = { workspace = true, optional = true }
-dioxus-cli-config = { version = "=0.7.10", optional = true }
-dioxus-devtools-types = { version = "=0.7.10", optional = true }
-subsecond = { version = "=0.7.10", optional = true }
 
 [target.'cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))'.dependencies]
 objc2-core-foundation.workspace = true

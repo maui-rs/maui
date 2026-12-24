@@ -34,14 +34,4 @@ fn main() {
     if desktop_linux || target_os == "freebsd" {
         println!("cargo::rustc-cfg=maui_desktop_unix");
     }
-
-    // Hot reloading is limited to debug builds so the feature can't ship in release binaries,
-    // and to the platforms whose patch transport is implemented.
-    println!("cargo::rustc-check-cfg=cfg(maui_hot_reload)");
-    if std::env::var_os("CARGO_FEATURE_HOT_RELOAD").is_some()
-        && std::env::var_os("CARGO_CFG_DEBUG_ASSERTIONS").is_some()
-        && (desktop_linux || matches!(target_os.as_str(), "macos" | "windows" | "ios"))
-    {
-        println!("cargo::rustc-cfg=maui_hot_reload");
-    }
 }

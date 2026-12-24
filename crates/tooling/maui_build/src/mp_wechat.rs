@@ -1,6 +1,6 @@
 //! Package the shared view and WebGL host without browser imports.
 use super::{
-    Build, Platform, Target,
+    Build, Platform,
     build::{Project, capture, publish, run},
     tools::{configured, tool},
 };
@@ -466,12 +466,9 @@ pub fn mp_wechat_ci(
     super::tools::ensure_rust_target(WASM_TARGET)?;
     let path = build(
         &Build {
-            target: Target(Some(platform)),
-            wearable: false,
-            threads: false,
             release: true,
-            format: None,
             features,
+            ..Default::default()
         },
         &project,
     )?;

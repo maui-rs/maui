@@ -56,11 +56,11 @@ jobs:
       - name: Verify the public C ABI
         if: runner.os == 'Linux' && contains(fromJSON(inputs.plan).checks, 'ffi')
         run: bash .github/scripts/check-ffi.sh
-      - name: Test examples and hot reload
+      - name: Test examples and CLI reload
         if: runner.os == 'Linux' && contains(fromJSON(inputs.plan).checks, 'examples')
         run: |
           cargo test --locked -p maui --examples --features test-support
-          cargo test --locked -p maui --lib --features hot-reload hot_reload::
+          cargo test --locked -p maui_cli --test reload
       - name: Build API documentation
         if: runner.os == 'Linux'
         run: cargo doc --locked --workspace --no-deps

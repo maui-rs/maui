@@ -1,5 +1,6 @@
 //! Cargo build support for MAUI applications. Resolution happens on the host.
 mod apple;
+mod browser;
 mod build;
 mod desktop;
 mod host;
@@ -16,7 +17,8 @@ pub use settings::generate_app;
 mod tools;
 mod web;
 use anyhow::{Context, Result, bail, ensure};
-pub use build::{Build, Format, Target, application_platforms};
+pub use browser::Browser;
+pub use build::{Artifact, Build, Format, application_platforms};
 pub use mp_wechat::mp_wechat_ci;
 pub use scaffold::{DEFAULT_PROJECT_VERSION, Organization, scaffold};
 use serde_json::{Value, json};
@@ -26,9 +28,11 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
 };
-pub use tools::{devices, doctor, logs};
+pub use tools::{Device, devices, doctor, emulators, logs};
+pub use web::BaseHref;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, clap::ValueEnum)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, clap::ValueEnum, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Platform {
     Macos,
     Windows,
@@ -494,6 +498,7 @@ impl std::fmt::Display for Support<'_> {
 
 enum Mode<'a> {
     Inspect(&'a [String]),
+    Package(&'a Build),
     AllFeatures,
     Build,
 }
@@ -576,6 +581,7 @@ fn discover(target: Option<(&str, Platform)>, mode: Mode<'_>, wearable: bool) ->
                 cmd.arg("--features").arg(features.join(","));
             }
         }
+        Mode::Package(options) => options.configure_cargo(&mut cmd),
         Mode::Inspect(features) => {
             if !features.is_empty() {
                 cmd.arg("--features").arg(features.join(","));
@@ -708,21 +714,21 @@ fn discover(target: Option<(&str, Platform)>, mode: Mode<'_>, wearable: bool) ->
 
 // Only Cargo knows which target-specific dependencies survive resolution.
 // Never feed the unfiltered catalog to the registrant or a host exporter.
-fn inspect_target(platform: Platform, features: &[String], wearable: bool) -> Result<Vec<Plugin>> {
+fn inspect_target(platform: Platform, mode: Mode<'_>, wearable: bool) -> Result<Vec<Plugin>> {
     let host = Platform::current(env::consts::OS, "", env::consts::ARCH)?;
     let target = if platform == host {
         env!("MAUI_CLI_HOST")
     } else {
         platform.target()
     };
-    Ok(discover(Some((target, platform)), Mode::Inspect(features), wearable)?.plugins)
+    Ok(discover(Some((target, platform)), mode, wearable)?.plugins)
 }
 
 /// Check requirements without invoking a platform SDK.
 pub fn check_platform(platform: Platform, features: &[String], wearable: bool) -> Result<()> {
     let project = build::Project::open(platform, None, wearable)?;
     project.check_host()?;
-    let plugins = inspect_target(platform, features, wearable)?;
+    let plugins = inspect_target(platform, Mode::Inspect(features), wearable)?;
     permissions::check(
         &plugins,
         platform,
@@ -795,7 +801,7 @@ pub fn list_plugins(
             || override_targets.contains(&p)
             || (export.is_some() && platform == p)
         {
-            active.insert(p, inspect_target(p, features, wearable)?);
+            active.insert(p, inspect_target(p, Mode::Inspect(features), wearable)?);
         }
     }
     if let Some(dir) = export {

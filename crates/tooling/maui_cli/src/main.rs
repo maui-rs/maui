@@ -1,10 +1,14 @@
+mod clean;
 mod create;
 mod dependencies;
 mod platform;
 mod plugin;
+mod preview;
 mod release;
+mod reload;
+mod run;
 
-use maui_build::{Build, Platform};
+use maui_build::Platform;
 
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
@@ -21,6 +25,13 @@ use std::{
 struct Cli {
     #[command(subcommand)]
     command: Action,
+}
+
+#[derive(clap::Args)]
+struct CargoArgs {
+    /// Options for the corresponding Cargo command.
+    #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+    args: Vec<OsString>,
 }
 
 #[derive(Subcommand)]
@@ -46,6 +57,16 @@ enum Action {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<OsString>,
     },
+    /// Check the current package or workspace with cargo check.
+    Check(CargoArgs),
+    /// Run Rust tests. Arguments after -- go to the test harness.
+    Test(CargoArgs),
+    /// Format project sources with cargo fmt.
+    Fmt(CargoArgs),
+    /// Run cargo clippy on the project.
+    Clippy(CargoArgs),
+    /// Remove Cargo artifacts and MAUI-generated directories. Keep unmarked files.
+    Clean(clean::Clean),
     /// Set a plugin version and synchronize its workspace dependencies.
     Version { version: semver::Version },
     /// Check or publish a plugin workspace in dependency order.
@@ -70,26 +91,35 @@ enum Action {
         #[arg(long)]
         export: Option<PathBuf>,
     },
-    /// Build an application or library.
-    Build(Build),
-    /// Run on a target or pass options through to cargo run.
+    /// Build a desktop project or package an app for a platform.
     #[command(
-        after_help = "Examples:\n  maui run android -d emulator-5554\n  maui run ios\n  maui run ios --physical -d DEVICE\n  maui run desktop --hot\n  maui run --release"
+        after_help = "Examples:\n  maui build --release\n  maui build web --release --base-href /examples/material_ui/\n  maui build android --format aab\n  maui build mp-wechat --watch\n  maui build --example hello_world"
     )]
-    Run {
-        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
-        args: Vec<OsString>,
+    Build {
+        #[command(flatten)]
+        options: run::BuildArgs,
+        /// Rebuild when local sources or assets change.
+        #[arg(long, short = 'w')]
+        watch: bool,
     },
+    /// Run on a platform or device. Without a target, run the local Cargo project.
+    #[command(
+        after_help = "In a debug terminal, press r or R to rebuild and restart, h for help, or q to quit. Restarting resets in-memory state.\n\nExamples:\n  maui run\n  maui run -d macos\n  maui run -d edge\n  maui run -d chrome\n  maui run -d web --web-port 9090\n  maui run -d emulator-5554\n  maui run android -d emulator-5554\n  maui run ios --physical -d DEVICE\n  maui run --manifest-path example/Cargo.toml\n  maui run --example hello_world"
+    )]
+    Run(run::Run),
     /// Check installed development tools.
     Doctor {
         #[arg(value_enum)]
         platform: Option<Platform>,
     },
-    /// List attached devices.
+    /// List local targets, installed browsers, connected devices and running Apple simulators.
     #[command(visible_alias = "device")]
     Devices {
         #[arg(value_enum)]
         platform: Option<Platform>,
+        /// Print a machine-readable device list.
+        #[arg(long)]
+        json: bool,
     },
     /// List installed emulators and simulators.
     #[command(visible_alias = "emulator")]
@@ -97,12 +127,20 @@ enum Action {
         #[arg(value_enum)]
         platform: Option<Platform>,
     },
-    /// Stream logs from a device.
-    #[command(visible_alias = "log")]
+    /// Stream Android, HarmonyOS or Apple simulator logs by platform or device ID.
+    #[command(
+        visible_alias = "log",
+        after_help = "Examples:\n  maui logs android\n  maui logs -d emulator-5554\n  maui logs ios -d SIMULATOR"
+    )]
     Logs {
-        #[arg(value_enum)]
-        platform: Platform,
-        #[arg(short = 'd', long)]
+        #[arg(value_enum, required_unless_present = "device")]
+        platform: Option<Platform>,
+        #[arg(
+            short = 'd',
+            long,
+            visible_alias = "device-id",
+            value_name = "PLATFORM_OR_ID"
+        )]
         device: Option<String>,
     },
     /// Generate a Mini Program preview QR code using miniprogram-ci.
@@ -121,23 +159,33 @@ enum Action {
     },
 }
 
-#[derive(Parser)]
-#[command(name = "maui run")]
-struct RunArgs {
-    #[command(flatten)]
-    build: Build,
-    #[arg(short = 'd', long)]
-    device: Option<String>,
-    /// Start the desktop debug hot reload server (requires dx).
-    #[arg(long)]
-    hot: bool,
-    /// Sign and install on a physical iPhone or iPad. Requires -d.
-    #[arg(long, requires = "device")]
-    physical: bool,
-}
-
 fn main() -> Result<ExitCode> {
-    match Cli::parse().command {
+    let args = std::env::args_os().collect::<Vec<_>>();
+    let cli = match Cli::try_parse_from(&args) {
+        Ok(cli) => cli,
+        Err(e)
+            if e.kind() == clap::error::ErrorKind::UnknownArgument
+                && args.get(1).is_some_and(|a| a == "run")
+                && args
+                    .iter()
+                    .skip(2)
+                    .take_while(|a| *a != "--")
+                    .any(|a| a == "-R" || a == "--reload") =>
+        {
+            anyhow::bail!(
+                "start with `maui run` and press r or R in the terminal after the app starts"
+            )
+        }
+        Err(e)
+            if e.kind() == clap::error::ErrorKind::UnknownArgument
+                && args.get(1).is_some_and(|a| a == "run" || a == "build")
+                && run::cargo_passthrough(&args[2..]) =>
+        {
+            return run_command(Command::new("cargo").args(&args[1..]));
+        }
+        Err(e) => e.exit(),
+    };
+    match cli.command {
         Action::Create(options) => options.run()?,
         Action::Platform(action) => action.execute()?,
         Action::Add(add) => return run_command(&mut add.command()?),
@@ -164,57 +212,38 @@ fn main() -> Result<ExitCode> {
                 &features,
             )?;
         }
-        Action::Build(options) => options.execute(false, None)?,
-        Action::Run { args } => {
-            if args
-                .first()
-                .and_then(|v| v.to_str())
-                .is_some_and(|s| !s.starts_with('-') || s == "--hot")
-            {
-                let options =
-                    RunArgs::parse_from(std::iter::once(OsString::from("maui run")).chain(args));
-                if options.hot {
-                    ensure!(
-                        options.build.target.0.is_none()
-                            && !options.build.release
-                            && !options.physical
-                            && !options.build.threads
-                            && !options.build.wearable
-                            && options.build.format.is_none()
-                            && options.device.is_none(),
-                        "hot reload requires a desktop debug build"
-                    );
-                    let mut features = options.build.features;
-                    features.push("maui/hot-reload".into());
-                    return run_command(Command::new("dx").args([
-                        "serve",
-                        "--hot-patch",
-                        "--features",
-                        &features.join(","),
-                    ]));
-                }
-                let mut build = options.build;
-                if options.physical {
-                    ensure!(
-                        build
-                            .target
-                            .0
-                            .and_then(Platform::apple_device_target)
-                            .is_some()
-                            && build.format.is_none(),
-                        "--physical requires an ios, tvos or watchos target and -d <id>"
-                    );
-                    build.format = Some(maui_build::Format::Ipa);
-                }
-                build.execute(true, options.device.as_deref())?;
+        Action::Build { options, watch } => return options.execute(watch),
+        Action::Clean(clean) => return clean.execute(),
+        Action::Check(_) | Action::Test(_) | Action::Fmt(_) | Action::Clippy(_) => {
+            // Preserve the separator when -- is the first argument to cargo test.
+            return run_command(Command::new("cargo").args(&args[1..]));
+        }
+        Action::Run(options) => return options.execute(),
+        Action::Doctor { platform } => maui_build::doctor(platform)?,
+        Action::Devices { platform, json } => {
+            let devices = maui_build::devices(platform)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&devices)?);
+            } else if devices.is_empty() {
+                println!("No devices found.");
             } else {
-                return run_command(Command::new("cargo").arg("run").args(args));
+                for device in devices {
+                    if device.id == device.platform.name() || device.platform == Platform::Web {
+                        println!("{}  {}", device.id, device.name);
+                    } else {
+                        println!(
+                            "{}  {}  {}  {}",
+                            device.id,
+                            device.platform.name(),
+                            device.name,
+                            device.state
+                        );
+                    }
+                }
             }
         }
-        Action::Doctor { platform } => maui_build::doctor(platform)?,
-        Action::Devices { platform } => maui_build::devices(platform, false)?,
-        Action::Emulators { platform } => maui_build::devices(platform, true)?,
-        Action::Logs { platform, device } => maui_build::logs(platform, device.as_deref())?,
+        Action::Emulators { platform } => maui_build::emulators(platform)?,
+        Action::Logs { platform, device } => run::logs(platform, device.as_deref())?,
         Action::Preview { platform, features } => {
             maui_build::mp_wechat_ci(platform, None, features)?
         }

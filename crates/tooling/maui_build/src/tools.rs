@@ -5,7 +5,9 @@ use super::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use std::{
-    env, fs,
+    env,
+    ffi::OsString,
+    fs,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -219,13 +221,18 @@ pub fn doctor(platform: Option<Platform>) -> Result<()> {
     for p in <Platform as clap::ValueEnum>::value_variants()
         .iter()
         .copied()
-        .filter(|p: &Platform| platform.is_none_or(|t| *p == t))
+        .filter(|p: &Platform| match platform {
+            Some(selected) => *p == selected,
+            None if p.is_desktop() => p.name() == env::consts::OS,
+            None if p.apple_device_target().is_some() => cfg!(target_os = "macos"),
+            None => true,
+        })
     {
         let names: &[&str] = match p {
             Platform::Android => &["java", "gradle", "adb"],
             Platform::Ohos => &["ohpm", "hvigorw", "hdc"],
             Platform::MpWechat => &["node", "npm"],
-            Platform::Web => &["wasm-bindgen"],
+            Platform::Web => &["cargo"],
             Platform::Ios | Platform::Tvos | Platform::Watchos | Platform::Macos => {
                 &["xcrun", "codesign"]
             }
@@ -309,8 +316,10 @@ pub fn doctor(platform: Option<Platform>) -> Result<()> {
                     let sdk = super::apple::sdk_name(p, device)?;
                     check(
                         sdk,
-                        capture(Command::new("xcrun").args(["--sdk", sdk, "--show-sdk-path"]))
-                            .is_ok(),
+                        tool("xcrun").is_ok_and(|tool| {
+                            capture(Command::new(tool).args(["--sdk", sdk, "--show-sdk-path"]))
+                                .is_ok()
+                        }),
                     );
                 }
                 if tool("xcrun").is_ok() {
@@ -321,7 +330,18 @@ pub fn doctor(platform: Option<Platform>) -> Result<()> {
                     }
                 }
             }
-            Platform::Web => {}
+            Platform::Web => {
+                for browser in super::browser::devices() {
+                    println!("  [browser] {} (maui run -d {})", browser.name, browser.id);
+                }
+                if let Some(path) = configured("MAUI_WASM_BINDGEN") {
+                    check("MAUI_WASM_BINDGEN", binary(path).is_some());
+                } else {
+                    println!(
+                        "  [auto] MAUI selects or installs the matching wasm-bindgen-cli at build time"
+                    );
+                }
+            }
         }
     }
     ensure!(
@@ -413,13 +433,13 @@ fn apple_devices(
 fn list_apple(sim: bool) -> Result<serde_json::Value> {
     if sim {
         Ok(serde_json::from_slice(&capture(
-            Command::new("xcrun").args(["simctl", "list", "devices", "available", "-j"]),
+            Command::new(tool("xcrun")?).args(["simctl", "list", "devices", "available", "-j"]),
         )?)?)
     } else {
         let temp = tempfile::tempdir()?;
         let json = temp.path().join("devices.json");
         capture(
-            Command::new("xcrun")
+            Command::new(tool("xcrun")?)
                 .args(["devicectl", "list", "devices", "--json-output"])
                 .arg(&json),
         )?;
@@ -473,8 +493,145 @@ fn select_simulator(
     Ok(devices.remove(0))
 }
 
-pub fn devices(selected: Option<Platform>, emulators: bool) -> Result<()> {
+/// Use the same IDs for listings and for an unqualified `maui run -d ID`.
+#[derive(Debug, serde::Serialize)]
+pub struct Device {
+    pub platform: Platform,
+    pub id: String,
+    pub name: String,
+    pub state: String,
+    pub simulator: bool,
+}
+
+fn connected(platform: Platform, output: &str) -> Vec<Device> {
+    output
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.split_whitespace();
+            let id = parts.next()?;
+            let state = match platform {
+                Platform::Android => {
+                    let status = parts.next()?;
+                    if !matches!(
+                        status,
+                        "device" | "offline" | "unauthorized" | "recovery" | "bootloader"
+                    ) {
+                        return None;
+                    }
+                    status
+                }
+                Platform::Ohos if !id.starts_with('[') && parts.next().is_none() => "device",
+                _ => return None,
+            };
+            let name = parts
+                .find_map(|s| s.strip_prefix("model:"))
+                .unwrap_or(platform.name())
+                .replace('_', " ");
+            Some(Device {
+                platform,
+                id: id.into(),
+                name,
+                state: state.into(),
+                simulator: platform == Platform::Android && id.starts_with("emulator-"),
+            })
+        })
+        .collect()
+}
+
+pub fn devices(selected: Option<Platform>) -> Result<Vec<Device>> {
+    let mut devices = Vec::new();
+    let want = |p| selected.is_none_or(|s| s == p);
+    let desktop = Platform::parse(env::consts::OS)?;
+    if let Some(platform) = selected.filter(|p| p.is_desktop()) {
+        ensure!(
+            platform == desktop,
+            "{} requires a native host",
+            platform.name()
+        );
+    }
+    for (platform, name) in [
+        (desktop, "Desktop"),
+        (Platform::Web, "Web preview"),
+        (Platform::MpWechat, "WeChat DevTools"),
+    ] {
+        if !want(platform) {
+            continue;
+        }
+        if platform == Platform::MpWechat
+            && let Err(err) = tool("mp-wechat")
+        {
+            if selected.is_some() {
+                return Err(err);
+            }
+            continue;
+        }
+        devices.push(Device {
+            platform,
+            id: platform.name().into(),
+            name: name.into(),
+            state: "local".into(),
+            simulator: false,
+        });
+        if platform == Platform::Web {
+            devices.extend(super::browser::devices());
+        }
+    }
+    // An unavailable optional SDK should not hide devices from other SDKs.
+    for (platform, name, args) in [
+        (Platform::Android, "adb", ["devices", "-l"]),
+        (Platform::Ohos, "hdc", ["list", "targets"]),
+    ] {
+        if !want(platform) {
+            continue;
+        }
+        let path = match tool(name) {
+            Ok(path) => path,
+            Err(_) if selected.is_none() => continue,
+            Err(err) => return Err(err),
+        };
+        match capture(Command::new(path).args(args)) {
+            Ok(list) => devices.extend(connected(platform, &String::from_utf8_lossy(&list))),
+            Err(error) if selected.is_none() => eprintln!("{}: {error}", platform.name()),
+            Err(error) => return Err(error),
+        }
+    }
+    let apple = [Platform::Ios, Platform::Tvos, Platform::Watchos];
+    if apple.iter().copied().any(want) && (selected.is_some() || tool("xcrun").is_ok()) {
+        for simulator in [true, false] {
+            let list = match list_apple(simulator) {
+                Ok(list) => list,
+                Err(error) if selected.is_none() || !devices.is_empty() => {
+                    eprintln!("Apple device discovery: {error}");
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
+            for platform in apple.into_iter().filter(|&p| want(p)) {
+                for device in apple_devices(platform, simulator, &list)? {
+                    if simulator && device.state != "Booted" {
+                        continue;
+                    }
+                    devices.push(Device {
+                        platform,
+                        name: format!("{} {}", device.name, device.version).trim().into(),
+                        id: device.id,
+                        state: device.state,
+                        simulator,
+                    });
+                }
+            }
+        }
+    }
+    Ok(devices)
+}
+
+pub fn emulators(selected: Option<Platform>) -> Result<()> {
     let mut apple_list = None;
+    ensure!(
+        selected.is_none_or(|p| p.apple_device_target().is_some()
+            || matches!(p, Platform::Android | Platform::Ohos)),
+        "choose android, ohos, ios, tvos or watchos"
+    );
     for p in [
         Platform::Android,
         Platform::Ohos,
@@ -485,20 +642,18 @@ pub fn devices(selected: Option<Platform>, emulators: bool) -> Result<()> {
         if selected.is_some_and(|s| s != p) {
             continue;
         }
-        let (name, args): (&str, &[&str]) = match (p, emulators) {
-            (Platform::Android, true) => ("emulator", &["-list-avds"]),
-            (Platform::Android, false) => ("adb", &["devices", "-l"]),
-            (Platform::Ohos, false) => ("hdc", &["list", "targets"]),
-            (Platform::Ohos, true) => ("harmony-emulator", &["-list"]),
-            (Platform::Ios | Platform::Tvos | Platform::Watchos, _) => {
+        let (name, args): (&str, &[&str]) = match p {
+            Platform::Android => ("emulator", &["-list-avds"]),
+            Platform::Ohos => ("harmony-emulator", &["-list"]),
+            Platform::Ios | Platform::Tvos | Platform::Watchos => {
                 if selected.is_none() && tool("xcrun").is_err() {
                     continue;
                 }
                 if apple_list.is_none() {
-                    apple_list = Some(list_apple(emulators)?);
+                    apple_list = Some(list_apple(true)?);
                 }
                 println!("{}", p.name());
-                for device in apple_devices(p, emulators, apple_list.as_ref().unwrap())? {
+                for device in apple_devices(p, true, apple_list.as_ref().unwrap())? {
                     println!(
                         "  {} {} ({}) {}",
                         device.name, device.version, device.id, device.state
@@ -514,13 +669,6 @@ pub fn devices(selected: Option<Platform>, emulators: bool) -> Result<()> {
         println!("{}", p.name());
         run(Command::new(tool(name)?).args(args))?;
     }
-    ensure!(
-        selected.is_none_or(|s| matches!(
-            s,
-            Platform::Android | Platform::Ohos | Platform::Ios | Platform::Tvos | Platform::Watchos
-        )),
-        "choose android, ohos, ios, tvos or watchos"
-    );
     Ok(())
 }
 
@@ -528,19 +676,20 @@ pub fn logs(p: Platform, id: Option<&str>) -> Result<()> {
     match p {
         Platform::Android => run(device(p, id)?.arg("logcat")),
         Platform::Ohos => run(device(p, id)?.arg("shell").arg("hilog")),
-        Platform::Ios | Platform::Tvos | Platform::Watchos => run(Command::new("xcrun").args([
-            "simctl",
-            "spawn",
-            &select_simulator(
-                p,
-                id.or(Some("booted")),
-                p.minimum().unwrap(),
-                &list_apple(true)?,
-            )?
-            .id,
-            "log",
-            "stream",
-        ])),
+        Platform::Ios | Platform::Tvos | Platform::Watchos => run(Command::new(tool("xcrun")?)
+            .args([
+                "simctl",
+                "spawn",
+                &select_simulator(
+                    p,
+                    id.or(Some("booted")),
+                    p.minimum().unwrap(),
+                    &list_apple(true)?,
+                )?
+                .id,
+                "log",
+                "stream",
+            ])),
         _ => bail!("choose android, ohos, ios, tvos or watchos"),
     }
 }
@@ -568,7 +717,12 @@ fn android_component(badging: &str) -> Result<String> {
     Ok(format!("{package}/{activity}"))
 }
 
-pub(super) fn launch(p: &Project, artifact: &Path, id: Option<&str>, threads: bool) -> Result<()> {
+pub(super) fn launch(
+    p: &Project,
+    artifact: &Path,
+    id: Option<&str>,
+    args: &[OsString],
+) -> Result<()> {
     match p.platform {
         Platform::Android => {
             let apk = android().join("build-tools");
@@ -581,6 +735,8 @@ pub(super) fn launch(p: &Project, artifact: &Path, id: Option<&str>, threads: bo
                 Command::new(aapt).args(["dump", "badging"]).arg(artifact),
             )?)?;
             let component = android_component(&out)?;
+            // Always run the installed build, even if an activity from a
+            // previous run is still in the foreground.
             run(device(p.platform, id)?
                 .args(["install", "-r"])
                 .arg(artifact))?;
@@ -589,6 +745,7 @@ pub(super) fn launch(p: &Project, artifact: &Path, id: Option<&str>, threads: bo
                 "am",
                 "start",
                 "-W",
+                "-S",
                 "-n",
                 &component,
             ]))
@@ -633,14 +790,15 @@ pub(super) fn launch(p: &Project, artifact: &Path, id: Option<&str>, threads: bo
                 .arg(artifact)
                 .arg(tmp.path()))?;
             let app = tmp.path().join("Payload").join(format!("{}.app", p.name));
-            run(Command::new("xcrun")
+            run(Command::new(tool("xcrun")?)
                 .args(["devicectl", "device", "install", "app", "--device", id])
                 .arg(&app))?;
-            run(Command::new("xcrun").args([
+            run(Command::new(tool("xcrun")?).args([
                 "devicectl",
                 "device",
                 "process",
                 "launch",
+                "--terminate-existing",
                 "--device",
                 id,
                 &super::apple::bundle_id(&app)?,
@@ -650,14 +808,15 @@ pub(super) fn launch(p: &Project, artifact: &Path, id: Option<&str>, threads: bo
             let selected = select_simulator(p.platform, id, &p.min, &list_apple(true)?)?;
             let id = selected.id.as_str();
             if selected.state != "Booted" {
-                run(Command::new("xcrun").args(["simctl", "bootstatus", id, "-b"]))?;
+                run(Command::new(tool("xcrun")?).args(["simctl", "bootstatus", id, "-b"]))?;
             }
-            run(Command::new("xcrun")
+            run(Command::new(tool("xcrun")?)
                 .args(["simctl", "install", id])
                 .arg(artifact))?;
-            run(Command::new("xcrun").args([
+            run(Command::new(tool("xcrun")?).args([
                 "simctl",
                 "launch",
+                "--terminate-running-process",
                 id,
                 &super::apple::bundle_id(artifact)?,
             ]))
@@ -668,19 +827,16 @@ pub(super) fn launch(p: &Project, artifact: &Path, id: Option<&str>, threads: bo
             .arg(artifact)).with_context(||format!(
                 "WeChat DevTools could not open the project. Check its CLI service port and token, or import {} manually",artifact.display()
             )),
-        Platform::Web => {
-            println!("http://127.0.0.1:8080");
-            let mut server = Command::new("python3");
-            server.current_dir(artifact);
-            if threads {
-                server.args(["-c", include_str!("serve_threads.py")]);
-            } else {
-                server.args(["-m", "http.server", "8080", "--bind", "127.0.0.1"]);
+        Platform::Web => bail!("use the web preview server to launch a browser build"),
+        Platform::Macos => {
+            let mut open = Command::new("open");
+            open.arg(artifact);
+            if !args.is_empty() {
+                open.args(["-n", "--args"]).args(args);
             }
-            run(&mut server)
+            run(&mut open)
         }
-        Platform::Macos => run(Command::new("open").arg(artifact)),
-        Platform::Windows | Platform::Linux | Platform::Freebsd => run(&mut Command::new(artifact)),
+        Platform::Windows | Platform::Linux | Platform::Freebsd => run(Command::new(artifact).args(args)),
     }
 }
 

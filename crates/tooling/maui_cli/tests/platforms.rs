@@ -4,7 +4,7 @@
 )]
 use std::{
     fs,
-    path::{Path, PathBuf},
+    path::Path,
     process::{Command, Output},
 };
 
@@ -28,14 +28,8 @@ fn ok(dir: &Path, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
-// CI fetches the workspace lockfile. Let Cargo prune it for each standalone
-// app instead of picking newer versions from a partially populated cache.
-fn offline_app(parent: &Path, name: &str) -> PathBuf {
-    let app = parent.join(name);
-    let lock = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../Cargo.lock");
-    fs::copy(lock, app.join("Cargo.lock")).unwrap();
-    app
-}
+mod support;
+use support::offline_app;
 
 fn report(app: &Path, platform: &str) -> serde_json::Value {
     serde_json::from_str(&ok(app, &["plugin", "--platform", platform, "--json"])).unwrap()
@@ -785,7 +779,7 @@ fn launch_requires_a_compatible_device_and_format() {
     for args in [
         &["run", "android", "--format", "aab"][..],
         &["run", "ios", "--physical"],
-        &["run", "android", "--hot"],
+        &["run", "android", "--hot", "--release"],
         &["run", "ohos", "--format", "app"],
         &["run", "web", "-d", "abc"],
         &["build", "web", "--format", "ipa"],

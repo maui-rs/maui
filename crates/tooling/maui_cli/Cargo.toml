@@ -19,6 +19,11 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
+ctrlc = { version = "3.5", features = ["termination"] }
+notify = "8.2"
+tiny_http = "0.12"
+mime_guess = "2"
+percent-encoding = "2"
 maui_build.workspace = true
 clap = { version = "4.6", features = ["derive"] }
 serde = { workspace = true, features = ["derive"] }
@@ -27,3 +32,9 @@ semver.workspace = true
 toml = "1.2"
 toml_edit = "0.25"
 tempfile = "3.27"
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.32", features = ["term"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Console"] }

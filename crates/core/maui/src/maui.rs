@@ -18,17 +18,6 @@ pub extern crate accesskit;
 pub use maui_plugin as plugin;
 #[cfg(any(test, feature = "test-support"))]
 pub extern crate proptest;
-/// Subsecond entry points for hot-patching callbacks outside MAUI's render boundaries.
-#[cfg(all(
-    feature = "hot-reload",
-    any(
-        target_os = "macos",
-        all(target_os = "linux", not(target_env = "ohos")),
-        target_os = "windows",
-        target_os = "ios"
-    )
-))]
-pub extern crate subsecond;
 
 pub mod colors;
 pub mod profiler;
@@ -81,8 +70,6 @@ pub(crate) mod debug_overlay;
 #[cfg(feature = "profiler")]
 pub use debug_overlay::DebugFrameOverlayMode;
 
-#[cfg(maui_hot_reload)]
-pub(crate) mod hot_reload;
 pub use maui_scheduler::queue;
 
 #[cfg(any(test, feature = "bench-support"))]
