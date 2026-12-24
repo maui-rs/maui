@@ -54,11 +54,11 @@ Leave `maui run` running. In `src/ui.rs`, change `self.count += 1` to `self.coun
 
 Desktop, mobile and Web debug sessions share the same terminal keys.
 
-| Key | Action |
-| --- | ------ |
+| Key        | Action                                                                                  |
+| ---------- | --------------------------------------------------------------------------------------- |
 | `r` or `R` | Rebuild and restart the app or refresh the same browser tab. Both reset in-memory state |
-| `h` | Show key commands |
-| `q` | Quit the run session |
+| `h`        | Show key commands                                                                       |
+| `q`        | Quit the run session                                                                    |
 
 If compilation fails, the app keeps running. Fix the error and press `r` again. Debug runs in interactive terminals enable `--hot` by default. Use `--no-hot` if the app needs standard input. Release builds disable reloading.
 

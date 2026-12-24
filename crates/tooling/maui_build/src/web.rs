@@ -311,7 +311,7 @@ mod tests {
         let html = r#"<!doctype html><!-- <head> --><HEAD data-v="a>b">
 <script>const ex = '<base href="ignored">';</script>
 <template><base href="/template/"></template>
-<link href="./app.css"><BaSe target='_blank' href=/old/ data-id='a&amp;b'>
+<link href="./app.css"><Base target='_blank' href=/old/ data-id='a&amp;b'>
 <TITLE lang='en'>App</TITLE></HEAD><body>Title</body>"#;
         assert_eq!(render_index(html.into(), None, None)?, html);
         let base = "/examples/material_ui/".parse()?;

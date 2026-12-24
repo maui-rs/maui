@@ -54,11 +54,11 @@ maui new notes --org com.example --name pocket_notes --description "随手记" -
 
 调试时，桌面、移动设备和 Web 共用一组终端快捷键。
 
-| 按键 | 操作 |
-| ---- | ---- |
+| 按键       | 操作                                                   |
+| ---------- | ------------------------------------------------------ |
 | `r` 或 `R` | 重新构建并重启应用，Web 在原标签页刷新。内存状态会重置 |
-| `h` | 显示按键帮助 |
-| `q` | 退出运行会话 |
+| `h`        | 显示按键帮助                                           |
+| `q`        | 退出运行会话                                           |
 
 编译失败时，当前应用会继续运行。修改代码后再次按 `r` 即可重试。交互终端默认启用 `--hot`，应用需要读取标准输入时可加 `--no-hot`。发布模式不启用重载。
 
@@ -99,7 +99,7 @@ resizable = true
 
 `maui run -d macos` 与 `maui run macos` 等价，其他平台也可以用 `-d`。用 `maui devices` 查看本机、浏览器和已连接的设备。可用 `maui run -d edge` 或 `maui run -d chrome` 打开 Web 预览。可直接指定设备 ID，如 `maui run -d emulator-5554`。若多个平台有同名设备，请写明平台，如 `maui run android -d emulator-5554`。
 
-用 `maui logs -d emulator-5554` 查看设备日志，支持 Android、鸿蒙和 Apple 模拟器。
+用 `maui logs -d emulator-5554` 查看设备日志，支持 Android、HarmonyOS 和 Apple 模拟器。
 
 `maui check`、`maui test`、`maui fmt` 和 `maui clippy` 接受对应的 Cargo 参数。`maui clean` 清理 Cargo 产物和带有 MAUI 生成标记的平台目录。用 `maui clean --dry-run` 预览，或用 `maui clean web` 单独清理默认的 Web 输出目录。
 
