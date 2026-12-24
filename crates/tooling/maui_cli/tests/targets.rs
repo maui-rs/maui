@@ -326,6 +326,7 @@ fn web_build_stages_assets_and_reuses_the_resolved_bindgen_version() {
         root,
         "matching-tool",
         r#"
+echo "$*" >> "$TOOLS/bindgen-args"
 while [ "$1" != "--out-dir" ]; do shift; done
 echo bundled > "$2/maui.js"
 "#,
@@ -337,6 +338,10 @@ echo bundled > "$2/maui.js"
 case "$1" in
   build)
     echo "$*" >> "$TOOLS/builds"
+    case " $* " in
+      *" --release "*) test "$CARGO_PROFILE_RELEASE_STRIP" = none || exit 1 ;;
+      *) test -z "${CARGO_PROFILE_RELEASE_STRIP-}" || exit 1 ;;
+    esac
     touch app.wasm
     printf '%s\n' '{"reason":"compiler-artifact","target":{"name":"wasm_bindgen"},"package_id":"registry+test#wasm-bindgen@0.2.123"}'
     printf '{"reason":"compiler-artifact","manifest_path":"%s/Cargo.toml","executable":"%s/app.wasm"}\n' "$PWD" "$PWD"
@@ -357,6 +362,7 @@ esac
             .args(["build", "web", "--locked", "--offline"])
             .args(args)
             .env_remove("MAUI_WASM_BINDGEN")
+            .env_remove("CARGO_PROFILE_RELEASE_STRIP")
             .env("CARGO_HOME", root.join("cache"))
             .env("RUSTC", root.join("compiler"))
             .env(
@@ -387,6 +393,22 @@ esac
     assert_eq!(
         fs::read_to_string(app.join("build/web/index.html")).unwrap(),
         original
+    );
+    let bindgen_args = root.join("bindgen-args");
+    assert!(
+        !fs::read_to_string(&bindgen_args)
+            .unwrap()
+            .contains("--remove-name-section")
+    );
+    assert!(invoke(&["--release"]).status.success());
+    let calls = fs::read_to_string(bindgen_args).unwrap();
+    assert!(
+        calls
+            .lines()
+            .last()
+            .unwrap()
+            .split_whitespace()
+            .any(|arg| arg == "--remove-name-section")
     );
     let history = fs::read_to_string(root.join("installs")).unwrap();
     assert_eq!(history.lines().count(), 1);

@@ -36,6 +36,11 @@ pub(super) fn web(b: &Build, p: &Project) -> Result<PathBuf> {
         p.identity.display_name.as_deref(),
     )?;
     let mut cmd = b.cargo("build");
+    if b.release {
+        // rustc's strip=symbols also removes target_features. wasm-bindgen
+        // needs that section, so let it strip the final module instead.
+        cmd.env("CARGO_PROFILE_RELEASE_STRIP", "none");
+    }
     if b.threads {
         enable_threads(&mut cmd)?;
     }
@@ -49,10 +54,14 @@ pub(super) fn web(b: &Build, p: &Project) -> Result<PathBuf> {
     if let Some(icon) = p.app_icon()? {
         icon.web(tmp.path())?;
     }
-    run(Command::new(bindgen)
-        .arg(wasm)
+    let mut cmd = Command::new(bindgen);
+    cmd.arg(wasm)
         .args(["--target", "web", "--out-name", "maui", "--out-dir"])
-        .arg(tmp.path()))?;
+        .arg(tmp.path());
+    if b.release {
+        cmd.arg("--remove-name-section");
+    }
+    run(&mut cmd)?;
     publish(tmp, &out)
 }
 

@@ -312,6 +312,11 @@ fn apps_keep_platform_sources_and_defaults_in_one_place() {
     assert!(watch.contains("WKWatchOnly"));
     assert!(!manifest.contains("default-features"));
     let config = manifest.parse::<toml::Table>().unwrap();
+    let release = &config["profile"]["release"];
+    assert_eq!(release["lto"].as_str(), Some("thin"));
+    assert_eq!(release["codegen-units"].as_integer(), Some(1));
+    assert_eq!(release["strip"].as_str(), Some("symbols"));
+    assert!(!config["profile"].as_table().unwrap().contains_key("dev"));
     assert!(config.get("features").and_then(|f| f.get("http")).is_none());
     assert!(
         config["dependencies"]["maui"]["features"]

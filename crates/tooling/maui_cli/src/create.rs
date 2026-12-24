@@ -399,9 +399,22 @@ fn app(
     }
     // An example has its own lockfile and must never be released with its parent.
     manifest.push_str(&format!(
-        "\n[build-dependencies]\nmaui_build = {{ {} }}\n\n[workspace]\n",
+        "\n[build-dependencies]\nmaui_build = {{ {} }}\n",
         source.dependency_from(root, "maui_build")?
     ));
+
+    // These defaults belong to the standalone application, never the plugin
+    // or library it demonstrates. Existing workspaces keep their own profiles.
+    manifest.push_str(
+        r#"
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+
+[workspace]
+"#,
+    );
 
     let (entry, ui) = match view {
         View::Sample(Sample::Counter) => ("Counter", include_str!("../templates/ui.rs").to_owned()),
