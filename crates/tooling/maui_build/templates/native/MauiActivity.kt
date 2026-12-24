@@ -275,6 +275,29 @@ open class MauiActivity : Activity(), SurfaceHolder.Callback, Choreographer.Fram
         for (id in stale) semantics.removeView(nodes.remove(id))
     }
 
+    // One native editor mirrors multiple logical fields. Never carry the
+    // previous field's hint or an in-flight fill request into the next one.
+    private var fillHint: String? = null
+    private fun autofillHint(token: String): String? = when (token) {
+        "name" -> "personName"
+        "given-name" -> "personGivenName"
+        "family-name" -> "personFamilyName"
+        "username" -> "username"
+        "current-password" -> "password"
+        "new-password" -> "newPassword"
+        "one-time-code" -> "smsOTPCode"
+        "email" -> "emailAddress"
+        "tel" -> "phone"
+        "postal-code" -> "postalCode"
+        "street-address" -> "postalAddress"
+        "cc-number" -> "creditCardNumber"
+        "cc-exp" -> "creditCardExpirationDate"
+        "cc-exp-month" -> "creditCardExpirationMonth"
+        "cc-exp-year" -> "creditCardExpirationYear"
+        "cc-csc" -> "creditCardSecurityCode"
+        else -> null
+    }
+
     private var editorSession = -1
     private var syncing = false
     private var backEnabled = false
@@ -291,6 +314,7 @@ open class MauiActivity : Activity(), SurfaceHolder.Callback, Choreographer.Fram
             isFocusableInTouchMode = true
             isSaveEnabled = false
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            if (Build.VERSION.SDK_INT >= 26) importantForAutofill = IMPORTANT_FOR_AUTOFILL_NO
             setSingleLine()
             setOnEditorActionListener { _, action, event ->
                 // A multiline IME inserts its own newline and reports the resulting text.
@@ -386,6 +410,21 @@ open class MauiActivity : Activity(), SurfaceHolder.Callback, Choreographer.Fram
         if (next == null && previous == -1) return
         syncing = true
         try {
+            val hint = if (next == null) null else autofillHint(state.optString("autofill"))
+            val fillChanged = previous != session || fillHint != hint
+            if (Build.VERSION.SDK_INT >= 26 && fillChanged) {
+                if (fillHint != null) {
+                    getSystemService(android.view.autofill.AutofillManager::class.java)?.cancel()
+                }
+                fillHint = hint
+                if (hint == null) {
+                    editor.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+                    editor.setAutofillHints()
+                } else {
+                    editor.setAutofillHints(hint)
+                    editor.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_YES
+                }
+            }
             if (next == null) {
                 editorSession = -1
                 keyboard.hideSoftInputFromWindow(view.windowToken, 0)
@@ -437,6 +476,9 @@ open class MauiActivity : Activity(), SurfaceHolder.Callback, Choreographer.Fram
             val start = next.getInt("start").coerceIn(0, text.length)
             val end = next.getInt("end").coerceIn(start, text.length)
             if (start != editor.selectionStart || end != editor.selectionEnd) editor.setSelection(start, end)
+            if (Build.VERSION.SDK_INT >= 26 && fillChanged && hint != null && editor.hasFocus()) {
+                getSystemService(android.view.autofill.AutofillManager::class.java)?.notifyViewEntered(editor)
+            }
             if (restart || !editor.hasFocus()) {
                 editor.requestFocus()
                 keyboard.restartInput(editor)

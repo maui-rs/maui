@@ -19,10 +19,16 @@ impl<T: PartialEq + 'static> Value for T {
 }
 
 #[derive(Clone)]
-pub(crate) struct Inherited(Rc<dyn Value>);
+pub(crate) struct Inherited {
+    value: Rc<dyn Value>,
+    // Propagate this flag through nested scopes and deferred draws. Hit testing
+    // and event registration only need to inspect the top of the stack.
+    inert: bool,
+}
 impl PartialEq for Inherited {
     fn eq(&self, other: &Self) -> bool {
-        Rc::ptr_eq(&self.0, &other.0) || self.0.equals(other.0.value())
+        self.inert == other.inert
+            && (Rc::ptr_eq(&self.value, &other.value) || self.value.equals(other.value.value()))
     }
 }
 impl Window {
@@ -31,10 +37,15 @@ impl Window {
         self.inherited
             .iter()
             .rev()
-            .find_map(|entry| entry.0.value().downcast_ref())
+            .find_map(|entry| entry.value.value().downcast_ref())
+    }
+    pub(crate) fn is_inert(&self) -> bool {
+        self.inherited.last().is_some_and(|entry| entry.inert)
     }
     fn with_inherited<R>(&mut self, v: &Inherited, f: impl FnOnce(&mut Self) -> R) -> R {
-        self.inherited.push(v.clone());
+        let mut entry = v.clone();
+        entry.inert |= self.is_inert();
+        self.inherited.push(entry);
         let result = f(self);
         self.inherited.pop();
         result
@@ -44,11 +55,25 @@ impl Window {
 /// Provide a value without introducing an extra layout or accessibility node.
 pub fn scope<T: PartialEq + 'static>(value: T, child: impl IntoElement) -> Scope {
     Scope {
-        value: Inherited(Rc::new(value)),
+        value: Inherited {
+            value: Rc::new(value),
+            inert: false,
+        },
         child: child.into_any_element(),
     }
 }
-/// Transparent element created by [scope].
+
+/// Keep drawing a subtree while excluding it from pointer input, keyboard
+/// focus and accessibility. Useful for fading out dismissible controls.
+pub fn inert(child: impl IntoElement) -> Scope {
+    #[derive(PartialEq)]
+    struct Inert;
+    let mut result = scope(Inert, child);
+    result.value.inert = true;
+    result
+}
+
+/// Transparent element created by [scope] or [inert].
 pub struct Scope {
     value: Inherited,
     child: AnyElement,

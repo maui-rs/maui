@@ -16,6 +16,51 @@ pub struct ControlState {
     /// The target owns keyboard focus.
     pub focused: bool,
 }
+/// State used by a design system when resolving scoped control styles.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct WidgetState {
+    /// Current pointer and keyboard interaction.
+    pub input: ControlState,
+    /// The control is selected, checked or mixed.
+    pub selected: bool,
+    /// The control is unavailable.
+    pub disabled: bool,
+    /// The control reports an invalid value.
+    pub error: bool,
+}
+
+/// Style resolver inherited by participating controls, including deferred popups.
+#[derive(Clone)]
+pub struct ControlStyle(Rc<dyn Fn(WidgetState) -> crate::StyleRefinement>);
+impl PartialEq for ControlStyle {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl ControlStyle {
+    /// Supply a pure resolver. It can run in both layout and paint.
+    pub fn new(resolve: impl Fn(WidgetState) -> crate::StyleRefinement + 'static) -> Self {
+        Self(Rc::new(resolve))
+    }
+    pub(crate) fn resolve(&self, state: WidgetState) -> crate::StyleRefinement {
+        (self.0)(state)
+    }
+}
+impl ControlState {
+    pub(crate) fn read(s: &crate::InteractiveElementState, w: &Window) -> Self {
+        let focused = s.control_focus.is_some_and(|id| id.is_focused(w));
+        Self {
+            focused,
+            pressed: s.clicked_state.as_ref().is_some_and(|p| p.borrow().element)
+                || (focused
+                    && s.pending_keyboard_down
+                        .as_ref()
+                        .is_some_and(|p| *p.borrow() == Some(w.focus_generation()))),
+            hovered: !w.last_input_was_touch()
+                && s.hover_state.as_ref().is_some_and(|h| h.borrow().element),
+        }
+    }
+}
 impl Window {
     /// Inspect a named control while rendering its parent. No extra input
     /// listeners or per-frame subscriptions are installed.
@@ -23,16 +68,7 @@ impl Window {
         self.with_global_id(id.into(), |key, w| {
             w.with_element_state_mut::<crate::InteractiveElementState, _>(key, |slot, w| {
                 let s = slot.get_or_insert_default();
-                let focused = s.focus_handle.as_ref().is_some_and(|f| f.is_focused(w));
-                ControlState {
-                    focused,
-                    pressed: s.clicked_state.as_ref().is_some_and(|p| p.borrow().element)
-                        || (focused
-                            && s.pending_keyboard_down
-                                .as_ref()
-                                .is_some_and(|p| *p.borrow() == Some(w.focus_generation()))),
-                    hovered: s.hover_state.as_ref().is_some_and(|h| h.borrow().element),
-                }
+                ControlState::read(s, w)
             })
         })
     }
@@ -50,6 +86,7 @@ pub fn pressable(
     div()
         .id(id)
         .role(role)
+        .control_style(true)
         .aria_label(label)
         .aria_disabled(disabled)
         .when(!disabled, |el| {
@@ -143,6 +180,12 @@ impl ChoiceGroup {
         &self.id
     }
 
+    /// Update the rendered selection without invoking the change handler.
+    pub fn selection(mut self, selection: Selection) -> Self {
+        self.selected = Rc::new(selection);
+        self
+    }
+
     /// Disable individual choices.
     pub fn disabled(mut self, indices: impl IntoIterator<Item = usize>) -> Self {
         self.disabled.extend(indices);
@@ -157,7 +200,29 @@ impl ChoiceGroup {
         cx: &mut App,
         mut render: impl FnMut(usize, &SharedString, bool, Stateful<Div>) -> Stateful<Div>,
     ) -> Stateful<Div> {
-        let mut group = div().id(self.id.clone()).flex();
+        self.render_items_in(div(), role, window, cx, |i, label, selected, item, _, _| {
+            render(i, label, selected, item)
+        })
+    }
+
+    /// Render into a container that may already contain a shared background.
+    /// The renderer can sample per-item motion while constructing the control.
+    pub fn render_items_in(
+        &self,
+        container: Div,
+        role: Role,
+        window: &mut Window,
+        cx: &mut App,
+        mut render: impl FnMut(
+            usize,
+            &SharedString,
+            bool,
+            Stateful<Div>,
+            &mut Window,
+            &mut App,
+        ) -> Stateful<Div>,
+    ) -> Stateful<Div> {
+        let mut group = container.id(self.id.clone()).flex();
         let enabled = |i: &usize| !self.disabled.contains(i);
         let first = (0..self.labels.len())
             .filter(enabled)
@@ -232,8 +297,32 @@ impl ChoiceGroup {
                     }
                 });
             }
-            group = group.child(render(i, label, selected, item));
+            group = group.child(render(i, label, selected, item, window, cx));
         }
         group
     }
+}
+
+/// Long press recognizer for a relatively positioned parent. Child controls
+/// get first refusal and a recognized press consumes the following tap.
+pub fn long_press_region(action: impl Fn(&mut Window, &mut App) + 'static) -> impl IntoElement {
+    crate::canvas(
+        |bounds, w, _| w.insert_hitbox(bounds, crate::HitboxBehavior::Normal),
+        move |bounds, hit, w, _| {
+            w.on_mouse_event(move |event: &crate::LongPressEvent, phase, w, cx| {
+                if phase.bubble()
+                    && event.phase == crate::TouchPhase::Started
+                    && !w.default_prevented()
+                    && bounds.contains(&event.start_position)
+                    && hit.is_hovered(w)
+                {
+                    w.prevent_default();
+                    cx.stop_propagation();
+                    action(w, cx);
+                }
+            })
+        },
+    )
+    .absolute()
+    .size_full()
 }

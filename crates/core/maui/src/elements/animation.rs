@@ -159,6 +159,8 @@ pub trait AnimationExt {
             element: Some(self),
             animator: Box::new(move |this, _, value| animator(this, value)),
             animations: smallvec::smallvec![animation],
+            visible_only: false,
+            pending: None,
         }
     }
 
@@ -177,6 +179,8 @@ pub trait AnimationExt {
             element: Some(self),
             animator: Box::new(animator),
             animations: animations.into(),
+            visible_only: false,
+            pending: None,
         }
     }
 
@@ -223,6 +227,8 @@ impl<E: IntoElement + 'static> AnimationExt for E {}
 
 /// A MAUI element that applies an animation to another element
 pub struct AnimationElement<E> {
+    visible_only: bool,
+    pending: Option<NextFrame>,
     id: ElementId,
     element: Option<E>,
     animations: SmallVec<[Animation; 1]>,
@@ -271,6 +277,12 @@ impl<E: ParentElement> ParentElement for AnimationElement<E> {
 }
 
 impl<E> AnimationElement<E> {
+    /// Stop requesting frames while fully clipped. The animation clock keeps
+    /// running. Use only for paint-only effects that cannot move into view.
+    pub fn while_visible(mut self) -> Self {
+        self.visible_only = true;
+        self
+    }
     /// Returns a new [`AnimationElement<E>`] after applying the given function
     /// to the element being animated.
     pub fn map_element(mut self, f: impl FnOnce(E) -> E) -> AnimationElement<E> {
@@ -505,6 +517,10 @@ impl<E: IntoElement + 'static> Element for AnimationElement<E> {
                     window.request_animation_frame();
                 }
                 NextFrame::Done => {}
+                next if self.visible_only => {
+                    state.wake = None;
+                    self.pending = Some(next);
+                }
                 NextFrame::Immediate => window.request_animation_frame(),
                 NextFrame::At(deadline) => state.render_at(deadline, window, cx),
             }
@@ -515,13 +531,28 @@ impl<E: IntoElement + 'static> Element for AnimationElement<E> {
 
     fn prepaint(
         &mut self,
-        _id: Option<&GlobalElementId>,
+        id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
-        _bounds: crate::Bounds<crate::Pixels>,
+        bounds: crate::Bounds<crate::Pixels>,
         element: &mut Self::RequestLayoutState,
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
+        if let Some(next) = self.pending.take()
+            && bounds.intersects(&window.content_mask().bounds)
+        {
+            match next {
+                NextFrame::Immediate => window.request_animation_frame(),
+                NextFrame::At(t) => {
+                    window.with_element_state_mut::<AnimationState, _>(id.unwrap(), |slot, w| {
+                        if let Some(state) = slot {
+                            state.render_at(t, w, cx)
+                        }
+                    })
+                }
+                NextFrame::Done => {}
+            }
+        }
         element.prepaint(window, cx);
     }
 
@@ -896,6 +927,34 @@ mod tests {
 
         assert_eq!(*rendered_values.borrow(), vec![px(100.0)]);
         assert_eq!(simulate_next_frame(&window, cx), 0);
+    }
+
+    #[maui::test]
+    fn invisible_loops_resume_when_scrolled_into_view(cx: &mut TestAppContext) {
+        struct Loop(bool);
+        impl Render for Loop {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().relative().overflow_hidden().child(
+                    div()
+                        .absolute()
+                        .top(px(if self.0 { 0. } else { 130. }))
+                        .size(px(25.))
+                        .with_animation("loop", one_second().repeat(), |el, _| el)
+                        .while_visible(),
+                )
+            }
+        }
+        let window = cx.open_window(size(px(100.), px(100.)), |_, _| Loop(false));
+        cx.run_until_parked();
+        assert_eq!(simulate_next_frame(&window, cx), 0);
+        window
+            .update(cx, |view, _, cx| {
+                view.0 = true;
+                cx.notify()
+            })
+            .unwrap();
+        cx.run_until_parked();
+        assert_eq!(simulate_next_frame(&window, cx), 1);
     }
 
     #[maui::test]

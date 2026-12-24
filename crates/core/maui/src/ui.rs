@@ -1,20 +1,27 @@
 //! Shared interaction primitives for controls, text editors and modal surfaces.
 
 mod controls;
+mod editor;
+use editor::InputRules;
+pub use editor::{TextController, character_count};
+mod grid;
+pub use grid::VirtualGrid;
 mod layout;
 mod motion;
+mod paging;
+pub use paging::{DragVelocity, PageView, drag_region};
 mod presentation;
 pub(crate) use presentation::Presentations;
 pub use presentation::{Presentation, Response};
 mod contour;
 pub use contour::{Contour, ContourMorph};
-pub use motion::spring_value;
+pub use motion::{SpringTrack, Translation, reveal, spring_value, spring_value_from, translate};
 mod overlay;
 mod range;
 mod scope;
 mod scroll;
 pub(crate) use scope::Inherited;
-pub use scope::{Scope, scope};
+pub use scope::{Scope, inert, scope};
 mod suggestions;
 use crate::{
     App, Bounds, ClipboardItem, Context, CursorStyle, ElementInputHandler, EntityInputHandler,
@@ -22,11 +29,14 @@ use crate::{
     TextInputConfiguration, UTF16Selection, Window, canvas, div, fill, point, prelude::*, px, rgb,
     rgba, size,
 };
-pub use controls::{ChoiceGroup, ControlState, Selection, pressable, toggle};
+pub use controls::{
+    ChoiceGroup, ControlState, ControlStyle, Selection, WidgetState, long_press_region, pressable,
+    toggle,
+};
 use layout::EditorLayout;
 pub use overlay::{Dropdown, Modal, ModalPlacement, dropdown};
 pub use range::{RangeControl, ValueRange};
-pub use scroll::Scrollbar;
+pub use scroll::{ScrollCoordinator, Scrollbar, ScrollbarVisibility};
 use std::ops::Range;
 pub use suggestions::{ListBoxState, SuggestionMatches, Suggestions};
 use unicode_segmentation::UnicodeSegmentation;
@@ -56,6 +66,7 @@ struct Field {
     submit: Option<Submit>,
     blur_subscription: Option<crate::Subscription>,
     edit: Edit,
+    rules: InputRules,
     clipboard_revision: u64,
 }
 
@@ -483,6 +494,7 @@ impl EntityInputHandler for Field {
         self.marked.clone().map(|range| self.units(range))
     }
     fn unmark_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.commit_mark(window, cx);
         self.clipboard_revision += 1;
         self.marked = None;
         window.notify_text_input_changed(&self.focus);
@@ -496,7 +508,17 @@ impl EntityInputHandler for Field {
         cx: &mut Context<Self>,
     ) {
         if !self.read_only {
-            self.replace_and_mark_text_in_range(range, text, None, window, cx);
+            let bytes = range
+                .map(|r| self.bytes(r))
+                .or_else(|| self.marked.clone())
+                .unwrap_or_else(|| self.selection());
+            let value = self.rules.apply(
+                &self.text,
+                bytes.clone(),
+                text,
+                self.configuration.multiline,
+            );
+            self.replace_and_mark_text_in_range(Some(self.units(bytes)), &value, None, window, cx);
             self.marked = None;
         }
     }
@@ -678,12 +700,14 @@ pub struct TextField {
     edit_menu: Option<EditMenu>,
     id: crate::ElementId,
     value: String,
+    controller: Option<TextController>,
     placeholder: String,
     configuration: TextInputConfiguration,
     focus: Option<FocusHandle>,
     read_only: bool,
     disabled: bool,
     edit: Edit,
+    rules: InputRules,
     submit: Option<Submit>,
 }
 
@@ -735,6 +759,8 @@ impl TextField {
             id: id.into(),
             value,
             edit: Box::new(edit),
+            controller: None,
+            rules: InputRules::default(),
             style: TextFieldStyle::default(),
             label: None,
             description: None,
@@ -843,6 +869,7 @@ impl Field {
             focus,
             layout: None,
             edit: Box::new(|_, _| {}),
+            rules: InputRules::default(),
             clipboard_revision: 0,
             preferred_x: None,
             reveal: true,
@@ -880,6 +907,8 @@ impl RenderOnce for TextField {
             disabled,
             read_only,
             edit,
+            rules,
+            controller,
             submit,
         } = self;
         if configuration.purpose == crate::TextInputPurpose::Password {
@@ -900,7 +929,11 @@ impl RenderOnce for TextField {
                     .unwrap_or_else(|| cx.focus_handle().tab_stop(true)),
             )
         });
+        if let Some(controller) = controller {
+            controller.bind(&editor);
+        }
         let focus = editor.update(cx, |field, cx| {
+            field.rules = rules;
             if let Some(handle) = requested_focus {
                 if handle.id != field.focus.id {
                     field.end_session();
@@ -909,7 +942,8 @@ impl RenderOnce for TextField {
                 field.focus = handle;
             }
             if field.blur_subscription.is_none() {
-                field.blur_subscription = Some(cx.on_blur(&field.focus, window, |field, _, cx| {
+                field.blur_subscription = Some(cx.on_blur(&field.focus, window, |field, w, cx| {
+                    field.commit_mark(w, cx);
                     field.end_session();
                     cx.notify();
                 }));
@@ -918,6 +952,7 @@ impl RenderOnce for TextField {
             field.submit = submit;
             let readonly = read_only || disabled;
             if field.text != value
+                || field.configuration.autofill != configuration.autofill
                 || field.configuration.purpose != configuration.purpose
                 || field.configuration.multiline != configuration.multiline
                 || field.read_only != readonly
@@ -1047,6 +1082,7 @@ impl RenderOnce for TextField {
             })
             .aria_label(label.unwrap_or_else(|| placeholder.clone().into()))
             .aria_placeholder(placeholder.clone())
+            .control_style(true)
             .aria_invalid(invalid)
             .when_some(description, |el, msg| el.aria_description(msg))
             .when(window.is_a11y_active(), |el| {

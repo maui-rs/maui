@@ -3112,6 +3112,8 @@ pub trait InputHandler: 'static {
 pub struct TextInputConfiguration {
     /// Selects the editor's keyboard layout.
     pub purpose: TextInputPurpose,
+    /// Semantic autofill hint, using HTML autocomplete tokens such as "email".
+    pub autofill: Option<&'static str>,
 
     /// Whether the platform may automatically correct entered text.
     pub autocorrect: bool,

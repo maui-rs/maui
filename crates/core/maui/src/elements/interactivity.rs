@@ -1567,6 +1567,12 @@ pub trait StatefulInteractiveElement: InteractiveElement {
         self
     }
 
+    /// Announce the current sort order of a table or grid header.
+    fn aria_sort_direction(mut self, direction: accesskit::SortDirection) -> Self {
+        self.interactivity().aria_mut().sort_direction = Some(direction);
+        self
+    }
+
     /// Set the row index for this element.
     fn aria_row_index(mut self, index: usize) -> Self {
         self.interactivity().aria_mut().row_index = Some(index);
@@ -1638,6 +1644,13 @@ pub trait StatefulInteractiveElement: InteractiveElement {
     /// See [`Style::restrict_scroll_to_axis`](crate::Style::restrict_scroll_to_axis) for details.
     fn restrict_scroll_to_axis(mut self) -> Self {
         self.interactivity().base_style.restrict_scroll_to_axis = Some(true);
+        self
+    }
+
+    /// Participate in the nearest scoped [crate::ui::ControlStyle].
+    /// The resolver sees the element's actual interaction and accessible states.
+    fn control_style(mut self, enabled: bool) -> Self {
+        self.interactivity().control_style = enabled;
         self
     }
 
@@ -1901,6 +1914,7 @@ pub(crate) struct AriaProperties {
     pub(crate) level: Option<usize>,
     pub(crate) position_in_set: Option<usize>,
     pub(crate) size_of_set: Option<usize>,
+    pub(crate) sort_direction: Option<accesskit::SortDirection>,
     pub(crate) row_index: Option<usize>,
     pub(crate) column_index: Option<usize>,
     pub(crate) row_count: Option<usize>,
@@ -1943,6 +1957,7 @@ pub struct Interactivity {
     keyboard: Option<ElementBox<KeyboardInteractivity>>,
     drag_drop: Option<ElementBox<DragDropInteractivity>>,
     pub(crate) focusable: bool,
+    control_style: bool,
     pub(crate) tracked_focus_handle: Option<FocusHandle>,
     pub(crate) tracked_scroll_handle: Option<ScrollHandle>,
     pub(crate) scroll_anchor: Option<ScrollAnchor>,
@@ -2015,6 +2030,12 @@ impl Interactivity {
         cx: &mut App,
         f: impl FnOnce(Style, &mut Window, &mut App) -> LayoutId,
     ) -> LayoutId {
+        if self.control_style
+            && self.hover_style.is_none()
+            && window.inherited::<crate::ui::ControlStyle>().is_some()
+        {
+            self.hover_style = Some(conditional_style(|s| s));
+        }
         #[cfg(any(feature = "inspector", debug_assertions))]
         window.with_inspector_state(
             _inspector_id,
@@ -2065,6 +2086,10 @@ impl Interactivity {
                     }
 
                     self.tracked_focus_handle = Some(handle);
+                }
+                if let Some(state) = element_state.as_mut() {
+                    state.control_focus =
+                        self.tracked_focus_handle.as_ref().map(|handle| handle.id);
                 }
 
                 if let Some(scroll_handle) = self.tracked_scroll_handle.as_ref() {
@@ -2184,8 +2209,8 @@ impl Interactivity {
                 }
 
                 window.with_text_style(style.text_style().cloned(), |window| {
-                    window.with_content_mask(
-                        style.overflow_mask(bounds, window.rem_size()),
+                    window.with_overflow_mask(
+                        style.overflow_clip(bounds, window.rem_size()),
                         |window| {
                             let hitbox = if self.should_insert_hitbox(&style, window, cx) {
                                 Some(window.insert_hitbox(bounds, self.hitbox_behavior))
@@ -2448,8 +2473,8 @@ impl Interactivity {
                 window.with_element_opacity(style.opacity, |window| {
                     style.paint(bounds, window, cx, |window: &mut Window, cx: &mut App| {
                         window.with_text_style(style.text_style().cloned(), |window| {
-                            window.with_content_mask(
-                                style.overflow_mask(bounds, window.rem_size()),
+                            window.with_overflow_mask(
+                                style.overflow_clip(bounds, window.rem_size()),
                                 |window| {
                                     let mut focus_handle = self.tracked_focus_handle.clone();
                                     if self.skip_tab_stop
@@ -2509,10 +2534,15 @@ impl Interactivity {
                                                     {
                                                         let offset = offset.clone();
                                                         let max = self.scroll_max;
+                                                        let link = crate::ui::ScrollCoordinator::for_viewport(self.tracked_scroll_handle.as_ref(), window);
                                                         window.on_a11y_action(
                                                             global_id.accesskit_node_id(),
                                                             action,
-                                                            move |_, window, _| {
+                                                            move |_, window, cx| {
+                                                                let mut delta = delta;
+                                                                if let Some(link) = &link {
+                                                                    delta.y = link.remainder(delta.y, window, cx);
+                                                                }
                                                                 let mut position =
                                                                     offset.borrow_mut();
                                                                 position.x = (position.x
@@ -3232,11 +3262,22 @@ impl Interactivity {
             let hitbox = hitbox.clone();
             let current_view = window.current_view();
             let scroll_max = self.scroll_max;
+            let link = crate::ui::ScrollCoordinator::for_viewport(
+                self.tracked_scroll_handle.as_ref(),
+                window,
+            );
+            let group = window.inherited::<crate::ui::ScrollCoordinator>().cloned();
             window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
+                if phase.capture()
+                    && let Some(link) = &link
+                {
+                    link.begin()
+                }
                 if phase == DispatchPhase::Bubble && hitbox.should_handle_scroll(window) {
-                    let mut scroll_offset = scroll_offset.borrow_mut();
-                    let old_scroll_offset = *scroll_offset;
                     let mut delta = event.delta.pixel_delta(line_height);
+                    if let Some(group) = &group {
+                        delta.y = group.available(delta.y);
+                    }
 
                     if restrict_scroll_to_axis
                         && event.delta.precise()
@@ -3278,6 +3319,14 @@ impl Interactivity {
                             delta_x = Pixels::ZERO;
                         }
                     }
+                    let requested = delta_y;
+                    if !delta_y.is_zero()
+                        && let Some(link) = &link
+                    {
+                        delta_y = link.remainder(delta_y, window, cx);
+                    }
+                    let mut scroll_offset = scroll_offset.borrow_mut();
+                    let old_scroll_offset = *scroll_offset;
                     // A stationary axis may have a programmatic offset for the next layout.
                     if !delta_y.is_zero() {
                         scroll_offset.y = (scroll_offset.y + PrecisePixels::from(delta_y))
@@ -3287,7 +3336,15 @@ impl Interactivity {
                         scroll_offset.x = (scroll_offset.x + PrecisePixels::from(delta_x))
                             .clamp(-scroll_max.x, PrecisePixels::ZERO);
                     }
-                    if *scroll_offset != old_scroll_offset {
+                    if *scroll_offset != old_scroll_offset || requested != delta_y {
+                        if let Some(group) = &group {
+                            let used = Pixels::from(scroll_offset.y - old_scroll_offset.y);
+                            if link.is_some() || used == requested {
+                                cx.stop_propagation();
+                            } else {
+                                group.consume(used);
+                            }
+                        }
                         cx.notify(current_view);
                     }
                 }
@@ -3426,6 +3483,32 @@ impl Interactivity {
             }
         }
 
+        if self.control_style
+            && let Some(resolve) = window.inherited::<crate::ui::ControlStyle>()
+        {
+            let mut state = crate::ui::WidgetState::default();
+            if let Some(a) = &self.aria {
+                state.disabled = a.disabled;
+                state.error = a.invalid;
+                state.selected = a.selected.unwrap_or_else(|| {
+                    matches!(
+                        a.toggled,
+                        Some(accesskit::Toggled::True | accesskit::Toggled::Mixed)
+                    )
+                });
+            }
+            if !state.disabled {
+                if let Some(s) = element_state {
+                    state.input = crate::ui::ControlState::read(s, window)
+                }
+                if let Some(hit) = hitbox {
+                    state.input.hovered = !window.last_input_was_touch()
+                        && !cx.has_active_drag()
+                        && hit.is_hovered(window)
+                }
+            }
+            style.refine(&resolve.resolve(state));
+        }
         style
     }
 
@@ -3539,6 +3622,9 @@ impl AriaProperties {
         if let Some(size) = self.size_of_set {
             node.set_size_of_set(size);
         }
+        if let Some(direction) = self.sort_direction {
+            node.set_sort_direction(direction);
+        }
         if let Some(index) = self.row_index {
             node.set_row_index(index);
         }
@@ -3558,7 +3644,10 @@ impl AriaProperties {
 /// and scroll offsets.
 #[derive(Default)]
 pub struct InteractiveElementState {
+    // Only internally allocated handles are owned here. Track the actual
+    // id separately so an external handle can be replaced or released.
     pub(crate) focus_handle: Option<FocusHandle>,
+    pub(crate) control_focus: Option<crate::FocusId>,
     pub(crate) clicked_state: Option<Rc<RefCell<ElementClickedState>>>,
     pub(crate) hover_state: Option<Rc<RefCell<ElementHoverState>>>,
     pub(crate) hover_listener_state: Option<Rc<RefCell<bool>>>,
@@ -4005,6 +4094,9 @@ impl Default for ScrollHandle {
 }
 
 impl ScrollHandle {
+    pub(crate) fn same_as(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
     pub(super) fn set_children(&self, children: Vec<Bounds<Pixels>>) {
         self.0.borrow_mut().child_bounds = ChildBounds::Explicit(children);
     }
@@ -4174,6 +4266,37 @@ mod tests {
         util::FluentBuilder as _,
     };
     use std::{cell::Cell, rc::Weak};
+
+    #[maui::test]
+    fn control_state_tracks_supplied_focus_handles(cx: &mut TestAppContext) {
+        struct Form {
+            focus: FocusHandle,
+            focused: bool,
+        }
+        impl Render for Form {
+            fn render(&mut self, w: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                self.focused = w.control_state("field").focused;
+                div().id("field").track_focus(&self.focus).size(px(32.))
+            }
+        }
+        let (view, cx) = cx.add_window_view(|_, cx| Form {
+            focus: cx.focus_handle().tab_stop(true),
+            focused: false,
+        });
+        cx.run_until_parked();
+        cx.simulate_keystrokes("tab");
+        cx.update(|w, cx| {
+            w.draw(cx).clear(cx);
+            assert!(view.read(cx).focused);
+            view.update(cx, |form, cx| {
+                form.focus = cx.focus_handle().tab_stop(true);
+                cx.notify()
+            });
+            w.draw(cx).clear(cx);
+            w.draw(cx).clear(cx);
+            assert!(!view.read(cx).focused);
+        });
+    }
 
     #[maui::test]
     fn cold_fields_allocate_lazily_in_the_current_scope(cx: &mut App) {

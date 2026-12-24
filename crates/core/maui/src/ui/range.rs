@@ -87,6 +87,7 @@ pub struct RangeControl {
     change: Change,
     projection: Option<Projection>,
     release: Option<Release>,
+    motion: Option<crate::SpringConfig>,
 }
 
 impl RangeControl {
@@ -107,6 +108,7 @@ impl RangeControl {
             disabled: false,
             projection: None,
             release: None,
+            motion: None,
             change: Rc::new(change),
         }
     }
@@ -141,6 +143,13 @@ impl RangeControl {
         self.disabled
     }
 
+    /// Animate keyboard, accessibility and controlled value changes.
+    /// Direct manipulation always follows the pointer without interpolation.
+    pub fn motion(mut self, motion: Option<crate::SpringConfig>) -> Self {
+        self.motion = motion;
+        self
+    }
+
     /// Render custom track and thumb visuals. Both fractions are in [0, 1].
     pub fn render_with(
         self,
@@ -159,11 +168,32 @@ impl RangeControl {
             change,
             projection,
             release,
+            motion,
         } = self;
         let custom = projection.is_some();
         let rtl = window.system_preferences().right_to_left;
-        let low = range.fraction(start);
-        let high = end.map(|v| range.fraction(v));
+        let drag = window
+            .use_keyed_state((id.clone(), "drag"), cx, |_, _| {
+                Rc::new(Cell::new(None::<bool>))
+            })
+            .read(cx)
+            .clone();
+        if disabled {
+            drag.set(None);
+        }
+        let mut display = |key: &'static str, value| {
+            let target = range.fraction(value);
+            super::spring_value(
+                (id.clone(), key),
+                target,
+                motion.filter(|_| drag.get().is_none()),
+                window,
+                cx,
+            )
+            .clamp(0., 1.)
+        };
+        let low = display("start", start);
+        let high = end.map(|value| display("end", value).max(low));
         let mut el = div()
             .id(id.clone())
             .relative()
@@ -189,13 +219,14 @@ impl RangeControl {
             } else {
                 format!("{} {}", label, i + 1).into()
             };
-            let fraction = range.fraction(value);
+            let fraction = if upper { high.unwrap_or(low) } else { low };
             let mut target = div()
                 .id(("thumb", i))
                 .absolute()
                 .when(!custom, |el| {
                     el.left(relative(if rtl { 1. - fraction } else { fraction }))
                 })
+                .control_style(true)
                 .role(Role::Slider)
                 .aria_label(title)
                 .aria_disabled(disabled)
@@ -258,10 +289,6 @@ impl RangeControl {
         if disabled {
             return el;
         }
-        let drag = window
-            .use_keyed_state((id, "drag"), cx, |_, _| Rc::new(Cell::new(None::<bool>)))
-            .read(cx)
-            .clone();
         el.cursor_pointer().child(
             canvas(
                 |bounds, w, _| w.insert_hitbox(bounds, HitboxBehavior::Normal),

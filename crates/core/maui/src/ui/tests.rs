@@ -493,3 +493,59 @@ fn editor_reuses_shaping_for_selection_and_invalidates_on_layout_or_content_chan
         assert_eq!(layout::SHAPE_CALLS.get(), before + 1);
     }
 }
+
+#[maui::test]
+fn inert_subtrees_keep_layout_but_pass_through_input_and_focus(cx: &mut TestAppContext) {
+    use crate::Role;
+    struct Screen(u32, crate::FocusHandle);
+    impl Render for Screen {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let ghost = |id| {
+                pressable(id, Role::Button, "Closing", false, |_, _, _| {
+                    panic!("closing control took input")
+                })
+                .w_full()
+                .h(px(50.))
+                .occlude()
+            };
+            div()
+                .relative()
+                .flex()
+                .flex_col()
+                .w(px(240.))
+                .h(px(160.))
+                .child(inert(scope(42, ghost("first"))))
+                .child(
+                    pressable(
+                        "next",
+                        Role::Button,
+                        "Next",
+                        false,
+                        cx.listener(|s, _, _, cx| {
+                            s.0 += 1;
+                            cx.notify();
+                        }),
+                    )
+                    .track_focus(&self.1)
+                    .w_full()
+                    .h(px(50.)),
+                )
+                .child(inert(
+                    div().absolute().top(px(50.)).w_full().child(ghost("cover")),
+                ))
+        }
+    }
+    let (screen, cx) = cx.add_window_view(|_, cx| Screen(0, cx.focus_handle().tab_stop(true)));
+    cx.simulate_accessibility_activation();
+    cx.simulate_keystrokes("tab");
+    cx.update(|w, cx| assert!(screen.read(cx).1.is_focused(w)));
+    cx.simulate_click(point(px(24.), px(75.)), Modifiers::none());
+    cx.run_until_parked();
+    cx.update(|w, cx| {
+        assert_eq!(screen.read(cx).0, 1);
+        w.draw(cx).clear(cx);
+        let nodes = &w.last_a11y_tree_update().unwrap().nodes;
+        assert!(nodes.iter().any(|(_, n)| n.label() == Some("Next")));
+        assert!(!nodes.iter().any(|(_, n)| n.label() == Some("Closing")));
+    });
+}

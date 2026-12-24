@@ -644,13 +644,13 @@ impl PathCurve {
         self.p0.x.fast_max(self.p1.x)
     }
 
-    fn step(&self) -> i32 {
+    pub(super) fn step(&self) -> i32 {
         if self.sign < 0.0 { -1 } else { 1 }
     }
 
     /// Whether the curve crosses the horizontal line at `y`. It's half-open,
     /// so where two curves meet on the line, exactly one of them crosses it.
-    fn crosses(&self, y: f32) -> bool {
+    pub(super) fn crosses(&self, y: f32) -> bool {
         self.p0.y <= y && y < self.p1.y
     }
 
@@ -680,7 +680,7 @@ impl PathCurve {
         )
     }
 
-    fn x_at_y(&self, y: f32) -> f32 {
+    pub(super) fn x_at_y(&self, y: f32) -> f32 {
         if self.a.y == 0.0 {
             if self.b.y == 0.0 {
                 return self.p0.x;

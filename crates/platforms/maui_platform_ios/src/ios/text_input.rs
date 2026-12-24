@@ -254,6 +254,31 @@ define_class!(
             self.ivars().configuration.borrow().purpose==maui::TextInputPurpose::Password
         }
 
+        #[unsafe(method_id(textContentType))]
+        fn text_content_type(&self) -> Option<Retained<UITextContentType>> {
+            // UIKit publishes these text content types as NSString constants.
+            self.ivars().configuration.borrow().autofill.and_then(|hint| {
+            let value = unsafe {
+                match hint {
+                    "name" => UITextContentTypeName,
+                    "given-name" => UITextContentTypeGivenName,
+                    "family-name" => UITextContentTypeFamilyName,
+                    "username" => UITextContentTypeUsername,
+                    "current-password" => UITextContentTypePassword,
+                    "new-password" => UITextContentTypeNewPassword,
+                    "one-time-code" => UITextContentTypeOneTimeCode,
+                    "email" => UITextContentTypeEmailAddress,
+                    "tel" => UITextContentTypeTelephoneNumber,
+                    "url" => UITextContentTypeURL,
+                    "postal-code" => UITextContentTypePostalCode,
+                    "street-address" => UITextContentTypeFullStreetAddress,
+                    _ => return None,
+                }
+            };
+            Some(value.retain())
+            })
+        }
+
         #[unsafe(method(keyboardType))]
         fn keyboard_type(&self) -> UIKeyboardType {
             use maui::TextInputPurpose::*;

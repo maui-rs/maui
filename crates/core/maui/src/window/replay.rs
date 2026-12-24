@@ -20,6 +20,8 @@ struct ViewRecording {
 struct ViewCacheKey {
     bounds: Bounds<Pixels>,
     content_mask: ContentMask<Pixels>,
+    rounded_clips: Vec<super::RoundedClip>,
+    path_clips: Vec<crate::Path>,
     text_style: TextStyle,
     rem_size: Pixels,
     /// Stored as bits so that a NaN opacity still matches itself.
@@ -49,6 +51,8 @@ impl Window {
                 let cache_key = ViewCacheKey {
                     bounds,
                     content_mask: window.content_mask(),
+                    rounded_clips: window.rounded_clips.clone(),
+                    path_clips: window.path_clips.clone(),
                     text_style: window.text_style(),
                     rem_size: window.rem_size(),
                     opacity_bits: window.element_opacity().to_bits(),

@@ -679,6 +679,37 @@ impl Style {
             }
         }
     }
+
+    /// The inner corners belong to the container's own mask, before it is
+    /// intersected with the viewport or any other scrolling ancestor.
+    pub(crate) fn overflow_clip(
+        &self,
+        bounds: Bounds<Pixels>,
+        rem_size: Pixels,
+    ) -> Option<(ContentMask<Pixels>, Corners<Pixels>)> {
+        let mask = self.overflow_mask(bounds, rem_size)?;
+        if self.corner_radii == Corners::default()
+            || self.overflow.x == Overflow::Visible
+            || self.overflow.y == Overflow::Visible
+            || mask.bounds.is_empty()
+        {
+            return Some((mask, Corners::default()));
+        }
+        let outer = self
+            .corner_radii
+            .to_pixels(rem_size)
+            .clamp_radii_for_quad_size(bounds.size);
+        let near = mask.bounds.origin - bounds.origin;
+        let far = bounds.bottom_right() - mask.bounds.bottom_right();
+        let inset = |r: Pixels, x: Pixels, y: Pixels| (r - x.max(y)).max(Pixels::ZERO);
+        let radii = Corners {
+            top_left: inset(outer.top_left, near.x, near.y),
+            top_right: inset(outer.top_right, far.x, near.y),
+            bottom_left: inset(outer.bottom_left, near.x, far.y),
+            bottom_right: inset(outer.bottom_right, far.x, far.y),
+        };
+        Some((mask, radii))
+    }
 }
 
 impl Default for Style {

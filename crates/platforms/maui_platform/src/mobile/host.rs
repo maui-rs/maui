@@ -100,6 +100,7 @@ fn send_state() -> Option<String> {
         "show":host.show_requested.replace(false),
         "session":host.generation.get(),"editor":editor,
         "keyboard":config.purpose.input_mode(),"password":config.purpose==TextInputPurpose::Password,
+        "autofill":config.autofill.unwrap_or_default(),
         "action":format!("{:?}",config.input_action),
         "multiline":config.multiline && config.purpose != TextInputPurpose::Password,
         "capitalize":format!("{:?}",config.autocapitalize),

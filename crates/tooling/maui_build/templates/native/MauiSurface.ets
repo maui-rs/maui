@@ -90,6 +90,7 @@ interface HostState {
   session: number
   editor: EditingValue | null
   keyboard: string
+  autofill: string
   password: boolean
   multiline: boolean
   action: string
@@ -531,6 +532,25 @@ struct MauiEditor {
   private preview?: number[]
   @State value: string = ''
   @State kind: InputType = InputType.Normal
+  @State fillType: ContentType | undefined = undefined
+  private autofillType(token: string): ContentType | undefined {
+    switch (token) {
+      case 'username': return ContentType.USER_NAME
+      case 'current-password': return ContentType.PASSWORD
+      case 'new-password': return ContentType.NEW_PASSWORD
+      case 'name': return ContentType.PERSON_FULL_NAME
+      case 'given-name': return ContentType.PERSON_FIRST_NAME
+      case 'family-name': return ContentType.PERSON_LAST_NAME
+      case 'email': return ContentType.EMAIL_ADDRESS
+      case 'tel': return ContentType.FULL_PHONE_NUMBER
+      case 'street-address': return ContentType.FULL_STREET_ADDRESS
+      case 'country': return ContentType.COUNTRY_ADDRESS
+      case 'address-level1': return ContentType.PROVINCE_ADDRESS
+      case 'address-level2': return ContentType.CITY_ADDRESS
+      case 'cc-number': return ContentType.BANK_CARD_NUMBER
+      default: return undefined
+    }
+  }
   @State action: EnterKeyType = EnterKeyType.Done
 
   aboutToAppear(): void {
@@ -554,6 +574,7 @@ struct MauiEditor {
       if (!edit) {
         if (this.active >= 0) {
           this.active = -1
+          this.fillType = undefined
           this.preview = undefined
           this.value = ''
           if (this.multiline) this.area?.stopEditing()
@@ -567,6 +588,7 @@ struct MauiEditor {
       this.active = state.session
       if (reset) this.preview = undefined
       if (this.preview && !reset) return
+      this.fillType = this.autofillType(state.autofill)
       this.kind = state.password ? InputType.Password : state.keyboard === 'numeric' ? InputType.Number :
         state.keyboard === 'decimal' ? InputType.NUMBER_DECIMAL : state.keyboard === 'email' ? InputType.Email :
         state.keyboard === 'tel' ? InputType.PhoneNumber : InputType.Normal
@@ -658,6 +680,8 @@ struct MauiEditor {
       } else if (this.controller) {
         TextInput({text: this.value, controller: this.controller})
           .id('maui-input').width(1).height(1).opacity(0).padding(0)
+          .enableAutoFill(this.fillType !== undefined)
+          .contentType(this.fillType ?? ContentType.USER_NAME)
           .type(this.kind).enterKeyType(this.action).showPasswordIcon(false)
           .accessibilityLevel('no').enablePreviewText(true)
           .onChange((value: string, preview?: PreviewText) => this.updateText(value, preview))

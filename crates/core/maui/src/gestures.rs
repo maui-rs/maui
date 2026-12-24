@@ -481,10 +481,22 @@ impl DragDirection {
     }
 }
 
+/// A drag recognizer reserves one axis or one direction on that axis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum DragConstraint {
+pub enum DragConstraint {
+    /// Accept both directions.
     Axis(Axis),
+    /// Accept a single direction.
     Direction(DragDirection),
+}
+impl DragConstraint {
+    pub(crate) fn accepts(self, delta: Point<Pixels>) -> bool {
+        let axis = dominant_axis(delta);
+        match self {
+            Self::Axis(a) => a == axis,
+            Self::Direction(d) => d == DragDirection::from_delta(axis, delta),
+        }
+    }
 }
 
 enum TouchGestureState {
@@ -714,13 +726,7 @@ impl TouchGestureRecognizer {
                         // of losing the slop distance.
                         let mut target = event.predicted_position.unwrap_or(event.position);
                         let axis = dominant_axis(accumulated);
-                        if drag_axis == Some(DragConstraint::Axis(axis))
-                            || drag_axis
-                                == Some(DragConstraint::Direction(DragDirection::from_delta(
-                                    axis,
-                                    accumulated,
-                                )))
-                        {
+                        if drag_axis.is_some_and(|constraint| constraint.accepts(accumulated)) {
                             recognized.push(RecognizedTouchGesture::TouchDrag(TouchDragEvent {
                                 phase: TouchPhase::Moved,
                                 start_position: touch.start_position,
@@ -1088,6 +1094,12 @@ impl TouchGestureRecognizer {
             | TouchGestureState::LongPressing(_)
             | TouchGestureState::TouchDragging(_)) => other,
         };
+    }
+
+    /// The original scroll target is no longer in the active interaction scope.
+    /// A new touch must be offered to the new surface, not caught by a fling.
+    pub(crate) fn cancel_momentum(&mut self) {
+        self.momentum = None;
     }
 
     pub(crate) fn has_momentum(&self) -> bool {

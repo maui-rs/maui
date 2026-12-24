@@ -78,6 +78,7 @@ use std::{
 use uuid::Uuid;
 
 pub(crate) mod a11y;
+mod clipping;
 mod dispatch;
 mod focus;
 mod frame_records;
@@ -1302,6 +1303,13 @@ enum PresentationRetry {
     Suspended,
 }
 
+/// Rounded inner edge of an overflow container, in device coordinates.
+#[derive(Clone, Copy, PartialEq)]
+struct RoundedClip {
+    bounds: Bounds<ScaledPixels>,
+    radii: Corners<ScaledPixels>,
+}
+
 /// Holds the state for a specific window.
 pub struct Window {
     pub(crate) handle: AnyWindowHandle,
@@ -1339,6 +1347,8 @@ pub struct Window {
     element_opacity: f32,
     pub(crate) prepaint_group_hover: SmallVec<[(SharedString, u32, bool); 2]>,
     content_mask_stack: Vec<ContentMask<Pixels>>,
+    rounded_clips: Vec<RoundedClip>,
+    path_clips: Vec<Path>,
     requested_autoscroll: Option<Bounds<Pixels>>,
     avoid_keyboard: bool,
     fit_round_screen: bool,
@@ -2539,6 +2549,8 @@ impl Window {
             rendered_entity_stack: Vec::new(),
             element_offset_stack: Vec::new(),
             content_mask_stack: Vec::new(),
+            rounded_clips: Vec::new(),
+            path_clips: Vec::new(),
             element_opacity: 1.0,
             prepaint_group_hover: SmallVec::new(),
             requested_autoscroll: None,
@@ -3887,7 +3899,7 @@ impl Window {
         self.invalidator.debug_assert_paint();
         let underline = self.underline(origin, width, style);
         if exclusions.is_empty() {
-            self.rendered_frame.insert_primitive(underline);
+            self.paint_primitive(underline);
             return;
         }
 
@@ -3905,13 +3917,13 @@ impl Window {
             })
             .collect::<SmallVec<[_; 4]>>();
         if exclusions.is_empty() {
-            self.rendered_frame.insert_primitive(underline);
+            self.paint_primitive(underline);
             return;
         }
         exclusions.sort_unstable_by_key(|span| span.start);
 
         let mut paint_span = |start, end| {
-            self.rendered_frame.insert_primitive(Underline {
+            self.paint_primitive(Underline {
                 content_mask: ContentMask {
                     bounds: Bounds::from_corners(
                         point(start, bounds.top()),
@@ -3994,6 +4006,32 @@ impl Window {
                 scaled
             }
         })
+    }
+
+    /// A background or image sharing a corner with a clipping ancestor can
+    /// represent the intersection directly in its own corner geometry. Match
+    /// after pixel snapping so adjacent fractional layouts agree on the edge.
+    fn clipped_radii(
+        &self,
+        bounds: Bounds<ScaledPixels>,
+        mut radii: Corners<ScaledPixels>,
+    ) -> Corners<ScaledPixels> {
+        for clip in &self.rounded_clips {
+            let r = clip.radii.clamp_radii_for_quad_size(bounds.size);
+            if bounds.origin == clip.bounds.origin {
+                radii.top_left = radii.top_left.max(r.top_left);
+            }
+            if bounds.top_right() == clip.bounds.top_right() {
+                radii.top_right = radii.top_right.max(r.top_right);
+            }
+            if bounds.bottom_left() == clip.bounds.bottom_left() {
+                radii.bottom_left = radii.bottom_left.max(r.bottom_left);
+            }
+            if bounds.bottom_right() == clip.bounds.bottom_right() {
+                radii.bottom_right = radii.bottom_right.max(r.bottom_right);
+            }
+        }
+        radii
     }
 
     #[inline]
@@ -5117,6 +5155,29 @@ impl Window {
         }
     }
 
+    pub(crate) fn with_overflow_mask<R>(
+        &mut self,
+        clip: Option<(ContentMask<Pixels>, Corners<Pixels>)>,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let Some((mask, radii)) = clip else {
+            return f(self);
+        };
+        if radii == Corners::default() {
+            return self.with_content_mask(Some(mask), f);
+        }
+        let snapped = self.snap_bounds(mask.bounds);
+        self.rounded_clips.push(RoundedClip {
+            bounds: snapped,
+            radii: radii
+                .scale(self.scale_factor())
+                .clamp_radii_for_quad_size(snapped.size),
+        });
+        let result = self.with_content_mask(Some(mask), f);
+        self.rounded_clips.pop();
+        result
+    }
+
     /// Updates the global element offset relative to the current offset. This is used to implement
     /// scrolling. This method should only be called during the prepaint phase of element drawing.
     pub fn with_element_offset<R>(
@@ -5420,7 +5481,7 @@ impl Window {
         f: impl FnOnce(&mut Self) -> R,
     ) -> R {
         self.with_tab_group(index, |window| {
-            if let Some(focus_handle) = focus_handle {
+            if let Some(focus_handle) = focus_handle.filter(|_| !window.is_inert()) {
                 window
                     .rendered_frame
                     .records
@@ -5431,6 +5492,9 @@ impl Window {
     }
 
     pub(crate) fn register_overlay(&mut self, modal: Option<&FocusHandle>) {
+        if self.is_inert() {
+            return;
+        }
         self.rendered_frame
             .records
             .push_tab_stop(tab_stop::TabStopOperation::Overlay(modal.map(|h| h.id)));
@@ -5534,7 +5598,7 @@ impl Window {
                 continue;
             }
             let blur_radius = shadow.blur_radius.scale(scale_factor);
-            self.rendered_frame.insert_primitive(Shadow {
+            self.paint_primitive(Shadow {
                 order: 0,
                 blur_radius,
                 // Leave room for the tail of the blur.
@@ -5580,7 +5644,7 @@ impl Window {
                 bottom_right: (corner_radii.bottom_right - shadow.spread_radius).max(zero),
                 bottom_left: (corner_radii.bottom_left - shadow.spread_radius).max(zero),
             };
-            self.rendered_frame.insert_primitive(Shadow {
+            self.paint_primitive(Shadow {
                 order: 0,
                 blur_radius: shadow.blur_radius.scale(scale_factor),
                 bounds: element_bounds,
@@ -5662,7 +5726,7 @@ impl Window {
             content_mask: self.snapped_content_mask(),
             background: quad.background.opacity(opacity),
             border_color: quad.border_color.opacity(opacity),
-            corner_radii,
+            corner_radii: self.clipped_radii(snapped_bounds, corner_radii),
             border_widths: snapped_border_widths,
             border_style: quad.border_style,
         };
@@ -5680,7 +5744,7 @@ impl Window {
         let is_rectangle =
             quad.border_widths == Edges::default() && quad.corner_radii == Corners::default();
         if has_background && is_rectangle {
-            self.rendered_frame.insert_primitive(quad);
+            self.paint_primitive(quad);
             return;
         }
 
@@ -5711,12 +5775,12 @@ impl Window {
         };
 
         if inner_bounds.is_empty() {
-            self.rendered_frame.insert_primitive(strip_quad);
+            self.paint_primitive(strip_quad);
             return;
         }
 
         if has_background {
-            self.rendered_frame.insert_primitive(Quad {
+            self.paint_primitive(Quad {
                 content_mask: ContentMask {
                     bounds: quad.content_mask.bounds.intersect(&inner_bounds),
                 },
@@ -5750,7 +5814,7 @@ impl Window {
         ];
 
         for strip in strips {
-            self.rendered_frame.insert_primitive(Quad {
+            self.paint_primitive(Quad {
                 content_mask: ContentMask {
                     bounds: quad.content_mask.bounds.intersect(&strip),
                 },
@@ -5769,7 +5833,7 @@ impl Window {
         let content_mask = self.content_mask();
         let opacity = self.element_opacity();
         let color: Background = color.into();
-        self.rendered_frame.insert_primitive(PaintedPath::new(
+        self.paint_primitive(PaintedPath::new(
             path,
             scale_factor,
             content_mask,
@@ -5788,7 +5852,7 @@ impl Window {
     ) {
         self.invalidator.debug_assert_paint();
         let underline = self.underline(origin, width, style);
-        self.rendered_frame.insert_primitive(underline);
+        self.paint_primitive(underline);
     }
 
     /// Paint a strikethrough into the scene for the next frame at the current z-index.
@@ -5810,7 +5874,7 @@ impl Window {
         };
         let opacity = self.element_opacity();
 
-        self.rendered_frame.insert_primitive(Underline {
+        self.paint_primitive(Underline {
             order: 0,
             wave_thickness: self.wave_thickness(style.thickness),
             bounds,
@@ -5928,7 +5992,7 @@ impl Window {
             self.sprite_atlas.as_ref(),
         )? {
             if state.subpixel_rendering {
-                self.rendered_frame.insert_primitive(SubpixelSprite {
+                self.paint_primitive(SubpixelSprite {
                     order: 0,
                     pad: 0,
                     bounds,
@@ -5938,7 +6002,7 @@ impl Window {
                     transformation: TransformationMatrix::unit(),
                 });
             } else {
-                self.rendered_frame.insert_primitive(MonochromeSprite {
+                self.paint_primitive(MonochromeSprite {
                     order: 0,
                     animation: SpriteAnimationId::NONE,
                     bounds,
@@ -6002,7 +6066,7 @@ impl Window {
             &self.text_system,
             self.sprite_atlas.as_ref(),
         )? {
-            self.rendered_frame.insert_primitive(PolychromeSprite {
+            self.paint_primitive(PolychromeSprite {
                 order: 0,
                 pad: 0,
                 grayscale: false.into(),
@@ -6097,10 +6161,8 @@ impl Window {
             transformation,
         };
         match animation {
-            Some(animation) => self
-                .rendered_frame
-                .insert_animated_sprite(sprite, animation),
-            None => self.rendered_frame.insert_primitive(sprite),
+            Some(animation) => self.paint_clipped(sprite.into(), Some(animation)),
+            None => self.paint_primitive(sprite),
         }
 
         Ok(())
@@ -6210,13 +6272,13 @@ impl Window {
             .clamp_radii_for_quad_size(visible_bounds_snapped.size);
         let opacity = self.element_opacity();
 
-        self.rendered_frame.insert_primitive(PolychromeSprite {
+        self.paint_primitive(PolychromeSprite {
             order: 0,
             pad: 0,
             grayscale: grayscale.into(),
             bounds: visible_bounds_snapped,
             content_mask,
-            corner_radii,
+            corner_radii: self.clipped_radii(visible_bounds_snapped, corner_radii),
             tile: sub_tile,
             opacity,
         });
@@ -6238,7 +6300,7 @@ impl Window {
 
         let bounds = self.snap_bounds(bounds);
         let content_mask = self.snapped_content_mask();
-        self.rendered_frame.insert_primitive(PaintSurface {
+        self.paint_primitive(PaintSurface {
             order: 0,
             bounds,
             content_mask,
@@ -6465,11 +6527,13 @@ impl Window {
             content_mask,
             behavior,
         };
-        self.rendered_frame
-            .records
-            .current()
-            .hitboxes
-            .push(hitbox.clone());
+        if !self.is_inert() {
+            self.rendered_frame
+                .records
+                .current()
+                .hitboxes
+                .push(hitbox.clone());
+        }
         hitbox
     }
 
@@ -6541,6 +6605,9 @@ impl Window {
     /// This method should only be called as part of the prepaint phase of element drawing.
     pub fn set_focus_handle(&mut self, focus_handle: &FocusHandle, _: &App) {
         self.invalidator.debug_assert_prepaint();
+        if self.is_inert() {
+            return;
+        }
         if focus_handle.is_focused(self) {
             self.rendered_frame.focus = Some(focus_handle.id);
         }
@@ -6636,6 +6703,9 @@ impl Window {
         cx: &App,
     ) {
         self.invalidator.debug_assert_paint();
+        if self.is_inert() {
+            return;
+        }
 
         if focus_handle.is_focused(self) {
             let cx = self.to_async(cx);
@@ -6697,6 +6767,9 @@ impl Window {
         mut listener: impl FnMut(&Event, DispatchPhase, &mut Window, &mut App) + 'static,
     ) {
         self.invalidator.debug_assert_paint();
+        if self.is_inert() {
+            return;
+        }
 
         self.rendered_frame
             .records
@@ -6717,6 +6790,9 @@ impl Window {
         mut listener: Box<ElementMouseListener>,
     ) {
         self.invalidator.debug_assert_paint();
+        if self.is_inert() {
+            return;
+        }
         listener.hitbox = Some(hitbox.clone());
         self.rendered_frame
             .records
@@ -6738,6 +6814,9 @@ impl Window {
         listener: impl Fn(&Event, DispatchPhase, &mut Window, &mut App) + 'static,
     ) {
         self.invalidator.debug_assert_paint();
+        if self.is_inert() {
+            return;
+        }
 
         self.rendered_frame.dispatch_tree.on_key_event(Rc::new(
             move |event: &dyn Any, phase, window: &mut Window, cx: &mut App| {
@@ -6759,6 +6838,9 @@ impl Window {
         listener: impl Fn(&ModifiersChangedEvent, &mut Window, &mut App) + 'static,
     ) {
         self.invalidator.debug_assert_paint();
+        if self.is_inert() {
+            return;
+        }
 
         self.rendered_frame
             .dispatch_tree
@@ -8204,6 +8286,9 @@ impl Window {
         listener: impl Fn(&dyn Any, DispatchPhase, &mut Window, &mut App) + 'static,
     ) {
         self.invalidator.debug_assert_paint();
+        if self.is_inert() {
+            return;
+        }
 
         self.rendered_frame
             .dispatch_tree
@@ -8224,12 +8309,8 @@ impl Window {
         action_type: TypeId,
         listener: impl Fn(&dyn Any, DispatchPhase, &mut Window, &mut App) + 'static,
     ) {
-        self.invalidator.debug_assert_paint();
-
         if condition {
-            self.rendered_frame
-                .dispatch_tree
-                .on_action(action_type, Rc::new(listener));
+            self.on_action(action_type, listener);
         }
     }
 
@@ -12312,6 +12393,65 @@ mod tests {
                 }
             }
         });
+    }
+
+    #[maui::test]
+    fn rounded_overflow_clips_aligned_child_backgrounds(cx: &mut TestAppContext) {
+        struct Cards;
+        impl Render for Cards {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let card = || div().w(px(80.)).h(px(64.)).rounded(px(12.));
+                div()
+                    .flex()
+                    .child(
+                        card().overflow_hidden().child(
+                            div()
+                                .size_full()
+                                .child(div().size_full().rounded_tl(px(20.)).bg(crate::red())),
+                        ),
+                    )
+                    .child(
+                        card()
+                            .overflow_hidden()
+                            .child(div().w_full().h(px(32.)).bg(crate::blue())),
+                    )
+                    .child(card().child(div().size_full().bg(crate::green())))
+            }
+        }
+        let window = cx.add_window(|_, _| Cards);
+        for scale in [1., 1.25, 2.] {
+            cx.simulate_window_scale_factor_change(window.into(), scale);
+            cx.update_window(window.into(), |_, window, cx| {
+                window.draw(cx).clear(cx);
+                let quads = window.painted_quads();
+                let corners = |color: crate::Hsla| {
+                    quads
+                        .iter()
+                        .filter(|q| q.background.solid == color)
+                        .max_by_key(|q| q.corner_radii.top_left)
+                        .expect("child background")
+                        .corner_radii
+                };
+                let r = ScaledPixels(12. * scale);
+                assert_eq!(
+                    corners(crate::red()),
+                    Corners {
+                        top_left: ScaledPixels(20. * scale),
+                        ..Corners::all(r)
+                    }
+                );
+                assert_eq!(
+                    corners(crate::blue()),
+                    Corners {
+                        top_left: r,
+                        top_right: r,
+                        ..Default::default()
+                    }
+                );
+                assert_eq!(corners(crate::green()), Corners::default());
+            })
+            .unwrap();
+        }
     }
 
     #[maui::test]

@@ -157,7 +157,12 @@ impl ImeMirror {
         self.element.set_spellcheck(configuration.suggestions);
         let on_off = |enabled: bool| if enabled { "on" } else { "off" };
         element
-            .set_attribute("autocomplete", on_off(configuration.suggestions))
+            .set_attribute(
+                "autocomplete",
+                configuration
+                    .autofill
+                    .unwrap_or_else(|| on_off(configuration.suggestions)),
+            )
             .ok();
         element
             .set_attribute("autocorrect", on_off(configuration.autocorrect))

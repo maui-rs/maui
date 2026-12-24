@@ -298,6 +298,9 @@ impl Window {
         if !self.focus_enabled || (active.is_none() && self.modal_stack.is_empty()) {
             return;
         }
+        if self.modal_stack.last().map(|(id, _)| *id) != active {
+            self.touch_gestures.cancel_momentum();
+        }
         let tree = &self.rendered_frame.dispatch_tree;
         let mut target = self.focus;
         while let Some(&(last, previous)) = self.modal_stack.last() {

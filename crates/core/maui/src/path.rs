@@ -413,7 +413,7 @@ pub struct PathTile {
 }
 
 /// A filled path, ready to paint. Build one with [`PathBuilder`].
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Path {
     /// Closed contours of monotone curves, in logical pixels.
     curves: Arc<[PathCurve]>,
@@ -425,6 +425,42 @@ impl Path {
         Self {
             curves: curves.into(),
             even_odd: matches!(fill_rule, FillRule::EvenOdd),
+        }
+    }
+
+    /// Horizontal fill spans using the same monotone intersections and
+    /// winding rule as the path tile renderer.
+    pub(crate) fn spans(
+        &self,
+        y: f32,
+        scale: f32,
+        events: &mut Vec<(f32, i32)>,
+        spans: &mut Vec<(f32, f32)>,
+    ) {
+        let y = y / scale;
+        events.clear();
+        events.extend(
+            self.curves
+                .iter()
+                .filter(|c| c.crosses(y))
+                .map(|c| (c.x_at_y(y) * scale, c.step())),
+        );
+        events.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        spans.clear();
+        let mut winding = 0;
+        let mut left = 0.;
+        for &(x, step) in events.iter() {
+            let before = winding;
+            winding = if self.even_odd {
+                winding ^ 1
+            } else {
+                winding + step
+            };
+            if before == 0 {
+                left = x
+            } else if winding == 0 && x > left {
+                spans.push((left, x))
+            }
         }
     }
 
