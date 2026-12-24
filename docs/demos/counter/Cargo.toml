@@ -8,8 +8,8 @@ license = "Apache-2.0"
 [workspace]
 
 [dependencies]
-maui = { path = "../../../crates/core/maui", version = ">=0.9.8", default-features = false }
-maui_platform = { path = "../../../crates/platforms/maui_platform", version = ">=0.9.8", default-features = false }
+maui = { path = "../../../crates/core/maui", version = ">=0.9.9", default-features = false }
+maui_platform = { path = "../../../crates/platforms/maui_platform", version = ">=0.9.9", default-features = false }
 wasm-bindgen = "0.2"
 web-sys = { version = "0.3", features = ["Document", "Element", "Window"] }
 

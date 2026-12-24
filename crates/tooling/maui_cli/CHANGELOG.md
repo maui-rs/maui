@@ -1,3 +1,35 @@
+## 0.9.9
+
+- Added `PageView` with swipe navigation, custom page widths and momentum snapping.
+- Headers and nested lists can share a gesture without scrolling twice.
+- Idle scrollbars fade by default. Adjust visibility and fade duration.
+- Tables scroll in both directions and build only visible cells.
+- Screen readers can announce the sort order of table columns.
+- Go back several pages or swipe to preview the previous page.
+- Overlays animate in and out. Closing an overlay returns its result immediately.
+- Hit targets and accessibility bounds move with the overlay.
+- Expand and collapse content smoothly. Block input and focus during exit animations.
+- Springs can carry over drag velocity. Sliders can animate value changes.
+- Repeating animations can stop requesting frames when offscreen.
+- Set text selections, format edits and limit input by visible character count.
+- Added autofill hints on Web, iOS, Android and HarmonyOS.
+- Style controls by state and handle long presses on individual controls.
+- Set menu width and direction. Submenus switch sides near window edges.
+- Added path clipping and fixed images and backgrounds spilling past rounded corners.
+- Fixed dialogs missing the first drag while a list was scrolling.
+- Fixed draggable areas shifting inside padded containers.
+- Fixed drawer height in safe areas and menu placement in right-to-left layouts.
+- During `maui run`, press `r` or `R` to rebuild and restart. Both reset in-memory state.
+- Reloading no longer needs `dx`. Removed `hot-reload` and the `subsecond` export.
+- Use `-d` with `maui run` or `maui logs` to select a platform or device.
+- `maui devices web` lists browsers. Open previews with `-d edge` or `-d chrome`.
+- `maui build --watch` rebuilds when source files or assets change.
+- Select a project with `--manifest-path` for `run` and `build`.
+- Added `check`, `test`, `fmt`, `clippy` and `clean` commands.
+- Preview cleanup with `maui clean --dry-run`.
+- Preview or deploy Web apps under a subpath and choose the output directory.
+- Web builds cache the matching version of `wasm-bindgen-cli`.
+
 ## 0.9.8
 
 - All project types now use `package.metadata.maui.platforms` to declare supported platforms.
