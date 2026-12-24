@@ -21,11 +21,12 @@ pnpm --dir docs dev
 
 Open the address printed by Astro. The English guide is at `/docs/` and the Chinese guide is at `/docs/zh/`.
 
-Each site deployment builds the [Material UI example](https://github.com/maui-rs/material_ui/tree/main/example) at `/examples/material_ui`. For a local preview, check out `material_ui` alongside `maui`, install the [Web tools](https://maui.rs/docs/platforms/web) and run the following commands.
+Each site deployment builds the [Material UI example](https://github.com/maui-rs/material_ui/tree/main/example) at `/examples/material_ui`. For a local preview, check out `material_ui` alongside `maui`, then build the example with this checkout’s CLI.
 
 ```sh
+cargo build --locked -p maui_cli
 pnpm --dir docs build
-pnpm --dir docs gallery:build
+PATH="$PWD/target/debug:$PATH" pnpm --dir docs gallery:build
 pnpm --dir docs preview
 ```
 

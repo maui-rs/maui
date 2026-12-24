@@ -11,13 +11,36 @@ description: "构建 WebAssembly 示例并配置多线程所需的响应头。"
 
 ## 构建应用 {#build}
 
-安装与应用 `Cargo.lock` 中 `wasm-bindgen` 版本一致的 `wasm-bindgen-cli`。本地预览需要 Python 3。部署时上传整个 `build/web/` 目录。
+用 `maui devices web` 查看已安装的浏览器。`maui run -d edge` 和 `maui run -d chrome` 会自动打开预览地址。`maui run web`、`-d web` 和 `-d web-server` 只启动预览服务，可以在任意浏览器打开终端显示的地址。
+
+如果浏览器安装在自定义目录，可用 `MAUI_EDGE` 或 `MAUI_CHROME` 指定浏览器可执行文件的路径。
+
+首次构建时，MAUI 会安装缺少的 Rust 编译目标，并为当前项目选择匹配的 `wasm-bindgen-cli`。找不到匹配版本时，MAUI 会通过 Cargo 按版本缓存该工具。也可以用 `MAUI_WASM_BINDGEN` 指定可执行文件。
 
 ```sh
 maui doctor web
+maui devices web
+maui run -d edge
+maui run -d chrome
 maui build web --release
-maui run web
 ```
+
+调试时，保存改动后在运行 `maui run` 的终端按 `r` 或 `R`，无需回车。构建成功后，浏览器在原标签页刷新，页面状态会重置。刷新脚本只由本地预览提供，不写入发布目录。
+
+默认预览地址为 `http://127.0.0.1:8080`。如果端口已占用，MAUI 会选择空闲端口。用 `--web-port 9000` 固定端口，用 `--web-hostname` 指定监听的 IP 地址。
+
+## 部署到子目录 {#base-href}
+
+部署到网站根目录时，上传 `build/web/` 中的全部文件即可。部署到子目录时，用相同的路径预览和构建。
+
+```sh
+maui run web --base-href /examples/material_ui/
+maui build web --release --base-href /examples/material_ui/ --output-dir dist/examples/material_ui
+```
+
+`--base-href` 是以 `/` 开头和结尾的网站路径。它只影响构建产物，省略时保留 `platforms/web/index.html` 原有的基准路径。`--output-dir` 指定本地输出目录，默认是 `build/web`。请使用新目录或 MAUI 生成的目录。
+
+## 多线程 {#threads}
 
 切换到 nightly Rust 后，运行 `maui run web --threads`。CLI 会配置共享内存和本地预览的跨源隔离响应头。发布时运行 `maui build web --threads --release`，并部署完整的 `build/web/` 目录。
 

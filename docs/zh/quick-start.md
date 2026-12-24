@@ -50,7 +50,19 @@ maui new notes --org com.example --name pocket_notes --description "随手记" -
 
 ## 2. 修改计数器 {#write-main}
 
-关闭窗口，打开 `src/ui.rs`。在 `Counter::increment` 中将 `self.count += 1` 改为 `self.count += 2`，再执行 `maui run`。现在每次点击计数加二。
+保持 `maui run` 运行。打开 `src/ui.rs`，把 `Counter::increment` 中的 `self.count += 1` 改为 `self.count += 2` 并保存。回到运行命令的终端按 `r`，不用回车。重启后计数从零开始，每次点击加二。
+
+调试时，桌面、移动设备和 Web 共用一组终端快捷键。
+
+| 按键 | 操作 |
+| ---- | ---- |
+| `r` 或 `R` | 重新构建并重启应用，Web 在原标签页刷新。内存状态会重置 |
+| `h` | 显示按键帮助 |
+| `q` | 退出运行会话 |
+
+编译失败时，当前应用会继续运行。修改代码后再次按 `r` 即可重试。交互终端默认启用 `--hot`，应用需要读取标准输入时可加 `--no-hot`。发布模式不启用重载。
+
+从库的根目录运行示例可用 `maui run --manifest-path example/Cargo.toml`。如果只需保存后自动更新产物，可以用 `maui build mp-wechat --watch`，然后在微信开发者工具中打开 `build/mp-wechat/`。
 
 点击回调修改计数后会调用 `cx.notify()`。MAUI 再次调用 [`Render`](./concepts/views-elements.md#shared-view) 显示新值。所有平台共用这份视图。
 
@@ -84,6 +96,14 @@ resizable = true
 | [HarmonyOS 智能手表](./platforms/harmonyos.md#wearable) | `maui run ohos --wearable` |
 | [浏览器](./platforms/web.md)                            | `maui run web`             |
 | [微信小程序](./platforms/mp-wechat.md)                  | `maui build mp-wechat`     |
+
+`maui run -d macos` 与 `maui run macos` 等价，其他平台也可以用 `-d`。用 `maui devices` 查看本机、浏览器和已连接的设备。可用 `maui run -d edge` 或 `maui run -d chrome` 打开 Web 预览。可直接指定设备 ID，如 `maui run -d emulator-5554`。若多个平台有同名设备，请写明平台，如 `maui run android -d emulator-5554`。
+
+用 `maui logs -d emulator-5554` 查看设备日志，支持 Android、鸿蒙和 Apple 模拟器。
+
+`maui check`、`maui test`、`maui fmt` 和 `maui clippy` 接受对应的 Cargo 参数。`maui clean` 清理 Cargo 产物和带有 MAUI 生成标记的平台目录。用 `maui clean --dry-run` 预览，或用 `maui clean web` 单独清理默认的 Web 输出目录。
+
+桌面应用可以用 `--` 传递启动参数，如 `maui run -- --open notes.txt`。运行 Cargo 示例时，使用 `maui run --example 示例名`。
 
 用 `maui doctor android` 检查环境，将 `android` 换成你的目标平台。`run` 和 `build` 会通过 rustup 安装缺少的 Rust 编译目标。
 

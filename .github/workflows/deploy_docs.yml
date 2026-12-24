@@ -97,35 +97,18 @@ jobs:
           ref: main
           path: material_ui
           persist-credentials: false
-      - name: Read the example's wasm-bindgen version
-        id: bindgen
-        run: |
-          python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import tomllib
-          with open("material_ui/example/Cargo.lock", "rb") as lock:
-              packages = tomllib.load(lock)["package"]
-          version, = (p["version"] for p in packages if p["name"] == "wasm-bindgen")
-          print(f"version={version}")
-          PY
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: tools
         with:
-          path: ${{ runner.temp }}/bindgen/bin/wasm-bindgen
-          key: wasm-bindgen-${{ runner.os }}-${{ runner.arch }}-${{ steps.bindgen.outputs.version }}
-      - name: Install wasm-bindgen
-        if: steps.tools.outputs.cache-hit != 'true'
-        env:
-          VERSION: ${{ steps.bindgen.outputs.version }}
-        run: cargo install --locked --root "$RUNNER_TEMP/bindgen" --bin wasm-bindgen wasm-bindgen-cli --version "=$VERSION"
+          path: ~/.cargo/maui/wasm-bindgen
+          key: maui-web-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('material_ui/example/Cargo.lock') }}
+          restore-keys: maui-web-tools-${{ runner.os }}-${{ runner.arch }}-
       - name: Build the gallery for /examples/material_ui
         working-directory: maui
         run: |
-          rustup target add wasm32-unknown-unknown
           cargo build --locked -p maui_cli
-          export PATH="$PWD/target/debug:$RUNNER_TEMP/bindgen/bin:$PATH"
+          export PATH="$PWD/target/debug:$PATH"
           export RUSTFLAGS="--remap-path-prefix=$HOME=/build --remap-path-prefix=$GITHUB_WORKSPACE=/maui"
           node docs/scripts/build-material-ui.mjs
-          git -C ../material_ui diff --exit-code -- example/Cargo.lock
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.repository == 'maui-rs/maui' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
