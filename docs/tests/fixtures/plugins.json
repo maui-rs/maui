@@ -106,8 +106,7 @@
       "implements": null,
       "providers": {},
       "keywords": [
-        "maui",
-        "gui"
+        "maui"
       ],
       "readme": "# Demo controls\n\nReusable buttons for MAUI.",
       "versions": [
@@ -126,9 +125,7 @@
       "repository": null,
       "homepage": null,
       "documentation": null,
-      "categories": [
-        "gui"
-      ],
+      "categories": [],
       "downloadHistory": {
         "start": "2026-10-02",
         "daily": [
@@ -147,7 +144,9 @@
       "implements": null,
       "providers": {},
       "keywords": [
-        "maui",
+        "MAUI",
+        "maui-audio",
+        "external-ffi-bindings",
         "ffi"
       ],
       "categories": [

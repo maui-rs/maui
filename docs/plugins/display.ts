@@ -12,7 +12,9 @@ export function packageKeywords({
   categories,
   keywords,
 }: Pick<Plugin, "categories" | "keywords">) {
-  return [...new Set([...categories, ...keywords])];
+  return [...new Set([...categories, ...keywords])].filter(
+    (word) => word.toLowerCase() !== "maui",
+  );
 }
 
 export function catalogFilters(

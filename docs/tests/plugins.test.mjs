@@ -14,6 +14,7 @@ const targets = Object.keys(
 );
 
 const dist = new URL("../dist-plugins/", import.meta.url);
+const visibleKeyword = (value) => !/^maui$/i.test(value);
 const json = async (path) =>
   JSON.parse(await readFile(new URL(path, dist), "utf8"));
 
@@ -81,7 +82,9 @@ test("publishes just plugin pages, assets, package metadata and bilingual search
       const { plugins } = catalog;
       const kinds = new Set(plugins.map((plugin) => plugin.kind));
       const keywords = new Set(
-        plugins.flatMap((plugin) => [...plugin.categories, ...plugin.keywords]),
+        plugins.flatMap((plugin) =>
+          [...plugin.categories, ...plugin.keywords].filter(visibleKeyword),
+        ),
       );
       for (const [name, values, hidden] of [
         ["kind", kinds, kinds.size < 2],
@@ -264,7 +267,9 @@ test("publishes just plugin pages, assets, package metadata and bilingual search
           "data-" + field + (values.length ? `="${values.join(" ")}"` : "");
         assert.ok(attributes[i].includes(attribute + " "));
       }
-      const merged = [...new Set([...categories, ...keywords])];
+      const merged = [...new Set([...categories, ...keywords])].filter(
+        visibleKeyword,
+      );
       const section = aside
         .split('data-topic="keyword"')[1]
         .split("</section>")[0];
