@@ -37,7 +37,7 @@ fn fs_main(@builtin(position) p:vec4<f32>) -> @location(0) vec4<f32> {
     var c=textureSampleLevel(source,linear_sampler,center,0.);
     let blur=m.b*props.y;
     if (blur>0.75) {
-        // Golden-angle disk with a soft falloff. Explicit LOD works in divergent branches.
+        // Golden-angle disk with a soft falloff. An explicit mip level works in divergent branches.
         var direction=vec2<f32>(1.,0.);
         var weights=1.;
         for (var i=1; i<=32; i++) {

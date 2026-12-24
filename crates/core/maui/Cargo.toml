@@ -197,7 +197,6 @@ web-sys.workspace = true
 [package.metadata.cargo-shear]
 ignored = [
     "getrandom",
-    "getrandom_03",
     "objc2",
     "objc2-metal",
 ]
