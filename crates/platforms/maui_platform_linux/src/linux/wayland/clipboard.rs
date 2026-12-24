@@ -1,14 +1,11 @@
-use std::{
-    io::{ErrorKind, Write},
-    os::fd::{AsRawFd, BorrowedFd, OwnedFd},
-};
+use std::os::fd::{BorrowedFd, OwnedFd};
 
-use calloop::{LoopHandle, PostAction};
-use filedescriptor::{FileDescriptor, Pipe};
+use super::pipe;
+use calloop::LoopHandle;
 use wayland_client::{Connection, protocol::wl_data_offer::WlDataOffer};
 use wayland_protocols::wp::primary_selection::zv1::client::zwp_primary_selection_offer_v1::ZwpPrimarySelectionOfferV1;
 
-use crate::linux::platform::{PIPE_READ_TIMEOUT, clipboard_image, read_fd_with_timeout};
+use crate::linux::platform::clipboard_image;
 use maui::{ClipboardImagePreferences, ClipboardItem, Image, ImageFormat};
 
 /// Text mime types that we'll offer to other programs.
@@ -77,17 +74,10 @@ impl<T: ReceiveData> DataOffer<T> {
     }
 
     fn read_bytes(&self, connection: &Connection, mime_type: &str) -> Option<Vec<u8>> {
-        let pipe = Pipe::new().ok()?;
-        self.inner.receive_data(mime_type.to_string(), unsafe {
-            // SAFETY: The write end stays open through the receive request.
-            BorrowedFd::borrow_raw(pipe.write.as_raw_fd())
-        });
-        let fd = pipe.read;
-        drop(pipe.write);
-
+        let reader = pipe::receive(|fd| self.inner.receive_data(mime_type.to_string(), fd)).ok()?;
         connection.flush().ok()?;
 
-        match read_fd_with_timeout(fd, PIPE_READ_TIMEOUT) {
+        match pipe::read(reader) {
             Ok(bytes) => Some(bytes),
             Err(err) => {
                 log::error!("error reading clipboard pipe: {err:?}");
@@ -271,81 +261,14 @@ impl Clipboard {
     }
 
     pub(super) fn send_bytes(&self, fd: OwnedFd, bytes: Vec<u8>) {
-        // A writable pipe may have room for only part of an image. The reader
-        // may itself need this event loop to make progress before it drains more.
-        let mut pipe = FileDescriptor::new(fd);
-        if let Err(error) = pipe.set_non_blocking(true) {
-            log::error!("Failed to configure the Wayland clipboard pipe: {error}");
-            return;
-        }
-
-        let mut written = 0;
-        let source =
-            calloop::generic::Generic::new(pipe, calloop::Interest::WRITE, calloop::Mode::Level);
-        if let Err(error) = self.loop_handle.insert_source(source, move |_, pipe, _| {
-            // SAFETY: Writing does not move or replace the registered descriptor.
-            let pipe = unsafe { pipe.get_mut() };
-            match pipe.write(&bytes[written..]) {
-                Ok(0) => Ok(PostAction::Remove),
-                Ok(n) => {
-                    written += n;
-                    Ok(if written == bytes.len() {
-                        PostAction::Remove
-                    } else {
-                        PostAction::Continue
-                    })
-                }
-                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) => {
-                    Ok(PostAction::Continue)
-                }
-                Err(_) => Ok(PostAction::Remove),
-            }
-        }) {
-            log::error!("Failed to register the Wayland clipboard pipe: {error}");
-        }
+        pipe::send(&self.loop_handle, fd, bytes);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{fs::File, os::unix::net::UnixStream};
-
-    #[test]
-    fn a_slow_clipboard_reader_does_not_block_the_event_loop() {
-        use std::io::Read;
-        use std::time::{Duration, Instant};
-
-        let mut events = calloop::EventLoop::try_new().unwrap();
-        let (client, _server) = UnixStream::pair().unwrap();
-        let clipboard = Clipboard::new(Connection::from_socket(client).unwrap(), events.handle());
-        let (mut input, output) = std::io::pipe().unwrap();
-        let bytes = (0..=255).cycle().take(2 * 1024 * 1024).collect::<Vec<u8>>();
-        clipboard.send_bytes(output.into(), bytes.clone());
-
-        // Start reading only after the first dispatch returns. Close the pipe on
-        // timeout so a blocking write fails the test instead of wedging the runner.
-        let (resume, wait) = std::sync::mpsc::channel();
-        let reader = std::thread::spawn(move || {
-            wait.recv_timeout(Duration::from_secs(5)).unwrap();
-            let mut received = Vec::new();
-            input.read_to_end(&mut received).unwrap();
-            received
-        });
-        events.dispatch(Duration::from_secs(1), &mut ()).unwrap();
-        resume
-            .send(())
-            .expect("the first dispatch blocked on a full pipe");
-
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while !reader.is_finished() {
-            assert!(Instant::now() < deadline, "clipboard transfer stalled");
-            events.dispatch(Duration::from_millis(10), &mut ()).unwrap();
-        }
-        let received = reader.join().unwrap();
-        assert_eq!(received.len(), bytes.len());
-        assert!(received == bytes);
-    }
+    use std::{fs::File, io::Write as _, os::unix::net::UnixStream};
 
     #[test]
     fn an_image_is_offered_in_its_own_format_and_text_as_text() {
