@@ -38,7 +38,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.9.9"
+version = "0.9.10"
 publish = ["crates-io"]
 repository = "https://github.com/maui-rs/maui"
 homepage = "https://maui.rs"
@@ -47,31 +47,31 @@ edition = "2024"
 rust-version = "1.95"
 
 [workspace.dependencies]
-maui = { path = "crates/core/maui", version = ">=0.9.9", default-features = false }
-maui_build = { path = "crates/tooling/maui_build", version = ">=0.9.9" }
-maui_bridge = { path = "crates/interop/maui_bridge", version = ">=0.9.9", default-features = false }
-maui_bench_metrics = { path = "tools/maui_bench_metrics", version = ">=0.9.9" }
-maui_macros = { path = "crates/core/maui_macros", version = ">=0.9.9" }
-maui_platform = { path = "crates/platforms/maui_platform", version = ">=0.9.9", default-features = false }
-maui_platform_android = { path = "crates/platforms/maui_platform_android", version = ">=0.9.9" }
-maui_platform_ohos = { path = "crates/platforms/maui_platform_ohos", version = ">=0.9.9" }
-maui_platform_apple = { path = "crates/platforms/maui_platform_apple", version = ">=0.9.9" }
-maui_platform_ios = { path = "crates/platforms/maui_platform_ios", version = ">=0.9.9" }
-maui_platform_linux = { path = "crates/platforms/maui_platform_linux", version = ">=0.9.9", default-features = false }
-maui_platform_macos = { path = "crates/platforms/maui_platform_macos", version = ">=0.9.9", default-features = false }
-maui_platform_mp_wechat = { path = "crates/platforms/maui_platform_mp_wechat", version = ">=0.9.9", default-features = false }
-maui_platform_web = { path = "crates/platforms/maui_platform_web", version = ">=0.9.9" }
-maui_platform_windows = { path = "crates/platforms/maui_platform_windows", version = ">=0.9.9", default-features = false }
+maui = { path = "crates/core/maui", version = ">=0.9.10", default-features = false }
+maui_build = { path = "crates/tooling/maui_build", version = ">=0.9.10" }
+maui_bridge = { path = "crates/interop/maui_bridge", version = ">=0.9.10", default-features = false }
+maui_bench_metrics = { path = "tools/maui_bench_metrics", version = ">=0.9.10" }
+maui_macros = { path = "crates/core/maui_macros", version = ">=0.9.10" }
+maui_platform = { path = "crates/platforms/maui_platform", version = ">=0.9.10", default-features = false }
+maui_platform_android = { path = "crates/platforms/maui_platform_android", version = ">=0.9.10" }
+maui_platform_ohos = { path = "crates/platforms/maui_platform_ohos", version = ">=0.9.10" }
+maui_platform_apple = { path = "crates/platforms/maui_platform_apple", version = ">=0.9.10" }
+maui_platform_ios = { path = "crates/platforms/maui_platform_ios", version = ">=0.9.10" }
+maui_platform_linux = { path = "crates/platforms/maui_platform_linux", version = ">=0.9.10", default-features = false }
+maui_platform_macos = { path = "crates/platforms/maui_platform_macos", version = ">=0.9.10", default-features = false }
+maui_platform_mp_wechat = { path = "crates/platforms/maui_platform_mp_wechat", version = ">=0.9.10", default-features = false }
+maui_platform_web = { path = "crates/platforms/maui_platform_web", version = ">=0.9.10" }
+maui_platform_windows = { path = "crates/platforms/maui_platform_windows", version = ">=0.9.10", default-features = false }
 maui_plugin = { path = "crates/core/maui_plugin", version = ">=0.9.4" }
-maui_protocol = { path = "crates/interop/maui_protocol", version = ">=0.9.9" }
-maui_renderer_coregraphics = { path = "crates/renderers/maui_renderer_coregraphics", version = ">=0.9.9" }
-maui_renderer_d3d11 = { path = "crates/renderers/maui_renderer_d3d11", version = ">=0.9.9" }
-maui_renderer_metal = { path = "crates/renderers/maui_renderer_metal", version = ">=0.9.9" }
-maui_renderer_webgl = { path = "crates/renderers/maui_renderer_webgl", version = ">=0.9.9", default-features = false }
-maui_renderer_wgpu = { path = "crates/renderers/maui_renderer_wgpu", version = ">=0.9.9" }
-maui_scheduler = { path = "crates/foundation/maui_scheduler", version = ">=0.9.9" }
-maui_sum_tree = { path = "crates/foundation/maui_sum_tree", version = ">=0.9.9" }
-maui_foundation = { path = "crates/foundation/maui_foundation", version = ">=0.9.9" }
+maui_protocol = { path = "crates/interop/maui_protocol", version = ">=0.9.10" }
+maui_renderer_coregraphics = { path = "crates/renderers/maui_renderer_coregraphics", version = ">=0.9.10" }
+maui_renderer_d3d11 = { path = "crates/renderers/maui_renderer_d3d11", version = ">=0.9.10" }
+maui_renderer_metal = { path = "crates/renderers/maui_renderer_metal", version = ">=0.9.10" }
+maui_renderer_webgl = { path = "crates/renderers/maui_renderer_webgl", version = ">=0.9.10", default-features = false }
+maui_renderer_wgpu = { path = "crates/renderers/maui_renderer_wgpu", version = ">=0.9.10" }
+maui_scheduler = { path = "crates/foundation/maui_scheduler", version = ">=0.9.10" }
+maui_sum_tree = { path = "crates/foundation/maui_sum_tree", version = ">=0.9.10" }
+maui_foundation = { path = "crates/foundation/maui_foundation", version = ">=0.9.10" }
 
 
 accesskit = { version = "0.25.2", features = ["enumn"] }

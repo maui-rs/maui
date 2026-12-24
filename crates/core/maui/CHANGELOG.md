@@ -1,3 +1,17 @@
+## 0.9.10
+
+- Dialogs and queued notices inherit local settings from the control that opens them.
+- Routes can veto dismissal. Nested navigators can save and restore their history.
+- Page views support vertical swipes, reverse order, disabled pages and continuous progress.
+- Animated page changes now work over any distance. Explicit jumps remain instant.
+- Text fields report selection changes and wrapped line counts. Edit filters receive the full value.
+- Fixed pasting combining marks at the character limit.
+- Select and copy text across nested paragraphs with a mouse, keyboard or long press.
+- Grids mirror columns in right-to-left layouts and support arrow keys.
+- Dragging near an edge keeps scrolling. Scrollbars support horizontal and variable-height lists.
+- Sliders report drag start and release and can announce formatted values.
+- Changing the text scale in a test now updates open windows.
+
 ## 0.9.9
 
 - Added `PageView` with swipe navigation, custom page widths and momentum snapping.
