@@ -1358,3 +1358,50 @@ bool has_border(Edges_ScaledPixels border_widths) {
 bool is_shaped(Quad quad) {
   return has_rounded_corners(quad.corner_radii) || has_border(quad.border_widths);
 }
+
+// See BackdropFilter and backdrop.wgsl. A batch uses one immutable snapshot.
+struct BackdropParams {
+  float4 bounds, clip, params, flags;
+};
+
+vertex float4 backdrop_vertex(uint i [[vertex_id]], constant BackdropParams &f [[buffer(0)]]) {
+  float2 viewport = f.flags.yz;
+  float4 rect = f.flags.x > 0. ? float4(0., 0., viewport) : f.clip;
+  float2 p = (rect.xy + float2(i & 1u, i >> 1u) * rect.zw) / viewport;
+  return float4(p * float2(2., -2.) + float2(-1., 1.), 0., 1.);
+}
+
+fragment float4 backdrop_fragment(float4 p [[position]], constant BackdropParams &f [[buffer(0)]],
+                                 texture2d<float> source [[texture(0)]], texture2d<float> field [[texture(1)]]) {
+  constexpr sampler linear_filter(coord::normalized, address::clamp_to_edge, filter::linear);
+  float2 pixel = 1. / f.flags.yz;
+  float2 uv = p.xy * pixel;
+  float4 base = source.sample(linear_filter, uv, level(0));
+  if (any(p.xy < f.clip.xy) || any(p.xy >= f.clip.xy + f.clip.zw)) return base;
+  float4 m = field.sample(linear_filter, (p.xy - f.bounds.xy) / f.bounds.zw, level(0)).bgra;
+  if (m.a <= 0.) return base;
+  float2 shift = (m.rg * 255. - 128.) * (f.params.x / 127.) * pixel;
+  float2 center = uv + shift;
+  float4 c = source.sample(linear_filter, center, level(0));
+  float blur = m.b * f.params.y;
+  if (blur > 0.75) {
+    float2 direction = float2(1., 0.);
+    float weights = 1.;
+    for (int i=1; i<=32; ++i) {
+      float t=float(i)/33.;
+      float w=1.-0.8*t;
+      direction = float2(-0.7373689 * direction.x - 0.6754903 * direction.y,
+                          0.6754903 * direction.x - 0.7373689 * direction.y);
+      c += w * source.sample(linear_filter, center + direction * sqrt(t) * blur * pixel, level(0));
+      weights += w;
+    }
+    c /= weights;
+  }
+  if (f.params.z > 0. && dot(shift,shift)>0.) {
+    float2 offset = shift * f.params.z;
+    float k = 1. / (1. + blur);
+    c.r = mix(c.r, source.sample(linear_filter, center + offset, level(0)).r, k);
+    c.b = mix(c.b, source.sample(linear_filter, center - offset, level(0)).b, k);
+  }
+  return mix(base, c, m.a * f.params.w);
+}

@@ -1,3 +1,5 @@
+#[path = "backdrop.rs"]
+mod backdrop;
 use crate::{CompositorGpuHint, DeviceErrorState, WgpuAtlas, WgpuContext};
 use anyhow::{Context as _, Result};
 use bytemuck::{Pod, Zeroable};
@@ -227,8 +229,7 @@ struct WgpuRendererCore {
     transient_attachments: bool,
     adapter_info: wgpu::AdapterInfo,
     depth_texture: Option<DepthTexture>,
-    /// Read by the headless renderer to create its render target.
-    #[cfg(all(not(target_family = "wasm"), any(test, feature = "headless-renderer")))]
+    backdrops: Option<backdrop::Backdrops>,
     target_format: wgpu::TextureFormat,
     max_texture_size: u32,
 }
@@ -1400,7 +1401,7 @@ impl WgpuRendererCore {
             transient_attachments: context.supports_transient_attachments(),
             adapter_info: context.adapter.get_info(),
             depth_texture: None,
-            #[cfg(all(not(target_family = "wasm"), any(test, feature = "headless-renderer")))]
+            backdrops: None,
             target_format,
             max_texture_size,
         }
@@ -1415,6 +1416,8 @@ impl WgpuRendererCore {
         surface_format: wgpu::TextureFormat,
         alpha_mode: wgpu::CompositeAlphaMode,
     ) {
+        self.target_format = surface_format;
+        self.backdrops = None;
         self.resources.pipelines = Self::create_pipelines(
             &self.resources.device,
             &self.resources.bind_group_layouts,
@@ -1527,14 +1530,40 @@ impl WgpuRendererCore {
                     label: Some("main_encoder"),
                 });
 
-        {
+        let filtered = !scene.backdrops.is_empty();
+        if filtered {
+            let device = &self.resources.device;
+            self.backdrops
+                .get_or_insert_with(|| backdrop::Backdrops::new(device, self.target_format))
+                .prepare(
+                    device,
+                    &self.resources.queue,
+                    frame_view,
+                    self.target_format,
+                    scene,
+                );
+        } else {
+            self.backdrops = None;
+        }
+        let mut quad_cursor = 0u32;
+        let mut path_tile_cursor = 0;
+        let mut batches = scene.batches();
+        let mut filters: Option<Range<usize>> = None;
+        let mut target = 0;
+        loop {
+            let last = filters.as_ref().map_or(0, |r| r.end) == scene.backdrops.len();
+            let output = if last {
+                frame_view
+            } else {
+                self.backdrops.as_ref().unwrap().target(target)
+            };
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("main_pass"),
                 timestamp_writes: queries
                     .as_deref_mut()
                     .and_then(|queries| queries.timestamp_writes()),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: frame_view,
+                    view: output,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(clear_color),
@@ -1555,20 +1584,22 @@ impl WgpuRendererCore {
             if let Some(queries) = queries.as_deref_mut() {
                 queries.pass_began(&mut pass);
             }
+            if let Some(range) = filters.take() {
+                self.backdrops.as_ref().unwrap().draw(range, &mut pass);
+            }
             pass.set_bind_group(0, &self.resources().globals_bind_group, &[]);
 
-            self.draw_instances(
-                &instance_bindings.quads,
-                &self.resources().pipelines.opaque_quads,
-                instance_range(0..scene.quads.len()),
-                &mut pass,
-            );
-
+            if !filtered {
+                self.draw_instances(
+                    &instance_bindings.quads,
+                    &self.resources().pipelines.opaque_quads,
+                    instance_range(0..scene.quads.len()),
+                    &mut pass,
+                );
+            }
             let viewport_width = size.width.0 as f32;
             let viewport_height = size.height.0 as f32;
-            let mut quad_cursor: u32 = 0;
-            let mut path_tile_cursor = 0;
-            for batch in scene.batches() {
+            for batch in batches.by_ref() {
                 // Quad shaders assign each quad its own depth.
                 // In every other batch type, the depth is fixed to the position of the quad cursor.
                 let (minimum_depth, maximum_depth) = if matches!(&batch, PrimitiveBatch::Quads(_)) {
@@ -1587,7 +1618,21 @@ impl WgpuRendererCore {
                 );
 
                 match batch {
+                    PrimitiveBatch::Backdrops(range) => {
+                        filters = Some(range);
+                        break;
+                    }
                     PrimitiveBatch::Quads(range) => {
+                        // Do not let an opaque foreground quad hide a filter's source.
+                        if filtered {
+                            let n = scene.quads.len();
+                            self.draw_instances(
+                                &instance_bindings.quads,
+                                &self.resources().pipelines.opaque_quads,
+                                instance_range(n - range.end..n - range.start),
+                                &mut pass,
+                            );
+                        }
                         quad_cursor += range.len() as u32;
                         self.draw_instances(
                             &instance_bindings.quads,
@@ -1660,9 +1705,13 @@ impl WgpuRendererCore {
                     PrimitiveBatch::NativeViews(_) => {}
                 }
             }
-            if let Some(queries) = queries {
+            if let Some(queries) = queries.as_deref_mut() {
                 queries.pass_ending(&mut pass);
             }
+            if filters.is_none() {
+                break;
+            }
+            target += 1;
         }
 
         self.resources()
@@ -3097,6 +3146,14 @@ mod tests {
     fn webgl_shader_is_valid_wgsl_without_storage_buffers() {
         assert!(!WEBGL_SHADERS.contains("var<storage"));
         validate_wgsl(WEBGL_SHADERS, naga::valid::Capabilities::empty());
+    }
+
+    #[test]
+    fn backdrop_shader_supports_webgl_limits() {
+        validate_wgsl(
+            include_str!("backdrop.wgsl"),
+            naga::valid::Capabilities::empty(),
+        );
     }
 
     #[test]

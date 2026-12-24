@@ -6117,6 +6117,10 @@ impl Window {
 
         let element_opacity = self.element_opacity();
         let bounds = self.snap_bounds(bounds);
+        // A collapsing element may have a positive logical size but span no device pixels.
+        if bounds.is_empty() {
+            return Ok(());
+        }
 
         let mask_size = bounds
             .size
@@ -6171,6 +6175,39 @@ impl Window {
         }
 
         Ok(())
+    }
+
+    /// Filter already-painted pixels in a rectangular region on Metal and WGPU.
+    /// The field controls the shape of the effect. Paint foreground elements
+    /// after calling this method. Other renderers keep the original pixels.
+    pub fn paint_backdrop(&mut self, bounds: Bounds<Pixels>, filter: crate::BackdropFilter) {
+        self.invalidator.debug_assert_paint();
+        let opacity = self.element_opacity();
+        let bounds = self.snap_bounds(bounds);
+        let field = filter.field.size(0);
+        let max_dimension = self.sprite_atlas.max_texture_dimension();
+        if opacity <= 0.
+            || bounds.is_empty()
+            || field.width.0 <= 0
+            || field.height.0 <= 0
+            || field.width.max(field.height) > max_dimension
+            || !filter.displacement.0.is_finite()
+            || !filter.blur.0.is_finite()
+            || !filter.dispersion.is_finite()
+        {
+            return;
+        }
+        let scale = self.scale_factor();
+        self.paint_primitive(crate::Primitive::Backdrop(crate::PaintBackdrop {
+            order: 0,
+            bounds,
+            content_mask: self.snapped_content_mask(),
+            field: filter.field,
+            displacement: f32::from(filter.displacement) * scale,
+            blur: f32::from(filter.blur).max(0.) * scale,
+            dispersion: filter.dispersion.clamp(0., 1.),
+            opacity,
+        }));
     }
 
     /// Paint an image into the scene for the next frame at the current z-index.

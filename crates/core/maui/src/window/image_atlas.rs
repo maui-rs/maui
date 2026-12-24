@@ -977,6 +977,40 @@ mod tests {
     }
 
     #[maui::test]
+    fn collapsed_svg_skips_rasterization_after_snapping(cx: &mut TestAppContext) {
+        struct Collapsed;
+        impl Render for Collapsed {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                canvas(
+                    |_, _, _| (),
+                    |_, _, window, cx| {
+                        for size in [size(px(0.), px(12.)), size(px(12.), px(0.25))] {
+                            window.paint_svg(
+                                Bounds::new(point(px(0.), px(0.)), size),
+                                "collapsed".into(),
+                                Some(br#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>"#),
+                                crate::TransformationMatrix::unit(),
+                                crate::white(),
+                                cx,
+                            ).unwrap();
+                        }
+                    },
+                ).size_full()
+            }
+        }
+        let window = cx.add_empty_window();
+        window.simulate_scale_factor_change(1.);
+        let atlas = Rc::new(ImageUploadAtlas::default());
+        window.update(|window, cx| {
+            window.sprite_atlas = atlas.clone();
+            window.replace_root(cx, |_, _| Collapsed);
+            window.draw(cx).clear(cx);
+            assert!(window.rendered_frame.scene.monochrome_sprites.is_empty());
+            assert!(atlas.uploads.borrow().is_empty());
+        });
+    }
+
+    #[maui::test]
     fn monochrome_svg_respects_atlas_limit(cx: &mut TestAppContext) {
         struct Portrait;
         impl Render for Portrait {

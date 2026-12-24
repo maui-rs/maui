@@ -16,6 +16,8 @@ use objc2_core_video::{
     CVPixelBufferGetWidthOfPlane, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, kCVReturnSuccess,
 };
 use objc2_foundation::{NSProcessInfo, NSRange, NSString};
+#[cfg(any(test, feature = "headless-renderer"))]
+use objc2_metal::MTLBlitCommandEncoder;
 #[cfg(any(test, feature = "bench-support"))]
 use objc2_metal::MTLCommandBufferStatus;
 #[cfg(target_os = "macos")]
@@ -29,8 +31,7 @@ use objc2_metal::{
     MTLResourceOptions, MTLStorageMode, MTLStoreAction, MTLTexture, MTLTextureDescriptor,
     MTLTextureUsage, MTLViewport,
 };
-#[cfg(any(test, feature = "headless-renderer"))]
-use objc2_metal::{MTLBlitCommandEncoder, MTLOrigin, MTLRegion, MTLSize};
+use objc2_metal::{MTLOrigin, MTLRegion, MTLSize};
 use objc2_quartz_core::{CAMetalDrawable, CAMetalLayer};
 use parking_lot::Mutex;
 
@@ -122,6 +123,10 @@ pub struct MetalRenderer {
     path_tiles_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     shadows_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     quads_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    backdrop_pipeline: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    backdrop_targets: Vec<Retained<ProtocolObject<dyn MTLTexture>>>,
+    backdrop_fields:
+        std::collections::HashMap<maui::ImageId, Retained<ProtocolObject<dyn MTLTexture>>>,
     opaque_quads_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     underlines_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     monochrome_sprites_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
@@ -310,6 +315,15 @@ impl MetalRenderer {
             MTLPixelFormat::BGRA8Unorm,
             true,
         )?;
+        let backdrop_pipeline = build_pipeline_state(
+            &device,
+            &library,
+            "backdrop",
+            "backdrop_vertex",
+            "backdrop_fragment",
+            MTLPixelFormat::BGRA8Unorm,
+            false,
+        )?;
         let opaque_quads_pipeline_state = build_pipeline_state(
             &device,
             &library,
@@ -398,6 +412,9 @@ impl MetalRenderer {
             path_tiles_pipeline_state,
             shadows_pipeline_state,
             quads_pipeline_state,
+            backdrop_pipeline,
+            backdrop_targets: Vec::new(),
+            backdrop_fields: Default::default(),
             opaque_quads_pipeline_state,
             underlines_pipeline_state,
             monochrome_sprites_pipeline_state,
@@ -735,6 +752,131 @@ impl MetalRenderer {
         })
     }
 
+    fn prepare_backdrops(
+        &mut self,
+        scene: &Scene,
+        target: &ProtocolObject<dyn MTLTexture>,
+    ) -> Result<()> {
+        let mut fields = std::mem::take(&mut self.backdrop_fields);
+        if scene.backdrops.is_empty() {
+            self.backdrop_targets.clear();
+            return Ok(());
+        }
+        if self
+            .backdrop_targets
+            .first()
+            .is_some_and(|t| t.width() != target.width() || t.height() != target.height())
+        {
+            self.backdrop_targets.clear();
+        }
+        let count = if scene.backdrops.first().map(|b| b.order)
+            == scene.backdrops.last().map(|b| b.order)
+        {
+            1
+        } else {
+            2
+        };
+        while self.backdrop_targets.len() < count {
+            let desc = MTLTextureDescriptor::new();
+            // SAFETY: The dimensions come from an existing 2D render target.
+            unsafe {
+                desc.setWidth(target.width());
+                desc.setHeight(target.height());
+            }
+            desc.setPixelFormat(MTLPixelFormat::BGRA8Unorm);
+            desc.setUsage(MTLTextureUsage::RenderTarget | MTLTextureUsage::ShaderRead);
+            desc.setStorageMode(MTLStorageMode::Private);
+            self.backdrop_targets.push(
+                self.device
+                    .newTextureWithDescriptor(&desc)
+                    .context("allocating backdrop target")?,
+            );
+        }
+        for b in &scene.backdrops {
+            if self.backdrop_fields.contains_key(&b.field.id) {
+                continue;
+            }
+            if let Some(field) = fields.remove(&b.field.id) {
+                self.backdrop_fields.insert(b.field.id, field);
+                continue;
+            }
+            let size = b.field.size(0);
+            let width = size.width.0 as usize;
+            let height = size.height.0 as usize;
+            let desc = MTLTextureDescriptor::new();
+            // SAFETY: An ImageFrame guarantees positive dimensions and four bytes per pixel.
+            unsafe {
+                desc.setWidth(width);
+                desc.setHeight(height);
+            }
+            desc.setPixelFormat(MTLPixelFormat::RGBA8Unorm);
+            desc.setUsage(MTLTextureUsage::ShaderRead);
+            desc.setStorageMode(
+                if cfg!(any(target_os = "ios", target_os = "tvos")) || self.is_apple_gpu {
+                    MTLStorageMode::Shared
+                } else {
+                    MTLStorageMode::Managed
+                },
+            );
+            let texture = self
+                .device
+                .newTextureWithDescriptor(&desc)
+                .context("allocating backdrop map")?;
+            let bytes = b.field.as_bytes(0).context("missing backdrop field")?;
+            // SAFETY: The region covers exactly the tightly packed field. Metal copies the bytes.
+            unsafe {
+                texture.replaceRegion_mipmapLevel_withBytes_bytesPerRow(
+                    MTLRegion {
+                        origin: MTLOrigin { x: 0, y: 0, z: 0 },
+                        size: MTLSize {
+                            width,
+                            height,
+                            depth: 1,
+                        },
+                    },
+                    0,
+                    ptr::NonNull::from(bytes).cast(),
+                    4 * width,
+                );
+            }
+            self.backdrop_fields.insert(b.field.id, texture);
+        }
+        Ok(())
+    }
+
+    fn draw_backdrops(
+        &self,
+        scene: &Scene,
+        range: Range<usize>,
+        source: usize,
+        encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>,
+    ) {
+        encoder.setRenderPipelineState(&self.backdrop_pipeline);
+        let background = &self.backdrop_targets[source % 2];
+        let first = range.start;
+        for i in range {
+            let filter = &scene.backdrops[i];
+            let mut params = filter.uniforms(first == i);
+            params[3][1] = background.width() as f32;
+            params[3][2] = background.height() as f32;
+            // SAFETY: The two textures are retained through command encoding and the
+            // shader takes a copy of four float4s at binding zero in both stages.
+            unsafe {
+                let data = ptr::NonNull::from(&params).cast();
+                encoder.setVertexBytes_length_atIndex(data, mem::size_of_val(&params), 0);
+                encoder.setFragmentBytes_length_atIndex(data, mem::size_of_val(&params), 0);
+                encoder.setFragmentTexture_atIndex(Some(background), 0);
+                encoder
+                    .setFragmentTexture_atIndex(Some(&self.backdrop_fields[&filter.field.id]), 1);
+                encoder.drawPrimitives_vertexStart_vertexCount(
+                    MTLPrimitiveType::TriangleStrip,
+                    0,
+                    4,
+                );
+            }
+        }
+    }
+
     fn draw_primitives_to_texture(
         &mut self,
         scene: &Scene,
@@ -750,115 +892,149 @@ impl MetalRenderer {
         let alpha = if self.opaque { 1. } else { 0. };
         let depth_texture = self.depth_texture_matching(texture)?;
 
-        let command_encoder = new_command_encoder_for_texture(
-            &command_buffer,
-            texture,
-            &depth_texture,
-            viewport_size,
-            MTLClearColor {
-                red: 0.,
-                green: 0.,
-                blue: 0.,
-                alpha,
-            },
-        )?;
-        let depth_scale = quad_depth_scale(scene.quads.len());
-        // SAFETY: Metal copies both values, which match every vertex shader's
-        // `GlobalInputIndex_ViewportSize` and `GlobalInputIndex_DepthScale` arguments.
-        unsafe {
-            command_encoder.setVertexBytes_length_atIndex(
-                ptr::NonNull::from(&viewport_size).cast(),
-                mem::size_of_val(&viewport_size),
-                GlobalInputIndex::ViewportSize as usize,
-            );
-            command_encoder.setVertexBytes_length_atIndex(
-                ptr::NonNull::from(&depth_scale).cast(),
-                mem::size_of_val(&depth_scale),
-                GlobalInputIndex::DepthScale as usize,
-            );
-        }
-
-        self.draw_opaque_quads(scene.quads.len(), instance_bindings, &command_encoder);
-        command_encoder.setDepthStencilState(Some(&self.depth_test_state));
-
-        let mut quad_cursor: u32 = 0;
+        self.prepare_backdrops(scene, texture)?;
+        let filtered = !scene.backdrops.is_empty();
+        let mut batches = scene.batches();
+        let mut quad_cursor = 0u32;
         let mut path_tile_cursor = 0;
-        for batch in scene.batches() {
-            // Quad shaders assign each quad its own depth.
-            // In every other batch type, the depth is fixed to the position of the quad cursor.
-            let (znear, zfar) = if matches!(&batch, PrimitiveBatch::Quads(_)) {
-                (0.0, 1.0)
+        let mut filters: Option<Range<usize>> = None;
+        let mut target = 0;
+        loop {
+            let last = filters.as_ref().map_or(0, |r| r.end) == scene.backdrops.len();
+            let output = if last {
+                texture
             } else {
-                let depth = quad_depth(quad_cursor, depth_scale) as f64;
-                (depth, depth)
+                &*self.backdrop_targets[target % 2]
             };
-            command_encoder.setViewport(MTLViewport {
-                originX: 0.0,
-                originY: 0.0,
-                width: i32::from(viewport_size.width) as f64,
-                height: i32::from(viewport_size.height) as f64,
-                znear,
-                zfar,
-            });
-
-            match batch {
-                PrimitiveBatch::Shadows(range) => {
-                    self.draw_shadows(range, instance_bindings, &command_encoder)
-                }
-                PrimitiveBatch::Quads(range) => {
-                    quad_cursor += range.len() as u32;
-                    self.draw_quads(range, instance_bindings, &command_encoder)
-                }
-                PrimitiveBatch::Paths(range) => {
-                    let tiles_start = path_tile_cursor;
-                    path_tile_cursor += scene.paths[range]
-                        .iter()
-                        .map(PaintedPath::tile_count)
-                        .sum::<usize>();
-                    self.draw_path_tiles(
-                        tiles_start..path_tile_cursor,
-                        instance_bindings,
-                        &command_encoder,
-                    )
-                }
-                PrimitiveBatch::Underlines(range) => {
-                    self.draw_underlines(range, instance_bindings, &command_encoder)
-                }
-                PrimitiveBatch::MonochromeSprites { texture_id, range } => self
-                    .draw_monochrome_sprites(
-                        texture_id,
-                        range,
-                        instance_bindings,
-                        &command_encoder,
-                    ),
-                PrimitiveBatch::PolychromeSprites { texture_id, range } => self
-                    .draw_polychrome_sprites(
-                        texture_id,
-                        range,
-                        instance_bindings,
-                        &command_encoder,
-                    ),
-                PrimitiveBatch::Surfaces(range) => {
-                    if let Err(error) = self.draw_surfaces(
-                        &scene.surfaces[range.clone()],
-                        range.start,
-                        instance_bindings,
-                        &command_encoder,
-                        surface_textures,
-                    ) {
-                        command_encoder.endEncoding();
-                        return Err(error);
-                    }
-                }
-                PrimitiveBatch::NativeViews(range) => {
-                    self.draw_native_views(range, instance_bindings, &command_encoder)
-                }
-                PrimitiveBatch::SubpixelSprites { .. } => unreachable!(),
+            let command_encoder = new_command_encoder_for_texture(
+                &command_buffer,
+                output,
+                &depth_texture,
+                viewport_size,
+                MTLClearColor {
+                    red: 0.,
+                    green: 0.,
+                    blue: 0.,
+                    alpha,
+                },
+            )?;
+            if let Some(range) = filters.take() {
+                self.draw_backdrops(scene, range, target - 1, &command_encoder);
             }
+            let depth_scale = quad_depth_scale(scene.quads.len());
+            // SAFETY: Metal copies both values, which match every vertex shader's
+            // `GlobalInputIndex_ViewportSize` and `GlobalInputIndex_DepthScale` arguments.
+            unsafe {
+                command_encoder.setVertexBytes_length_atIndex(
+                    ptr::NonNull::from(&viewport_size).cast(),
+                    mem::size_of_val(&viewport_size),
+                    GlobalInputIndex::ViewportSize as usize,
+                );
+                command_encoder.setVertexBytes_length_atIndex(
+                    ptr::NonNull::from(&depth_scale).cast(),
+                    mem::size_of_val(&depth_scale),
+                    GlobalInputIndex::DepthScale as usize,
+                );
+            }
+
+            if !filtered {
+                self.draw_opaque_quads(0..scene.quads.len(), instance_bindings, &command_encoder);
+            }
+            command_encoder.setDepthStencilState(Some(&self.depth_test_state));
+
+            for batch in batches.by_ref() {
+                // Quad shaders assign each quad its own depth.
+                // In every other batch type, the depth is fixed to the position of the quad cursor.
+                let (znear, zfar) = if matches!(&batch, PrimitiveBatch::Quads(_)) {
+                    (0.0, 1.0)
+                } else {
+                    let depth = quad_depth(quad_cursor, depth_scale) as f64;
+                    (depth, depth)
+                };
+                command_encoder.setViewport(MTLViewport {
+                    originX: 0.0,
+                    originY: 0.0,
+                    width: i32::from(viewport_size.width) as f64,
+                    height: i32::from(viewport_size.height) as f64,
+                    znear,
+                    zfar,
+                });
+
+                match batch {
+                    PrimitiveBatch::Shadows(range) => {
+                        self.draw_shadows(range, instance_bindings, &command_encoder)
+                    }
+                    PrimitiveBatch::Backdrops(range) => {
+                        filters = Some(range);
+                        break;
+                    }
+                    PrimitiveBatch::Quads(range) => {
+                        if filtered {
+                            self.draw_opaque_quads(
+                                range.clone(),
+                                instance_bindings,
+                                &command_encoder,
+                            );
+                            command_encoder.setDepthStencilState(Some(&self.depth_test_state));
+                        }
+                        quad_cursor += range.len() as u32;
+                        self.draw_quads(range, instance_bindings, &command_encoder)
+                    }
+                    PrimitiveBatch::Paths(range) => {
+                        let tiles_start = path_tile_cursor;
+                        path_tile_cursor += scene.paths[range]
+                            .iter()
+                            .map(PaintedPath::tile_count)
+                            .sum::<usize>();
+                        self.draw_path_tiles(
+                            tiles_start..path_tile_cursor,
+                            instance_bindings,
+                            &command_encoder,
+                        )
+                    }
+                    PrimitiveBatch::Underlines(range) => {
+                        self.draw_underlines(range, instance_bindings, &command_encoder)
+                    }
+                    PrimitiveBatch::MonochromeSprites { texture_id, range } => self
+                        .draw_monochrome_sprites(
+                            texture_id,
+                            range,
+                            instance_bindings,
+                            &command_encoder,
+                        ),
+                    PrimitiveBatch::PolychromeSprites { texture_id, range } => self
+                        .draw_polychrome_sprites(
+                            texture_id,
+                            range,
+                            instance_bindings,
+                            &command_encoder,
+                        ),
+                    PrimitiveBatch::Surfaces(range) => {
+                        if let Err(error) = self.draw_surfaces(
+                            &scene.surfaces[range.clone()],
+                            range.start,
+                            instance_bindings,
+                            &command_encoder,
+                            surface_textures,
+                        ) {
+                            command_encoder.endEncoding();
+                            return Err(error);
+                        }
+                    }
+                    PrimitiveBatch::NativeViews(range) => {
+                        self.draw_native_views(range, instance_bindings, &command_encoder)
+                    }
+                    PrimitiveBatch::SubpixelSprites { .. } => unreachable!(),
+                }
+            }
+
+            command_encoder.endEncoding();
+
+            if filters.is_none() {
+                break;
+            }
+            target += 1;
         }
-
-        command_encoder.endEncoding();
-
         Ok(command_buffer)
     }
 
@@ -897,14 +1073,14 @@ impl MetalRenderer {
 
     fn draw_opaque_quads(
         &self,
-        quad_count: usize,
+        range: Range<usize>,
         instance_bindings: &InstanceBindings,
         command_encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>,
     ) {
-        if quad_count == 0 {
+        if range.is_empty() {
             return;
         }
-        let quad_count_value = quad_count as u32;
+        let quad_count_value = range.end as u32;
 
         command_encoder.setRenderPipelineState(&self.opaque_quads_pipeline_state);
         command_encoder.setDepthStencilState(Some(&self.depth_write_state));
@@ -925,7 +1101,7 @@ impl MetalRenderer {
                 MTLPrimitiveType::TriangleStrip,
                 0,
                 4,
-                quad_count,
+                range.len(),
                 0,
             );
         }

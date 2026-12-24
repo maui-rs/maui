@@ -36,6 +36,7 @@ pub struct PrimitiveCounts {
     pub monochrome_sprites: usize,
     pub subpixel_sprites: usize,
     pub polychrome_sprites: usize,
+    pub backdrops: usize,
     pub surfaces: usize,
     pub native_views: usize,
 }
@@ -51,6 +52,7 @@ impl PrimitiveCounts {
             monochrome_sprites,
             subpixel_sprites,
             polychrome_sprites,
+            backdrops,
             surfaces,
             native_views,
         } = self;
@@ -61,6 +63,7 @@ impl PrimitiveCounts {
             + monochrome_sprites
             + subpixel_sprites
             + polychrome_sprites
+            + backdrops
             + surfaces
             + native_views
     }
@@ -90,6 +93,7 @@ impl crate::Scene {
             monochrome_sprites: self.monochrome_sprites.len(),
             subpixel_sprites: self.subpixel_sprites.len(),
             polychrome_sprites: self.polychrome_sprites.len(),
+            backdrops: self.backdrops.len(),
             surfaces: self.surfaces.len(),
             native_views: self.native_views.len(),
         }

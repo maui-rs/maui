@@ -339,6 +339,7 @@ impl Frame {
                         );
                     }
                 }
+                PrimitiveBatch::Backdrops(_) => {}
                 PrimitiveBatch::NativeViews(range) => {
                     for view in &scene.native_views[range] {
                         self.push(
