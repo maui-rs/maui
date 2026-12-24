@@ -29,6 +29,12 @@ maui build web --release
 
 默认预览地址为 `http://127.0.0.1:8080`。如果端口已占用，MAUI 会选择空闲端口。用 `--web-port 9000` 固定端口，用 `--web-hostname` 指定监听的 IP 地址。
 
+## 下载体积 {#download-size}
+
+`maui build web --release` 会移除 Wasm 函数名表。需要查看带函数名的调用栈时，请使用调试构建。部署时可在服务器上为 `.wasm` 和 `.js` 启用 Brotli 或 gzip，在浏览器网络面板中比较实际传输量。
+
+MAUI 默认优先使用 WebGPU，不可用时自动回退到 WebGL 2。如果目标浏览器都支持 WebGPU，可省去 WebGL 2 及其着色器转换代码。在应用的 `maui_platform` 依赖中设置 `default-features = false`，保留 `features = ["image", "wayland", "x11", "runtime_shaders"]` 以维持其他平台的配置。重新添加 `"webgl"` 即可恢复回退能力。关闭回退后，应用需要可用的 WebGPU 适配器才能启动。
+
 ## 部署到子目录 {#base-href}
 
 部署到网站根目录时，上传 `build/web/` 中的全部文件即可。部署到子目录时，用相同的路径预览和构建。

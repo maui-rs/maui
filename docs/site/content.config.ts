@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { defineCollection } from "astro:content";
 import { glob } from "astro/loaders";
 import { z } from "astro/zod";
@@ -30,6 +30,13 @@ const mauiDocs = defineCollection({
       // Include external Markdown inputs in Astro's rendered chapter cache key.
       const examples = await readdir(examplesRoot, { recursive: true });
       const hash = createHash("sha256");
+      for (const transform of [
+        "maui-docs.mjs",
+        "example-gallery.mjs",
+        "rehype-heading-permalinks.mjs",
+      ]) {
+        hash.update(await readFile(resolve("site/lib", transform)));
+      }
       for (const example of examples
         .filter((path) => path.endsWith(".rs"))
         .sort()) {

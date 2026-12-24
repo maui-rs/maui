@@ -79,6 +79,27 @@ assets = ["assets/logo.png", "assets/icon.svg"]
 
 Paths are relative to the project root. Load bundled files with `maui::img("assets/logo.png")`. Register embedded fonts with the text system using `add_fonts`.
 
+### Image formats and SVG text {#image-formats}
+
+The default `maui` decoder reads PNG, JPEG, GIF and WebP. macOS also includes TIFF and Windows includes BMP for clipboard images. SVG paths and icons work by default. Enable `svg-text` to render SVG `<text>` elements or call `SvgRenderer::measure_text_width`. Ordinary UI text needs no extra feature.
+
+Add just the features your app needs to the existing `maui` dependency. For example, use `features = ["plugins", "image-tiff", "svg-text"]` for TIFF files and SVG text across platforms. To try the same configuration for one build, run `maui build --release -F maui/image-tiff,maui/svg-text`.
+
+Additional readers are available as `image-bmp`, `image-dds`, `image-exr`, `image-ff` (Farbfeld), `image-hdr`, `image-ico`, `image-pnm`, `image-qoi`, `image-tga` and `image-tiff`. Use `image-all` to include all of them.
+
+### Release builds {#release-size}
+
+New apps and plugin examples enable ThinLTO and strip symbols from release binaries. Debug builds keep their symbols. To use the same settings in an existing app, merge the following entries into the workspace root `Cargo.toml`.
+
+```toml
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+```
+
+If your crash reporting service needs symbols, set `strip = "none"` and `debug = "limited"` before building and archive the matching debug information. Compare release builds for the same target and architecture.
+
 ## Window capabilities {#capabilities}
 
 ```rust

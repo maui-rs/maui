@@ -21,7 +21,7 @@ pnpm --dir docs dev
 
 打开 Astro 输出的地址。中文指南位于 `/docs/zh/`，英文指南位于 `/docs/`。
 
-每次部署官网时，流水线会构建 [Material UI 示例](https://github.com/maui-rs/material_ui/tree/main/example) 并发布到 `/examples/material_ui`。本地预览时，将 `material_ui` 与 `maui` 放在同一目录下，使用本仓库的 CLI 构建示例。
+官网部署时会构建 [Material UI](https://github.com/maui-rs/material_ui/tree/main/example) 示例，并保留线上已有的 [Liquid UI](https://github.com/maui-rs/liquid_ui) 示例。Liquid UI 仓库有了 `main` 分支后，每次部署都会构建两个示例。本地预览时，将 `material_ui` 和 `liquid_ui` 与 `maui` 放在同一目录下，在 MAUI 仓库中执行以下命令。
 
 ```sh
 cargo build --locked -p maui_cli
@@ -29,6 +29,8 @@ pnpm --dir docs build
 PATH="$PWD/target/debug:$PATH" pnpm --dir docs gallery:build
 pnpm --dir docs preview
 ```
+
+打开 `/zh/examples` 默认展示 Material UI，打开 `/zh/examples#liquid_ui` 可直接选中 Liquid UI。切换示例时支持浏览器前进和后退。
 
 ## 修改指南
 

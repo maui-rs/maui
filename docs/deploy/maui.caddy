@@ -1,5 +1,13 @@
 encode gzip
 import /etc/caddy/plugin-api.caddy
+# Keep previously published example links working.
+@oldExamples path /docs/examples /docs/examples/
+@oldExamplesZh path /docs/zh/examples /docs/zh/examples/
+@oldLiquidUI path /docs/examples/liquid_ui /docs/examples/liquid_ui/ /docs/zh/examples/liquid_ui /docs/zh/examples/liquid_ui/
+redir @oldExamples /examples 308
+redir @oldExamplesZh /zh/examples 308
+redir @oldLiquidUI /examples/liquid_ui 308
+
 @plugins path /plugins /plugins/* /zh/plugins /zh/plugins/* /plugin-assets/* /plugin-data/* /plugin-search/*
 handle @plugins {
 	root * /home/server/caddy/maui-plugins/public
@@ -11,6 +19,7 @@ handle @plugins {
 handle {
 	root * /home/server/caddy/maui
 	file_server {
+		precompressed gzip
 		disable_canonical_uris
 	}
 }

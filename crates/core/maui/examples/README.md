@@ -15,7 +15,7 @@ cargo run -p maui --example hello_world
 | [grid_layout](https://github.com/maui-rs/maui/blob/main/crates/core/maui/examples/grid_layout.rs) | Placing elements in rows and columns |
 | [testing](https://github.com/maui-rs/maui/blob/main/crates/core/maui/examples/testing.rs) | Updating a view after a background task |
 
-Browse the [example gallery](https://maui.rs/docs/examples) or run the
+Browse the [example gallery](https://maui.rs/examples) or run the
 [browser examples](https://maui.rs/docs/platforms/web).
 
 ## Asset credits

@@ -39,8 +39,9 @@ test("builds the bilingual MAUI book with working chapter links, anchors, snippe
   for (const file of english) {
     if (file === "SUMMARY.md") continue;
     const slug = file === "quick-start.md" ? "" : "/" + file.slice(0, -3);
-    const en = "/docs" + slug;
-    const zh = "/docs/zh" + slug;
+    const prefix = file === "examples.md" ? "" : "/docs";
+    const en = prefix + slug;
+    const zh = prefix + "/zh" + slug;
     assert.deepEqual(
       headingIds(await page(en)),
       headingIds(await page(zh)),
@@ -140,17 +141,28 @@ test("lists the introductory pages under Getting Started", async () => {
   }
 });
 
-test("embeds the same Material UI gallery in both languages", async () => {
+test("gallery links select a single app by fragment in both languages", async () => {
   const dist = new URL("../dist/", import.meta.url);
   for (const lang of ["", "zh/"]) {
     const html = await readFile(
-      new URL(`docs/${lang}examples/index.html`, dist),
+      new URL(`${lang}examples/index.html`, dist),
       "utf8",
     );
-    assert.equal(html.match(/<iframe\b/g)?.length, 1);
-    assert.match(
-      html,
-      /<iframe[^>]*src="\/examples\/material_ui\/"[^>]*title="Material UI Gallery"/,
+    for (const [name, label, src] of [
+      ["material_ui", "Material UI", "/examples/material_ui"],
+      ["liquid_ui", "Liquid UI", "/examples/liquid_ui"],
+    ]) {
+      assert.ok(html.includes(`href="#${name}"`));
+      const preview = html
+        .split(`<template id="${name}"`)[1]
+        ?.split("</template>")[0];
+      assert.ok(preview?.includes(`src="${src}"`), name);
+      assert.ok(preview.includes(`title="${label} Gallery"`));
+    }
+    // Inert templates prevent a second WebAssembly download on a deep link.
+    assert.doesNotMatch(
+      html.replace(/<template\b.*?<\/template>/gs, ""),
+      /<iframe\b/,
     );
     assert.doesNotMatch(
       html,
@@ -239,6 +251,8 @@ test("shares one social card with page-specific metadata across the docs", async
   const paths = [
     "index.html",
     "zh/index.html",
+    "examples/index.html",
+    "zh/examples/index.html",
     ...docs
       .filter((path) => path.endsWith("index.html"))
       .map((path) => `docs/${path}`),

@@ -21,7 +21,7 @@ pnpm --dir docs dev
 
 Open the address printed by Astro. The English guide is at `/docs/` and the Chinese guide is at `/docs/zh/`.
 
-Each site deployment builds the [Material UI example](https://github.com/maui-rs/material_ui/tree/main/example) at `/examples/material_ui`. For a local preview, check out `material_ui` alongside `maui`, then build the example with this checkout’s CLI.
+Each deployment builds [Material UI](https://github.com/maui-rs/material_ui/tree/main/example) and keeps the existing [Liquid UI](https://github.com/maui-rs/liquid_ui) gallery until its `main` branch is available. Subsequent deployments build both galleries. To preview both locally, check out `material_ui` and `liquid_ui` alongside `maui`, then run these commands from the MAUI repository.
 
 ```sh
 cargo build --locked -p maui_cli
@@ -29,6 +29,8 @@ pnpm --dir docs build
 PATH="$PWD/target/debug:$PATH" pnpm --dir docs gallery:build
 pnpm --dir docs preview
 ```
+
+Open `/examples` for Material UI or `/examples#liquid_ui` for Liquid UI. The gallery switches in place and supports browser history.
 
 ## Edit a guide
 

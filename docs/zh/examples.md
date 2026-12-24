@@ -1,6 +1,6 @@
 ---
 title: "示例代码"
-description: "在 MAUI 示例中体验 Material UI 组件。"
+description: "在 MAUI 示例中体验 Material UI 和 Liquid UI 组件。"
 ---
 
 # 示例代码

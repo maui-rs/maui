@@ -1,6 +1,6 @@
 ---
 title: Code Examples
-description: Try Material UI components in the interactive MAUI gallery.
+description: Try Material UI and Liquid UI components in the interactive MAUI gallery.
 ---
 
 # Code Examples

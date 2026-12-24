@@ -16,6 +16,7 @@ const path = pagePath(Astro.url.pathname);
 const zh = isChinese(path);
 const docs = zh ? "/docs/zh" : "/docs";
 const home = zh ? "/zh" : "/";
+const examples = zh ? "/zh/examples" : "/examples";
 const plugins = zh ? "/zh/plugins" : "/plugins";
 const onGuide = path === docs || path.startsWith(docs + "/");
 const onExamples = /\/(examples|patterns)(?:\/|$)/.test(path);
@@ -31,9 +32,9 @@ const links = [
     active: onGuide && !onExamples,
   },
   {
-    href: docs + "/examples",
+    href: examples,
     label: zh ? "示例" : "Examples",
-    active: onGuide && onExamples,
+    active: onExamples,
   },
   {
     href: plugins,

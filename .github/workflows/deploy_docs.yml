@@ -83,9 +83,11 @@ jobs:
           retention-days: 1
 
   gallery:
-    name: Build the Material UI gallery
+    name: Build the MAUI component galleries
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    outputs:
+      galleries: ${{ steps.sources.outputs.galleries }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -97,28 +99,52 @@ jobs:
           ref: main
           path: material_ui
           persist-credentials: false
+      - name: Select published gallery sources
+        id: sources
+        shell: bash
+        run: |
+          # An empty repository has no main ref. Network errors must still fail the build.
+          ref=$(git ls-remote https://github.com/maui-rs/liquid_ui.git refs/heads/main)
+          galleries=material_ui
+          if [[ -n "$ref" ]]; then
+            galleries+=" liquid_ui"
+            echo "liquid_sha=${ref%%[[:space:]]*}" >> "$GITHUB_OUTPUT"
+          fi
+          echo "galleries=$galleries" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.sources.outputs.liquid_sha != ''
+        with:
+          repository: maui-rs/liquid_ui
+          ref: ${{ steps.sources.outputs.liquid_sha }}
+          path: liquid_ui
+          persist-credentials: false
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cargo/maui/wasm-bindgen
-          key: maui-web-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('material_ui/example/Cargo.lock') }}
+          key: maui-web-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('material_ui/example/Cargo.lock', 'liquid_ui/example/Cargo.lock') }}
           restore-keys: maui-web-tools-${{ runner.os }}-${{ runner.arch }}-
-      - name: Build the gallery for /examples/material_ui
+      - name: Build the galleries under /examples
         working-directory: maui
+        env:
+          GALLERIES: ${{ steps.sources.outputs.galleries }}
         run: |
           cargo build --locked -p maui_cli
           export PATH="$PWD/target/debug:$PATH"
           export RUSTFLAGS="--remap-path-prefix=$HOME=/build --remap-path-prefix=$GITHUB_WORKSPACE=/maui"
-          node docs/scripts/build-material-ui.mjs
+          read -r -a selected <<< "${GALLERIES:?Missing gallery list}"
+          node docs/scripts/build-galleries.mjs "${selected[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.repository == 'maui-rs/maui' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
-          name: material-ui-gallery
-          path: maui/docs/dist/examples/material_ui/
+          name: component-galleries
+          path: maui/docs/dist/examples/
           if-no-files-found: error
           retention-days: 1
 
   deploy:
     needs: [build, gallery]
+    env:
+      GALLERIES: ${{ needs.gallery.outputs.galleries }}
     if: github.repository == 'maui-rs/maui' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -129,8 +155,8 @@ jobs:
           path: site
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: material-ui-gallery
-          path: site/examples/material_ui
+          name: component-galleries
+          path: site/examples
       - name: Publish static files to Caddy
         shell: bash
         env:
@@ -138,11 +164,20 @@ jobs:
           MAUI_DOCS_KNOWN_HOSTS: ${{ secrets.MAUI_DOCS_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
-          for file in index.html zh/index.html docs/index.html docs/zh/index.html pagefind/pagefind-entry.json demos/counter/index.html; do
+          for file in index.html zh/index.html docs/index.html docs/zh/index.html examples/index.html zh/examples/index.html pagefind/pagefind-entry.json demos/counter/index.html; do
             test -s "site/$file"
           done
-          for file in index.html maui.js maui_bg.wasm favicon.png; do
-            test -s "site/examples/material_ui/$file"
+          for gallery in material_ui liquid_ui; do
+            for landing in examples zh/examples; do
+              grep -Fq "src=\"/examples/$gallery\"" "site/$landing/index.html"
+            done
+          done
+          read -r -a selected <<< "${GALLERIES:?Missing gallery list}"
+          for gallery in "${selected[@]}"; do
+            for file in index.html maui.js maui_bg.wasm maui_bg.wasm.gz favicon.png; do
+              test -s "site/examples/$gallery/$file"
+            done
+            gzip -dc "site/examples/$gallery/maui_bg.wasm.gz" | cmp - "site/examples/$gallery/maui_bg.wasm"
           done
           umask 077
           keys=$(mktemp -d "$RUNNER_TEMP/maui-docs.XXXXXXXX")
@@ -151,19 +186,33 @@ jobs:
           printf '%s\n' "${MAUI_DOCS_KNOWN_HOSTS:?Missing SSH host key}" > "$keys/known_hosts"
           unset MAUI_DOCS_SSH_KEY MAUI_DOCS_KNOWN_HOSTS
           export RSYNC_RSH="ssh -F /dev/null -i $keys/key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$keys/known_hosts -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=15 -o ServerAliveInterval=20 -o ServerAliveCountMax=3"
-          # The docs key can write only the main site. Keep plugin paths reserved.
+          # Preserve the deployed Liquid UI build until its source is published.
+          exclusions=()
+          if [[ "$GALLERIES" == material_ui ]]; then
+            exclusions+=(--exclude=/examples/liquid_ui/)
+          fi
           rsync -rcz --delay-updates --delete-delay --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r \
+            "${exclusions[@]}" \
             --exclude=/plugins/ --exclude=/zh/plugins/ --exclude=/plugin-assets/ \
             --exclude=/plugin-search/ --exclude=/plugin-data/ site/ doc-bot@maui.rs:./
       - name: Verify the live site
         shell: bash
         run: |
-          for page in '' zh/ docs/ docs/zh/ demos/counter/ examples/material_ui/; do
+          for page in '' zh/ docs/ docs/zh/ examples/ zh/examples/ demos/counter/; do
             curl -fsS --retry 3 --max-time 20 "https://maui.rs/${page%/}" | cmp - "site/${page}index.html"
           done
-          for file in maui.js maui_bg.wasm favicon.png; do
-            curl -fsS --retry 3 --compressed --max-time 90 "https://maui.rs/examples/material_ui/$file" |
-              cmp - "site/examples/material_ui/$file"
+          for gallery in material_ui liquid_ui; do
+            curl -fsSI --retry 3 --max-time 20 -H "Accept-Encoding: gzip" "https://maui.rs/examples/$gallery/maui_bg.wasm" |
+              grep -i '^content-encoding: gzip'
+            if [[ "$gallery" == liquid_ui && "$GALLERIES" == material_ui ]]; then
+              curl -fsS --retry 3 --max-time 20 "https://maui.rs/examples/$gallery" >/dev/null
+              continue
+            fi
+            curl -fsS --retry 3 --max-time 20 "https://maui.rs/examples/$gallery" | cmp - "site/examples/$gallery/index.html"
+            for file in maui.js maui_bg.wasm favicon.png; do
+              curl -fsS --retry 3 --compressed --max-time 90 "https://maui.rs/examples/$gallery/$file" |
+                cmp - "site/examples/$gallery/$file"
+            done
           done
           redirect=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code} %{redirect_url}' \
             'https://www.maui.rs/docs/zh?from=www')

@@ -20,7 +20,12 @@ export function chapterSegment(id) {
   return id === `zh/${firstChapterId}` ? "zh" : id;
 }
 
+export function isGallery(id) {
+  return id === "examples" || id === "zh/examples";
+}
+
 export function chapterHref(id) {
+  if (isGallery(id)) return `/${id}`;
   const segment = chapterSegment(id);
   return segment ? `/docs/${segment}` : "/docs";
 }

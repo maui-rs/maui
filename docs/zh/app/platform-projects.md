@@ -71,6 +71,27 @@ assets = ["assets/logo.png", "assets/icon.svg"]
 
 文件路径相对于项目根目录。构建时资源会嵌入应用，使用 `maui::img("assets/logo.png")` 加载。嵌入字体后，调用文本系统的 `add_fonts` 注册字体。
 
+### 图片格式与 SVG 文字 {#image-formats}
+
+`maui` 默认支持 PNG、JPEG、GIF 和 WebP。为处理剪贴板图片，macOS 还支持 TIFF，Windows 还支持 BMP。SVG 路径和图标默认可用。渲染 SVG 的 `<text>` 元素或调用 `SvgRenderer::measure_text_width` 时，请启用 `svg-text`。普通界面文字无需额外配置。
+
+在应用现有的 `maui` 依赖中按需添加功能。例如，设置 `features = ["plugins", "image-tiff", "svg-text"]` 可在各平台读取 TIFF 和渲染 SVG 文字。也可运行 `maui build --release -F maui/image-tiff,maui/svg-text`，仅为本次构建启用这两项功能。
+
+扩展格式包括 `image-bmp`、`image-dds`、`image-exr`、`image-ff`（Farbfeld）、`image-hdr`、`image-ico`、`image-pnm`、`image-qoi`、`image-tga` 和 `image-tiff`。需要全部格式时可启用 `image-all`。
+
+### 发布构建 {#release-size}
+
+新建应用和插件示例在发布时启用 ThinLTO 链接优化并移除符号，调试构建保留符号。已有应用可将以下配置合并到工作区根目录的 `Cargo.toml`。
+
+```toml
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+```
+
+如果崩溃分析服务需要符号，构建前可设置 `strip = "none"` 和 `debug = "limited"`，并保存对应的调试信息。比较体积时，请使用相同平台和架构的发布产物。
+
 ## 窗口能力 {#capabilities}
 
 ```rust

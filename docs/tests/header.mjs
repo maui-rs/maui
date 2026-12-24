@@ -15,6 +15,11 @@ export function checkHeader(html, path, alternate, lang) {
   );
   const nav = html.match(/<nav class="primary"[^>]*>(.*?)<\/nav>/s)?.[1];
   assert.ok(nav, path);
+  const examples = lang === "zh" ? "/zh/examples" : "/examples";
+  assert.ok(nav.includes(`href="${examples}"`), path);
+  assert.doesNotMatch(html, /(?:href|src)="\/docs\/(?:zh\/)?examples\b/, path);
+  if (path === examples)
+    assert.ok(nav.includes(`href="${examples}" aria-current="page"`));
   assert.equal((nav.match(/class="nav-indicator"/g) ?? []).length, 1, path);
   assert.deepEqual(
     [...nav.matchAll(/class="nav-label"[^>]*>([^<]+)</g)].map((m) => m[1]),

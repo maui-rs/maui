@@ -74,6 +74,7 @@ test("README language switches use the repository home and Chinese file URLs", a
           assert.ok(
             (pathname.startsWith("/docs/" + locale) &&
               (file === zh || !pathname.startsWith("/docs/zh/"))) ||
+              pathname === "/" + locale + "examples/" ||
               (pathname === "/" + locale && hash === "#platforms"),
             file + " → " + href,
           );

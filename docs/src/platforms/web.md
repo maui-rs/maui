@@ -30,6 +30,12 @@ In a debug session, save your changes and press `r` or `R` in the terminal runni
 
 The preview listens on `http://127.0.0.1:8080` and picks a free port if 8080 is busy. Use `--web-port 9000` to pin the port and `--web-hostname` to choose a bind IP address.
 
+## Download size {#download-size}
+
+`maui build web --release` removes the Wasm function name table. Use a debug build for readable stack traces. Enable Brotli or gzip on the server for `.wasm` and `.js` files and compare the transferred bytes in the browser's network panel.
+
+By default MAUI tries WebGPU first and falls back to WebGL 2. If every browser you deploy to supports WebGPU, you can omit WebGL 2 and its shader translator. In the app's `maui_platform` dependency set `default-features = false` and keep `features = ["image", "wayland", "x11", "runtime_shaders"]` for the other targets. Add `"webgl"` to restore the fallback. Without it the app requires a working WebGPU adapter.
+
 ## Deploy to a subdirectory {#base-href}
 
 To deploy at the site root, upload the contents of `build/web/`. For a subdirectory, use the same path for preview and deployment.
