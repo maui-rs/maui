@@ -26,24 +26,36 @@ workspace = true
 test-assets = []
 canvas = []
 default = ["wayland", "x11", "image"]
-image = [
-    "dep:image", "image/bmp", "image/dds", "image/exr", "image/ff",
-    "image/gif", "image/hdr", "image/ico", "image/jpeg", "image/png",
-    "image/pnm", "image/qoi", "image/tga", "image/tiff",
-    "image/webp", "resvg/raster-images",
+# Keep common UI assets available without linking every decoder into each app.
+image = ["dep:image", "image/gif", "image/jpeg", "image/png", "image/webp", "resvg/raster-images"]
+image-bmp = ["image", "image/bmp"]
+image-dds = ["image", "image/dds"]
+image-exr = ["image", "image/exr"]
+image-ff = ["image", "image/ff"]
+image-hdr = ["image", "image/hdr"]
+image-ico = ["image", "image/ico"]
+image-pnm = ["image", "image/pnm"]
+image-qoi = ["image", "image/qoi"]
+image-tga = ["image", "image/tga"]
+image-tiff = ["image", "image/tiff"]
+image-all = [
+    "image-bmp", "image-dds", "image-exr", "image-ff", "image-hdr", "image-ico",
+    "image-pnm", "image-qoi", "image-tga", "image-tiff",
 ]
+# SVG paths and ordinary UI text do not need usvg's text shaping engine.
+svg-text = ["resvg/text"]
+proptest = ["dep:proptest", "dep:getrandom"]
 test-support = [
     "headless-renderer",
     "maui_bench_metrics?/test-support",
+    "maui_scheduler/test-support",
     "wayland",
     "x11",
     "proptest",
     "dep:env_logger",
-    "dep:futures-concurrency",
-    "dep:postage",
     "dep:web-time",
 ]
-bench-support = ["headless-renderer", "profiler", "dep:criterion", "dep:maui_bench_metrics"]
+bench-support = ["headless-renderer", "profiler", "dep:criterion", "dep:maui_bench_metrics", "dep:rand"]
 inspector = ["maui_macros/inspector"]
 # Tracks every entity handle so tests can assert nothing leaked. Also enabled
 # by setting `MAUI_LEAK_DETECTION` when building; see `build.rs`.
@@ -66,7 +78,6 @@ accesskit.workspace = true
 async-channel.workspace = true
 anyhow.workspace = true
 async-task.workspace = true
-backtrace.workspace = true
 bitflags.workspace = true
 
 maui_bench_metrics = { workspace = true, optional = true }
@@ -75,7 +86,6 @@ derive_more = { workspace = true, features = ["add", "add_assign", "mul", "mul_a
 env_logger = { workspace = true, optional = true }
 etagere.workspace = true
 futures.workspace = true
-futures-concurrency = { workspace = true, optional = true }
 maui_macros.workspace = true
 maui_plugin = { workspace = true, optional = true }
 hashlink.workspace = true
@@ -83,28 +93,23 @@ icu_segmenter.workspace = true
 image = { workspace = true, optional = true }
 inventory.workspace = true
 itertools.workspace = true
-jiff.workspace = true
 log.workspace = true
-num_cpus = "1.13"
 parking_lot.workspace = true
-postage = { workspace = true, features = ["blocking"], optional = true }
 proptest = { workspace = true, optional = true }
 profiling.workspace = true
-rand = { workspace = true, features = ["small_rng", "thread_rng"] }
+rand = { workspace = true, features = ["std_rng"], optional = true }
 raw-window-handle.workspace = true
 maui_scheduler.workspace = true
 resvg.workspace = true
 usvg.workspace = true
 schemars = { workspace = true, features = ["derive"] }
 scopeguard.workspace = true
-seahash = "4.1"
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 skrifa = { version = "0.50", default-features = false, features = ["std"] }
 slotmap.workspace = true
 smallvec.workspace = true
 stacksafe = { workspace = true, optional = true }
-strum.workspace = true
 maui_sum_tree.workspace = true
 taffy = { workspace = true, features = [
     "std",
@@ -118,7 +123,7 @@ unicode-segmentation.workspace = true
 maui_foundation = { workspace = true, features = ["collections", "diagnostics", "schema"] }
 hdrhistogram = { workspace = true, optional = true }
 lyon_path = "1.0.19"
-pin-project = "1.1.10"
+pin-project-lite = "0.2"
 spin.workspace = true
 tiny-skia-path = "0.12"
 url.workspace = true
@@ -126,27 +131,24 @@ uuid = { workspace = true, features = ["v4"] }
 web-time = { workspace = true, optional = true }
 
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
-getrandom = { version = "0.3.4", features = ["wasm_js"] }
+# proptest uses rand 0.10 and needs a browser entropy source.
+getrandom = { workspace = true, optional = true }
 uuid = { workspace = true, features = ["js"] }
-jiff = { workspace = true, features = ["js"] }
-
-# WASI Preview 1 pages use a single-threaded dispatcher.
-[target.'cfg(not(target_os = "wasi"))'.dependencies]
-image = { workspace = true, optional = true, features = ["rayon"] }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 async-channel = { workspace = true, features = ["std"] }
 async-lock.workspace = true
 blocking.workspace = true
+proptest = { workspace = true, optional = true, default-features = true }
 ureq.workspace = true
-
-pollster.workspace = true
 
 [target.'cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))'.dependencies]
 objc2-core-foundation.workspace = true
 objc2-core-video = { workspace = true, features = ["CVPixelBuffer"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# NSPasteboard can supply a TIFF without any PNG representation.
+image = { workspace = true, optional = true, features = ["tiff"] }
 log.workspace = true
 objc2 = { workspace = true, optional = true }
 objc2-metal = { version = "0.3", optional = true }
@@ -156,6 +158,8 @@ libc.workspace = true
 
 
 [target.'cfg(target_os = "windows")'.dependencies]
+# The Windows clipboard backend converts CF_DIB to a BMP byte stream.
+image = { workspace = true, optional = true, features = ["bmp"] }
 uds_windows = "1.2.1"
 windows = { workspace = true, features = [
     "Win32_System_Power",
@@ -166,30 +170,34 @@ windows = { workspace = true, features = [
 
 [dev-dependencies]
 tempfile = "3"
-backtrace.workspace = true
 env_logger.workspace = true
-futures-concurrency.workspace = true
-postage = { workspace = true, features = ["blocking"] }
 web-time.workspace = true
 maui_platform = { path = "../../platforms/maui_platform", default-features = false, features = ["wayland", "x11"] }
 lyon_extra = "1.1.0"
-rand = { workspace = true, default-features = true }
+rand = { workspace = true, features = ["thread_rng"] }
 static_assertions = "1.1"
 maui_scheduler = { workspace = true, features = ["test-support"] }
 
 [target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
-proptest.workspace = true
+proptest = { workspace = true, default-features = true }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 objc2.workspace = true
 
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dev-dependencies]
+getrandom.workspace = true
+# The examples use rand 0.9's thread-local generator.
+getrandom_03 = { package = "getrandom", version = "0.3.4", features = ["wasm_js"] }
+
 [target.'cfg(target_family = "wasm")'.dev-dependencies]
+proptest.workspace = true
 wasm-bindgen.workspace = true
 web-sys.workspace = true
 
 [package.metadata.cargo-shear]
 ignored = [
     "getrandom",
+    "getrandom_03",
     "objc2",
     "objc2-metal",
 ]

@@ -231,7 +231,10 @@ jobs:
       - name: Check single-threaded Wasm on the workspace toolchain
         run: |
           rustup target add wasm32-unknown-unknown
+          # Check the scheduler in isolation so other crates cannot mask missing Wasm support.
+          cargo check --locked -p maui_scheduler --target wasm32-unknown-unknown
           cargo check --locked -p maui_platform_web --no-default-features --target wasm32-unknown-unknown
+          cargo check --locked -p maui --features test-support,bench-support --target wasm32-unknown-unknown
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '24'

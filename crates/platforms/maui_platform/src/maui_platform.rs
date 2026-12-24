@@ -78,7 +78,6 @@ fn web_platform(multithreaded: bool, backend: WebBackendPreference) -> Rc<dyn Pl
 /// Call this before running the application in a wasm_bindgen entrypoint.
 #[cfg(all(target_family = "wasm", target_os = "unknown"))]
 pub fn web_init() {
-    console_error_panic_hook::set_once();
     maui_platform_web::init_logging();
 }
 

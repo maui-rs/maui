@@ -6,7 +6,6 @@ use crate::{
 use anyhow::{Context as _, anyhow};
 use block2::RcBlock;
 use core_foundation::{runloop::CFRunLoopRun, string::CFStringRef};
-use ctor::ctor;
 use dispatch2::DispatchQueue;
 use futures::channel::oneshot;
 use maui::{
@@ -49,28 +48,29 @@ use std::{
     rc::Rc,
     str,
     sync::{
-        Arc,
+        Arc, OnceLock,
         atomic::{AtomicBool, Ordering},
     },
 };
-use strum::IntoEnumIterator as _;
 
 const MAC_PLATFORM_IVAR: &CStr = c"platform";
-static mut APP_CLASS: *const AnyClass = ptr::null();
-static mut APP_DELEGATE_CLASS: *const AnyClass = ptr::null();
+struct ApplicationClasses {
+    app: &'static AnyClass,
+    delegate: &'static AnyClass,
+}
 
-#[ctor(unsafe)]
-unsafe fn build_classes() {
-    unsafe {
-        APP_CLASS = {
+fn application_classes() -> &'static ApplicationClasses {
+    static CLASSES: OnceLock<ApplicationClasses> = OnceLock::new();
+    // SAFETY: The ivars and selectors below match their Objective-C types.
+    // Each class is registered once and lives for the rest of the process.
+    CLASSES.get_or_init(|| unsafe {
+        let app = {
             let mut decl = ClassBuilder::new(c"MAUIApplication", class!(NSApplication))
                 .expect("failed to register MAUIApplication");
             decl.add_ivar::<*mut c_void>(MAC_PLATFORM_IVAR);
             decl.register()
-        }
-    };
-    unsafe {
-        APP_DELEGATE_CLASS = {
+        };
+        let delegate = {
             let mut decl = ClassBuilder::new(c"MAUIApplicationDelegate", class!(NSResponder))
                 .expect("failed to register MAUIApplicationDelegate");
             decl.add_ivar::<*mut c_void>(MAC_PLATFORM_IVAR);
@@ -156,8 +156,9 @@ unsafe fn build_classes() {
             );
 
             decl.register()
-        }
-    }
+        };
+        ApplicationClasses { app, delegate }
+    })
 }
 
 pub struct MacPlatform(Mutex<MacPlatformState>, MainThreadMarker);
@@ -274,6 +275,12 @@ fn native_activation_policy(policy: ActivationPolicy) -> NSApplicationActivation
 impl MacPlatform {
     pub fn new(headless: bool) -> Self {
         let marker = main_thread_marker().expect("Mac platform not created on main thread");
+        // Register the native classes on the main thread before AppKit can
+        // restore windows. Headless users need no startup registration.
+        if !headless {
+            application_classes();
+            crate::window::window_classes();
+        }
         let foreground_executor = ForegroundExecutor::new(Arc::new(AppleDispatcher::new()));
 
         let text_system = Arc::new(maui_platform_apple::AppleTextSystem::new());
@@ -343,7 +350,8 @@ impl MacPlatform {
                 application_menu.addItem(&menu_item);
 
                 if menu_config.name == "Window" {
-                    let app: *mut AnyObject = msg_send![APP_CLASS, sharedApplication];
+                    let app: *mut AnyObject =
+                        msg_send![application_classes().app, sharedApplication];
                     let _: () = msg_send![app, setWindowsMenu: &*menu];
                 }
             }
@@ -458,7 +466,8 @@ impl MacPlatform {
 
                     match menu_type {
                         SystemMenuType::Services => {
-                            let app: *mut AnyObject = msg_send![APP_CLASS, sharedApplication];
+                            let app: *mut AnyObject =
+                                msg_send![application_classes().app, sharedApplication];
                             let _: () = msg_send![app, setServicesMenu: &*item];
                         }
                     }
@@ -485,13 +494,10 @@ impl MacPlatform {
             return;
         }
 
-        // The shared application must be created through `APP_CLASS`, or `run`
-        // finds a plain `NSApplication` without the `platform` ivar; only the
-        // delegate lookup goes through the typed binding.
-        // SAFETY: APP_CLASS is registered during startup and `sharedApplication`
-        // returns a live NSApplication instance.
+        // SAFETY: Creating the shared application through MAUIApplication
+        // ensures it has the platform ivar used by run().
         let delegate = unsafe {
-            let app: *mut AnyObject = msg_send![APP_CLASS, sharedApplication];
+            let app: *mut AnyObject = msg_send![application_classes().app, sharedApplication];
             (*(app as *const NSApplication)).delegate()
         };
         if let Some(delegate) = delegate {
@@ -529,7 +535,7 @@ impl Platform for MacPlatform {
         }
 
         unsafe {
-            let app: *mut AnyObject = msg_send![APP_CLASS, sharedApplication];
+            let app: *mut AnyObject = msg_send![application_classes().app, sharedApplication];
             // An accessory app must not register in the Dock during launch, so its
             // policy has to precede the run loop. `Regular` is applied in
             // `did_finish_launching` instead: setting it this early leaves the menu
@@ -542,7 +548,7 @@ impl Platform for MacPlatform {
             if policy == ActivationPolicy::Accessory {
                 let _: Bool = msg_send![app, setActivationPolicy: native_activation_policy(policy)];
             }
-            let app_delegate: *mut AnyObject = msg_send![APP_DELEGATE_CLASS, new];
+            let app_delegate: *mut AnyObject = msg_send![application_classes().delegate, new];
             let _: () = msg_send![app, setDelegate: app_delegate];
 
             let self_ptr = self as *const Self as *mut c_void;
@@ -649,7 +655,7 @@ impl Platform for MacPlatform {
         drop(state);
         if should_apply {
             unsafe {
-                let app: *mut AnyObject = msg_send![APP_CLASS, sharedApplication];
+                let app: *mut AnyObject = msg_send![application_classes().app, sharedApplication];
                 let _: Bool = msg_send![app, setActivationPolicy: native_activation_policy(policy)];
             }
         }
@@ -774,7 +780,7 @@ impl Platform for MacPlatform {
 
     fn set_window_appearance(&self, appearance: Option<WindowAppearance>) {
         unsafe {
-            let app: *mut AnyObject = msg_send![APP_CLASS, sharedApplication];
+            let app: *mut AnyObject = msg_send![application_classes().app, sharedApplication];
             // `None` clears the override by setting a nil appearance, so the app
             // falls back to tracking the system-wide light/dark setting.
             let ns_appearance = appearance.and_then(|appearance| {
@@ -1165,7 +1171,7 @@ impl Platform for MacPlatform {
 
     fn install_menus(&self, menus: &[Menu], keymap: &Keymap) {
         unsafe {
-            let app: *mut AnyObject = msg_send![APP_CLASS, sharedApplication];
+            let app: *mut AnyObject = msg_send![application_classes().app, sharedApplication];
             let mut state = self.0.lock();
             let actions = &mut state.menu_actions;
             actions.replace(MenuSurface::Main);
@@ -1178,7 +1184,7 @@ impl Platform for MacPlatform {
 
     fn set_dock_menu(&self, menu: Vec<MenuItem>, keymap: &Keymap) {
         unsafe {
-            let app: *mut AnyObject = msg_send![APP_CLASS, sharedApplication];
+            let app: *mut AnyObject = msg_send![application_classes().app, sharedApplication];
             let mut state = self.0.lock();
             let actions = &mut state.menu_actions;
             actions.replace(MenuSurface::Dock);
@@ -1367,7 +1373,7 @@ extern "C-unwind" fn will_finish_launching(_this: &AnyObject, _: Sel, _: *mut An
 
 extern "C-unwind" fn did_finish_launching(this: &AnyObject, _: Sel, _: *mut AnyObject) {
     unsafe {
-        let app: *mut AnyObject = msg_send![APP_CLASS, sharedApplication];
+        let app: *mut AnyObject = msg_send![application_classes().app, sharedApplication];
         let policy = get_mac_platform(this).0.lock().activation_policy;
         let _: Bool = msg_send![app, setActivationPolicy: native_activation_policy(policy)];
 
@@ -1416,7 +1422,7 @@ extern "C-unwind" fn did_finish_launching(this: &AnyObject, _: Sel, _: *mut AnyO
 }
 
 /// `observer` must be the app delegate, whose class declares `onSystemSleep:`
-/// and `onSystemWake:` (see `build_classes`).
+/// and `onSystemWake:` (see `application_classes`).
 fn register_system_power_observers(observer: &AnyObject) {
     let center = NSWorkspace::sharedWorkspace().notificationCenter();
     // SAFETY: both selectors are declared on the delegate class with the
@@ -1732,6 +1738,17 @@ pub(crate) fn system_preferences() -> maui::SystemPreferences {
             ..maui::SystemPreferences::from_locale(locale)
         }
     }
+}
+
+#[test]
+fn application_classes_register_once_with_platform_storage() {
+    autoreleasepool(|_| {
+        let classes = application_classes();
+        assert!(std::ptr::eq(classes, application_classes()));
+        for class in [classes.app, classes.delegate] {
+            assert!(class.instance_variable(MAC_PLATFORM_IVAR).is_some());
+        }
+    });
 }
 
 #[cfg(test)]

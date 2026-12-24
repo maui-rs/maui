@@ -81,12 +81,14 @@ impl<T: Future> FutureExt for T {
     }
 }
 
-#[pin_project::pin_project]
-pub struct WithTimeout<T> {
-    #[pin]
-    future: T,
-    #[pin]
-    timer: Timer,
+pin_project_lite::pin_project! {
+    /// A future paired with the timeout set by [`FutureExt::with_timeout`].
+    pub struct WithTimeout<T> {
+        #[pin]
+        future: T,
+        #[pin]
+        timer: Timer,
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -227,6 +229,10 @@ mod tests {
 
     #[maui::test]
     async fn test_with_timeout(cx: &mut TestAppContext) {
+        // A pinned future that is ready on the deadline wins over the timer.
+        let ready = async { 42 }.with_timeout(Duration::ZERO, &cx.executor());
+        assert_eq!(ready.await.unwrap(), 42);
+
         Task::ready(())
             .with_timeout(Duration::from_secs(1), &cx.executor())
             .await

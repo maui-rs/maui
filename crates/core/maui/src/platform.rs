@@ -94,14 +94,12 @@ use maui_scheduler::Instant;
 pub use maui_scheduler::{RunnableMeta, WorkerJob, WorkerMode};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use schemars::JsonSchema;
-use seahash::SeaHasher;
 use serde::{Deserialize, Serialize};
 #[cfg(target_os = "windows")]
 use smallvec::SmallVec;
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::hash_map::Entry;
-use std::hash::{Hash, Hasher};
 use std::ops;
 use std::time::Duration;
 use std::{
@@ -112,7 +110,6 @@ use std::{
     rc::Rc,
     sync::Arc,
 };
-use strum::EnumIter;
 use uuid::Uuid;
 
 pub use app_menu::*;
@@ -3615,11 +3612,29 @@ impl From<&str> for PromptButton {
     }
 }
 
-/// The style of the cursor (pointer)
-#[derive(
-    Copy, Clone, Default, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema, EnumIter,
-)]
-pub enum CursorStyle {
+// The native cursor lookup must cover every style in declaration order.
+macro_rules! cursor_styles {
+    ($($(#[$attr:meta])* $style:ident,)+) => {
+        /// The style of the cursor (pointer).
+        #[derive(Copy, Clone, Default, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+        pub enum CursorStyle {
+            $($(#[$attr])* $style,)+
+        }
+
+        impl CursorStyle {
+            /// Iterates all cursor styles in declaration order.
+            pub fn iter() -> CursorStyleIter {
+                const STYLES: &[CursorStyle] = &[$(CursorStyle::$style,)+];
+                STYLES.iter().copied()
+            }
+        }
+    };
+}
+
+/// Iterator over all cursor styles.
+pub type CursorStyleIter = std::iter::Copied<std::slice::Iter<'static, CursorStyle>>;
+
+cursor_styles! {
     /// The default cursor
     #[default]
     Arrow,
@@ -3703,6 +3718,15 @@ pub enum CursorStyle {
     /// A cursor indicating that the operation will result in a context menu
     /// corresponds to the CSS cursor value `context-menu`
     ContextualMenu,
+}
+
+#[test]
+fn cursor_styles_iterate_in_declaration_order() {
+    let mut styles: CursorStyleIter = CursorStyle::iter();
+    assert_eq!(styles.next(), Some(CursorStyle::default()));
+    assert_eq!(styles.next(), Some(CursorStyle::IBeam));
+    assert_eq!(styles.next_back(), Some(CursorStyle::ContextualMenu));
+    assert!(styles.any(|style| style == CursorStyle::PointingHand));
 }
 
 /// A clipboard item that should be copied to the clipboard
@@ -3931,9 +3955,7 @@ impl ClipboardString {
     #[cfg_attr(maui_desktop_unix, allow(dead_code))]
     /// Compute a hash of the given text for clipboard change detection.
     pub fn text_hash(text: &str) -> u64 {
-        let mut hasher = SeaHasher::new();
-        text.hash(&mut hasher);
-        hasher.finish()
+        crate::hash(&text)
     }
 }
 

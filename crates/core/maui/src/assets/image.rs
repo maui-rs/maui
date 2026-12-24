@@ -263,12 +263,18 @@ mod image_tests {
 
     #[test]
     fn test_oversized_header_is_rejected_before_decoding() {
-        // The PNM has no pixel data and the GIF has one 1x1 frame, so only the check of the
-        // header against the real limits can produce this error.
+        // A 12000x12000 RGBA PNG needs 576 MB. Only the header and the start
+        // of IDAT are present, so a decoder must reject it before reading pixels.
+        let header = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\x2e\xe0\0\0\x2e\xe0\
+                       \x08\x06\0\0\0\x51\x45\x8c\xf1\0\0\0\x01IDAT";
+        let png = Image::from_bytes(ImageFormat::PNG, header.to_vec());
+        assert_too_large(png.to_image_data(svg_renderer()));
 
-        // 12000x12000 needs 576 MB as RGBA, which is over the limit for still images.
-        let pnm = Image::from_bytes(ImageFormat::PNM, b"P5\n12000 12000\n255\n".to_vec());
-        assert_too_large(pnm.to_image_data(svg_renderer()));
+        #[cfg(feature = "image-pnm")]
+        {
+            let pnm = Image::from_bytes(ImageFormat::PNM, b"P5\n12000 12000\n255\n".to_vec());
+            assert_too_large(pnm.to_image_data(svg_renderer()));
+        }
 
         // 6000x6000 needs 144 MB, which is over the limit for animation frames.
         let gif = Image::from_bytes(ImageFormat::GIF, gif_with_canvas(6000, 6000));

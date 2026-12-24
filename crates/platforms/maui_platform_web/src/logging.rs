@@ -1,4 +1,5 @@
 use log::{Level, Log, Metadata, Record};
+use std::{panic, sync::Once};
 
 struct ConsoleLogger;
 
@@ -31,15 +32,23 @@ impl Log for ConsoleLogger {
     fn flush(&self) {}
 }
 
+/// Install browser logging once, preserving any panic hook set by the application.
 pub fn init_logging() {
-    // Without this hook, panics abort with an opaque "unreachable executed"
-    // in the browser console instead of a message and backtrace.
-    console_error_panic_hook::set_once();
+    static INIT: Once = Once::new();
+    INIT.call_once(|| {
+        let previous = panic::take_hook();
+        panic::set_hook(Box::new(move |info| {
+            // Capture the browser stack before Wasm aborts with an opaque trap.
+            web_sys::console::error_1(&js_sys::Error::new(&info.to_string()));
+            previous(info);
+        }));
 
-    log::set_logger(&ConsoleLogger).ok();
-    log::set_max_level(if cfg!(debug_assertions) {
-        log::LevelFilter::Debug
-    } else {
-        log::LevelFilter::Info
+        if log::set_logger(&ConsoleLogger).is_ok() {
+            log::set_max_level(if cfg!(debug_assertions) {
+                log::LevelFilter::Debug
+            } else {
+                log::LevelFilter::Info
+            });
+        }
     });
 }

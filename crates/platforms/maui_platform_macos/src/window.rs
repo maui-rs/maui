@@ -24,7 +24,6 @@ use core_foundation::base::{CFRelease, CFTypeRef};
 use core_foundation_sys::base::CFEqual;
 use core_foundation_sys::number::{CFBooleanGetValue, CFBooleanRef};
 use core_graphics::display::CGDirectDisplayID;
-use ctor::ctor;
 use futures::channel::oneshot;
 use maui_foundation::ResultExt;
 use maui_platform_apple::display_link::DisplayLinkFrames;
@@ -69,7 +68,7 @@ use std::{
     ptr::{self, NonNull},
     rc::{Rc, Weak},
     sync::{
-        Arc, Once,
+        Arc, Once, OnceLock,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
@@ -81,12 +80,14 @@ const WINDOW_STATE_IVAR: &CStr = c"windowState";
 
 static RESTORES_WORKSPACE_AT_LAUNCH_DEFAULT: Once = Once::new();
 
-static mut WINDOW_CLASS: *const AnyClass = ptr::null();
-static mut PANEL_CLASS: *const AnyClass = ptr::null();
-static mut VIEW_CLASS: *const AnyClass = ptr::null();
-static mut BLURRED_VIEW_CLASS: *const AnyClass = ptr::null();
-static mut WINDOW_STATE_ARCHIVER_DELEGATE_CLASS: *const AnyClass = ptr::null();
-static mut WINDOW_STATE_UNARCHIVER_CLASS: *const AnyClass = ptr::null();
+pub(super) struct WindowClasses {
+    window: &'static AnyClass,
+    panel: &'static AnyClass,
+    pub(super) view: &'static AnyClass,
+    blurred_view: &'static AnyClass,
+    archiver_delegate: &'static AnyClass,
+    unarchiver: &'static AnyClass,
+}
 
 // WindowLevel const value ref: https://docs.rs/core-graphics2/0.4.1/src/core_graphics2/window_level.rs.html
 #[allow(non_upper_case_globals)]
@@ -102,12 +103,14 @@ pub(crate) enum UserTabbingPreference {
     InFullScreen,
 }
 
-#[ctor(unsafe)]
-unsafe fn build_classes() {
-    unsafe {
-        WINDOW_CLASS = build_window_class(c"MAUIWindow", class!(NSWindow));
-        PANEL_CLASS = build_window_class(c"MAUIPanel", class!(NSPanel));
-        VIEW_CLASS = {
+pub(super) fn window_classes() -> &'static WindowClasses {
+    static CLASSES: OnceLock<WindowClasses> = OnceLock::new();
+    // SAFETY: All callbacks use the ABI of their registered selectors.
+    // Only publish the classes after registering all methods and ivars.
+    CLASSES.get_or_init(|| unsafe {
+        let window = build_window_class(c"MAUIWindow", class!(NSWindow));
+        let panel = build_window_class(c"MAUIPanel", class!(NSPanel));
+        let view = {
             let mut decl = ClassBuilder::new(c"MAUIView", class!(NSView)).unwrap();
             decl.add_ivar::<*mut c_void>(WINDOW_STATE_IVAR);
             decl.add_method(sel!(dealloc), dealloc_view as extern "C" fn(_, Sel));
@@ -281,7 +284,7 @@ unsafe fn build_classes() {
             crate::quick_look::add_view_methods(&mut decl);
             decl.register()
         };
-        BLURRED_VIEW_CLASS = {
+        let blurred_view = {
             let mut decl = ClassBuilder::new(c"BlurredView", class!(NSVisualEffectView)).unwrap();
             decl.add_method(
                 sel!(initWithFrame:),
@@ -293,7 +296,7 @@ unsafe fn build_classes() {
             );
             decl.register()
         };
-        WINDOW_STATE_ARCHIVER_DELEGATE_CLASS = {
+        let archiver_delegate = {
             let mut decl =
                 ClassBuilder::new(c"MAUIWindowStateArchiverDelegate", class!(NSObject)).unwrap();
             decl.add_method(
@@ -303,7 +306,7 @@ unsafe fn build_classes() {
             );
             decl.register()
         };
-        WINDOW_STATE_UNARCHIVER_CLASS = {
+        let unarchiver = {
             let mut decl =
                 ClassBuilder::new(c"MAUIWindowStateKeyedUnarchiver", class!(NSKeyedUnarchiver))
                     .unwrap();
@@ -314,7 +317,15 @@ unsafe fn build_classes() {
             );
             decl.register()
         };
-    }
+        WindowClasses {
+            window,
+            panel,
+            view,
+            blurred_view,
+            archiver_delegate,
+            unarchiver,
+        }
+    })
 }
 
 // NSKeyedArchiverDelegate callback that skips objects which don't adopt `NSSecureCoding`
@@ -418,7 +429,7 @@ pub(crate) unsafe fn set_active_window_cursor_style(style: CursorStyle) {
     }
 }
 
-unsafe fn build_window_class(name: &CStr, superclass: &AnyClass) -> *const AnyClass {
+unsafe fn build_window_class(name: &CStr, superclass: &AnyClass) -> &'static AnyClass {
     unsafe {
         let mut decl = ClassBuilder::new(name, superclass).unwrap();
         decl.add_ivar::<*mut c_void>(WINDOW_STATE_IVAR);
@@ -1081,16 +1092,16 @@ impl MacWindow {
 
             let native_window: *mut AnyObject = match kind {
                 WindowKind::Normal => {
-                    msg_send![WINDOW_CLASS, alloc]
+                    msg_send![window_classes().window, alloc]
                 }
                 // `AnchoredPopup` is rejected in `MacPlatform::open_window`, grouped here only
                 // for exhaustiveness.
                 WindowKind::PopUp | WindowKind::AnchoredPopup(_) => {
                     style_mask |= NSWindowStyleMask::NonactivatingPanel;
-                    msg_send![PANEL_CLASS, alloc]
+                    msg_send![window_classes().panel, alloc]
                 }
                 WindowKind::Floating | WindowKind::Dialog => {
-                    msg_send![PANEL_CLASS, alloc]
+                    msg_send![window_classes().panel, alloc]
                 }
             };
 
@@ -1162,7 +1173,7 @@ impl MacWindow {
             ];
 
             let content_view: *mut AnyObject = msg_send![native_window, contentView];
-            let native_view: *mut AnyObject = msg_send![VIEW_CLASS, alloc];
+            let native_view: *mut AnyObject = msg_send![window_classes().view, alloc];
             let content_bounds: NSRect = msg_send![content_view, bounds];
             let native_view: *mut AnyObject = msg_send![native_view, initWithFrame: content_bounds];
             assert!(!native_view.is_null());
@@ -1469,7 +1480,7 @@ impl MacWindow {
             let mut window_handles = Vec::new();
             for i in 0..count {
                 let window: *mut AnyObject = msg_send![windows, objectAtIndex:i];
-                if msg_send![window, isKindOfClass: WINDOW_CLASS] {
+                if msg_send![window, isKindOfClass: window_classes().window] {
                     let handle = get_window_state(&*window).lock().handle;
                     window_handles.push(handle);
                 }
@@ -1770,7 +1781,7 @@ impl PlatformWindow for MacWindow {
                 log::warn!("failed to create an archiver for the native window state");
                 return None;
             }
-            let delegate: *mut AnyObject = msg_send![WINDOW_STATE_ARCHIVER_DELEGATE_CLASS, new];
+            let delegate: *mut AnyObject = msg_send![window_classes().archiver_delegate, new];
             let _: () = msg_send![archiver, setDelegate: delegate];
             let _: () = msg_send![native_window, encodeRestorableStateWithCoder: archiver];
             let _: () = msg_send![archiver, finishEncoding];
@@ -1845,7 +1856,7 @@ impl PlatformWindow for MacWindow {
                 });
             }
 
-            let unarchiver: *mut AnyObject = msg_send![WINDOW_STATE_UNARCHIVER_CLASS, alloc];
+            let unarchiver: *mut AnyObject = msg_send![window_classes().unarchiver, alloc];
             let mut error: *mut AnyObject = ptr::null_mut::<AnyObject>();
             let unarchiver: *mut AnyObject =
                 msg_send![unarchiver, initForReadingFromData: data, error: &mut error];
@@ -2100,7 +2111,7 @@ impl PlatformWindow for MacWindow {
             } else if this.blurred_view.is_none() {
                 let content_view: *mut AnyObject = msg_send![this.native_window, contentView];
                 let frame: NSRect = msg_send![content_view, bounds];
-                let blur_view: *mut AnyObject = msg_send![BLURRED_VIEW_CLASS, alloc];
+                let blur_view: *mut AnyObject = msg_send![window_classes().blurred_view, alloc];
                 let blur_view: *mut AnyObject = msg_send![blur_view, initWithFrame: frame];
                 let _: () = msg_send![blur_view, setAutoresizingMask: NSAutoresizingMaskOptions::ViewWidthSizable
                         | NSAutoresizingMaskOptions::ViewHeightSizable];
@@ -2325,7 +2336,7 @@ impl PlatformWindow for MacWindow {
             let mut result = Vec::new();
             for i in 0..count {
                 let window: *mut AnyObject = msg_send![windows, objectAtIndex:i];
-                if msg_send![window, isKindOfClass: WINDOW_CLASS] {
+                if msg_send![window, isKindOfClass: window_classes().window] {
                     let handle = get_window_state(&*window).lock().handle;
                     let title: *mut AnyObject = msg_send![window, title];
                     let title = SharedString::from(title.to_str().to_string());
@@ -2865,8 +2876,8 @@ fn current_capslock() -> Capslock {
 
 unsafe fn is_maui_window(window: *mut AnyObject) -> bool {
     unsafe {
-        msg_send![window, isKindOfClass: WINDOW_CLASS]
-            || msg_send![window, isKindOfClass: PANEL_CLASS]
+        msg_send![window, isKindOfClass: window_classes().window]
+            || msg_send![window, isKindOfClass: window_classes().panel]
     }
 }
 
@@ -4346,7 +4357,7 @@ extern "C" fn dragging_session_ended(
     operation: NSDragOperation,
 ) {
     log::debug!("dragging_session_ended operation={}", operation.bits());
-    // SAFETY: AppKit invokes this selector on the MAUIWindow instance registered in build_classes,
+    // SAFETY: AppKit invokes this selector on the MAUIWindow instance registered in window_classes,
     // which always has WINDOW_STATE_IVAR initialized to the owning MacWindowState.
     let window_state = unsafe { get_window_state(this) };
     {

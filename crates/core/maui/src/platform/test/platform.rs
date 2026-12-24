@@ -95,6 +95,7 @@ pub(crate) struct TestPrompts {
 }
 
 impl TestPlatform {
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn simulate_text_scale(&self, value: f32) {
         let value = if value.is_finite() && value > 0. {
             value

@@ -26,6 +26,9 @@ test-support = []
 anyhow.workspace = true
 criterion.workspace = true
 
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+criterion = { workspace = true, features = ["rayon"] }
+
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 

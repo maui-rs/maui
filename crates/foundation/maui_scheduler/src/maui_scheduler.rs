@@ -10,18 +10,20 @@ mod worker;
 pub use worker::*;
 mod clock;
 mod executor;
+#[cfg(any(test, feature = "test-support"))]
 mod test_scheduler;
 #[cfg(test)]
 mod tests;
 
 pub use clock::*;
 pub use executor::*;
+#[cfg(any(test, feature = "test-support"))]
 pub use test_scheduler::*;
 
 static TEST_SCHEDULER_CREATED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
-/// Whether this process has created a [`TestScheduler`].
+/// Whether this process has created a `TestScheduler`.
 ///
 /// Test harnesses create one before the test body runs, and applications never
 /// do. Code with no executor at hand, such as expensive data-structure invariant
@@ -122,29 +124,45 @@ impl RunnableMeta {
     }
 }
 
+/// Run a future to completion on the calling native thread.
+///
+/// Each call has its own wake signal, so a nested wait cannot consume the
+/// outer future's wakeup. This does not drive a UI event loop.
+#[cfg(not(target_family = "wasm"))]
+pub fn block_on<F: std::future::IntoFuture>(future: F) -> F::Output {
+    park_future(std::pin::pin!(future.into_future()), None, || ())
+        .expect("an unbounded wait cannot time out")
+}
+
 /// Wait for a future on a native thread. The host supplies the timer resolution
 /// guard for timed waits (e.g. Windows). Ready futures never acquire a guard.
 #[cfg(not(target_family = "wasm"))]
 pub fn park_until_ready<G>(
-    mut future: Pin<&mut dyn Future<Output = ()>>,
+    future: Pin<&mut dyn Future<Output = ()>>,
     timeout: Option<Duration>,
     timer_resolution: impl Fn() -> G,
 ) -> bool {
+    park_future(future, timeout, timer_resolution).is_some()
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn park_future<F: Future + ?Sized, G>(
+    mut future: Pin<&mut F>,
+    timeout: Option<Duration>,
+    timer_resolution: impl Fn() -> G,
+) -> Option<F::Output> {
     let deadline = timeout.and_then(|duration| Instant::now().checked_add(duration));
     let parker = parking::Parker::new();
-    let unparker = parker.unparker();
-    let waker = waker_fn::waker_fn(move || {
-        unparker.unpark();
-    });
+    let waker = std::task::Waker::from(parker.unparker());
     let mut cx = Context::from_waker(&waker);
     loop {
-        if future.as_mut().poll(&mut cx).is_ready() {
-            return true;
+        if let Poll::Ready(output) = future.as_mut().poll(&mut cx) {
+            return Some(output);
         }
         if let Some(deadline) = deadline {
             let _guard = timer_resolution();
             if !parker.park_deadline(deadline) && deadline <= Instant::now() {
-                return false;
+                return None;
             }
         } else {
             parker.park();
@@ -205,8 +223,22 @@ pub trait Scheduler: Send + Sync {
         f: DedicatedJob,
     ) -> Task<Box<dyn Any + Send + Sync>>;
 
+    #[cfg(any(test, feature = "test-support"))]
     fn as_test(&self) -> Option<&TestScheduler> {
         None
+    }
+}
+
+impl dyn Scheduler {
+    fn is_test(&self) -> bool {
+        #[cfg(any(test, feature = "test-support"))]
+        {
+            self.as_test().is_some()
+        }
+        #[cfg(not(any(test, feature = "test-support")))]
+        {
+            false
+        }
     }
 }
 
@@ -255,9 +287,15 @@ where
                 delivery.deliver(executor.spawn(async move { f(local).await }));
                 return;
             }
-            let (runnable_sender, runnable_receiver) = flume::unbounded::<Runnable<RunnableMeta>>();
+            // All work in this session shares one priority to preserve FIFO order.
+            // Only the dedicated worker may block waiting for its next poll.
+            let (runnable_sender, mut runnable_receiver) = queue::PriorityQueueReceiver::new();
             let dispatch = move |runnable: Runnable<RunnableMeta>, _policy: LocalDispatch| {
-                let _ = runnable_sender.send(runnable);
+                if cfg!(all(target_family = "wasm", feature = "wasm-threads")) {
+                    let _ = runnable_sender.spin_send(Priority::Medium, runnable);
+                } else {
+                    let _ = runnable_sender.send(Priority::Medium, runnable);
+                }
             };
             let executor = LocalExecutor::new(session_id, scheduler, dispatch);
             let root_task = executor.spawn(f(executor.clone()));
@@ -269,7 +307,7 @@ where
             // recv loop exits once all of those are gone.
             drop(executor);
 
-            while let Ok(runnable) = runnable_receiver.recv() {
+            while let Ok(runnable) = runnable_receiver.pop() {
                 runnable.run();
             }
         }),

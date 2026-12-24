@@ -23,13 +23,29 @@ heapless.workspace = true
 rayon = { workspace = true, optional = true }
 proptest = { workspace = true, optional = true }
 
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+proptest = { workspace = true, optional = true, default-features = true }
+
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+getrandom = { workspace = true, optional = true }
+
 [dev-dependencies]
 rayon.workspace = true
 log.workspace = true
 env_logger.workspace = true
-rand.workspace = true
+rand = { workspace = true, features = ["std_rng"] }
 proptest.workspace = true
+
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
+proptest = { workspace = true, default-features = true }
+
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dev-dependencies]
+getrandom.workspace = true
 
 [features]
 parallel = ["dep:rayon"]
+proptest = ["dep:proptest", "dep:getrandom"]
 test-support = ["proptest"]
+
+[package.metadata.cargo-shear]
+ignored = ["getrandom"]

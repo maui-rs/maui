@@ -44,7 +44,7 @@ fn test_foreground_executor_spawn() {
 #[test]
 fn idle_polls_stay_on_the_custom_destination() {
     let scheduler = Arc::new(TestScheduler::new(TestSchedulerConfig::default()));
-    let (sender, queue) = flume::unbounded();
+    let (sender, queue) = std::sync::mpsc::channel();
     let executor = LocalExecutor::new(
         scheduler.allocate_session_id(),
         scheduler.clone(),
@@ -88,7 +88,7 @@ fn queued_idle_work_does_not_keep_the_scheduler_alive() {
 fn test_send_local_executor_worker_submission_and_wakeup() {
     let scheduler = Arc::new(TestScheduler::new(TestSchedulerConfig::default()));
     let dispatch_thread = std::thread::current().id();
-    let (runnable_sender, runnable_receiver) = flume::unbounded();
+    let (runnable_sender, runnable_receiver) = std::sync::mpsc::channel();
     let executor = LocalExecutor::new(SessionId::new(0), scheduler, move |runnable, policy| {
         assert_eq!(policy, LocalDispatch::Normal);
         runnable_sender
@@ -96,8 +96,8 @@ fn test_send_local_executor_worker_submission_and_wakeup() {
             .expect("dispatch receiver dropped");
     });
     let executor = Arc::new(executor.to_send());
-    let (waker_sender, waker_receiver) = flume::bounded::<Waker>(1);
-    let (result_sender, result_receiver) = flume::bounded(1);
+    let (waker_sender, waker_receiver) = std::sync::mpsc::sync_channel::<Waker>(1);
+    let (result_sender, result_receiver) = std::sync::mpsc::sync_channel(1);
     let timeout = Duration::from_secs(5);
 
     let worker = std::thread::spawn({
@@ -208,6 +208,23 @@ fn test_dedicated_executor_spawn() {
         let task = dedicated.spawn(async move { 42 });
         assert_eq!(task.await, 42);
     });
+}
+
+#[test]
+fn dropping_dedicated_executor_releases_queued_tasks() {
+    let scheduler = Arc::new(TestScheduler::new(TestSchedulerConfig::default()));
+    let dedicated = scheduler.background().dedicated().executor();
+    let (sender, mut receiver) = oneshot::channel::<()>();
+    dedicated
+        .spawn(async move { sender.send(()).unwrap() })
+        .detach();
+
+    drop(dedicated);
+    scheduler.run();
+
+    // A successful receive means the task ran, and an empty channel means
+    // the cancelled future is still retained by the queue.
+    assert!(receiver.try_recv().is_err());
 }
 
 #[test]
@@ -1280,6 +1297,38 @@ fn failed_worker_launch_recovers_pending_tasks_once() {
         assert_eq!(recovered.load(SeqCst), 1);
         assert!(tx.send(Priority::High, 7).is_err());
     }
+}
+
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn native_block_on_supports_nested_waits_and_cross_thread_wakes() {
+    struct Deferred(u32);
+    impl std::future::IntoFuture for Deferred {
+        type Output = u32;
+        type IntoFuture = future::Ready<u32>;
+
+        fn into_future(self) -> Self::IntoFuture {
+            future::ready(self.0)
+        }
+    }
+
+    let (tx, rx) = std::sync::mpsc::channel::<Waker>();
+    let worker = std::thread::spawn(move || rx.recv().unwrap().wake());
+    let mut first = true;
+    let result = crate::block_on(async {
+        future::poll_fn(|cx| {
+            if std::mem::take(&mut first) {
+                tx.send(cx.waker().clone()).unwrap();
+                assert_eq!(crate::block_on(Deferred(7)), 7);
+                Poll::Pending
+            } else {
+                Poll::Ready(42)
+            }
+        })
+        .await
+    });
+    worker.join().unwrap();
+    assert_eq!(result, 42);
 }
 
 #[cfg(not(target_family = "wasm"))]

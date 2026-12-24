@@ -39,6 +39,7 @@ use super::journal::{
 pub struct HangDetector {
     collector: ForegroundJournalCollector,
     /// The executor whose scheduler's clock timestamps the journal.
+    #[cfg(not(target_family = "wasm"))]
     executor: maui_scheduler::BackgroundExecutor,
     sealer: IntervalSealer,
     threshold: Duration,
@@ -192,6 +193,7 @@ impl HangDetector {
         Self {
             collector: journal.collector(),
             sealer: IntervalSealer::new(journal.executor().now()),
+            #[cfg(not(target_family = "wasm"))]
             executor: journal.executor(),
             threshold,
             frame_budget,
@@ -212,6 +214,7 @@ impl HangDetector {
 
     /// The current time on the clock the observed journal is timestamped
     /// with.
+    #[cfg(not(target_family = "wasm"))]
     pub(crate) fn now(&self) -> Instant {
         self.executor.now()
     }

@@ -356,9 +356,15 @@ impl WgpuContext {
         preference: WebBackendPreference,
     ) -> anyhow::Result<PreparedWebGraphics> {
         let backends = match preference {
-            WebBackendPreference::Auto => wgpu::Backends::BROWSER_WEBGPU | wgpu::Backends::GL,
+            WebBackendPreference::Auto => wgpu::Instance::enabled_backend_features(),
             WebBackendPreference::WebGpu => wgpu::Backends::BROWSER_WEBGPU,
-            WebBackendPreference::WebGl => wgpu::Backends::GL,
+            WebBackendPreference::WebGl => {
+                anyhow::ensure!(
+                    wgpu::Instance::enabled_backend_features().contains(wgpu::Backends::GL),
+                    "WebGL2 is disabled. Enable the webgl feature to request this backend."
+                );
+                wgpu::Backends::GL
+            }
         };
         let descriptor = wgpu::InstanceDescriptor {
             backends,

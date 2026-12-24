@@ -693,6 +693,100 @@ fn main() {
     );
 }
 
+// Check a real app in isolation. Workspace tests deliberately enable extra
+// decoders and renderers through dev-dependencies.
+#[test]
+fn generated_app_links_only_the_selected_readers_and_browser_backends() {
+    let tmp = tempfile::tempdir().unwrap();
+    ok(tmp.path(), &["new", "counter"]);
+    let app = offline_app(tmp.path(), "counter");
+    let tree = |target: &str| {
+        let output = Command::new(env!("CARGO"))
+            .current_dir(&app)
+            .args([
+                "tree",
+                "--offline",
+                "--target",
+                target,
+                "--prefix",
+                "none",
+                "--edges",
+                "normal,no-proc-macro",
+                "--format",
+                "{p}|{f}",
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let enabled = |tree: &str, package: &str, feature: &str| {
+        tree.lines().any(|line| {
+            line.split_once('|').is_some_and(|(id, features)| {
+                id.split_whitespace().next() == Some(package)
+                    && features
+                        .trim_end_matches(" (*)")
+                        .split(',')
+                        .any(|f| f == feature)
+            })
+        })
+    };
+    let web = "wasm32-unknown-unknown";
+    for target in [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-tvos",
+        "aarch64-apple-watchos",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu",
+        "x86_64-unknown-freebsd",
+        "aarch64-linux-android",
+        "aarch64-unknown-linux-ohos",
+        "wasm32-wasip1",
+        web,
+    ] {
+        let graph = tree(target);
+        for format in ["png", "jpeg", "gif", "webp"] {
+            assert!(enabled(&graph, "image", format), "{target}: {format}");
+        }
+        for format in ["dds", "exr", "ff", "hdr", "ico", "pnm", "qoi", "tga"] {
+            assert!(!enabled(&graph, "image", format), "{target}: {format}");
+        }
+        assert_eq!(
+            enabled(&graph, "image", "bmp"),
+            target.contains("windows"),
+            "{target}"
+        );
+        assert_eq!(
+            enabled(&graph, "image", "tiff"),
+            target.ends_with("darwin"),
+            "{target}"
+        );
+        assert!(!enabled(&graph, "usvg", "text"), "{target}");
+        assert_eq!(enabled(&graph, "wgpu", "webgl"), target == web, "{target}");
+        assert_eq!(enabled(&graph, "wgpu", "webgpu"), target == web, "{target}");
+    }
+
+    let path = app.join("Cargo.toml");
+    let mut manifest = fs::read_to_string(&path)
+        .unwrap()
+        .parse::<toml::Table>()
+        .unwrap();
+    let platform = manifest["dependencies"]["maui_platform"]
+        .as_table_mut()
+        .unwrap();
+    platform.insert("default-features".into(), false.into());
+    fs::write(path, toml::to_string(&manifest).unwrap()).unwrap();
+    let lean = tree(web);
+    assert!(enabled(&lean, "wgpu", "webgpu"));
+    assert!(!enabled(&lean, "wgpu", "webgl"));
+    assert!(!lean.lines().any(|line| line.starts_with("naga ")));
+}
+
 #[test]
 fn app_builds_only_selected_hosts() {
     let tmp = tempfile::tempdir().unwrap();

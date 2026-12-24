@@ -36,7 +36,6 @@ block2.workspace = true
 core-foundation.workspace = true
 core-foundation-sys.workspace = true
 core-graphics.workspace = true
-ctor.workspace = true
 dispatch2 = { workspace = true, features = ["block2", "objc2"] }
 foreign-types.workspace = true
 futures.workspace = true
@@ -59,7 +58,6 @@ maui_scheduler.workspace = true
 semver.workspace = true
 serde_json.workspace = true
 smallvec.workspace = true
-strum.workspace = true
 uuid.workspace = true
 
 # The macOS test-only window implementation depends on test-only APIs from both

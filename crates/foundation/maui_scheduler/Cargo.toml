@@ -19,20 +19,23 @@ workspace = true
 path = "src/maui_scheduler.rs"
 
 [features]
-test-support = []
+test-support = ["dep:backtrace", "rand/std_rng"]
 # A shared-memory Web build must never park the browser thread.
-wasm-threads = ["flume/spin"]
+wasm-threads = []
 
 [dependencies]
+async-channel.workspace = true
 async-task.workspace = true
-backtrace.workspace = true
-flume.workspace = true
+backtrace = { workspace = true, optional = true }
 futures.workspace = true
 parking_lot.workspace = true
 rand = { workspace = true, features = ["small_rng"] }
 web-time.workspace = true
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
-parking = "2.0.0"
-waker-fn = "1.2.0"
+parking = "2.2"
 blocking.workspace = true
+
+[dev-dependencies]
+backtrace.workspace = true
+rand = { workspace = true, features = ["std_rng"] }

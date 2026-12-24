@@ -1058,7 +1058,7 @@ pub struct LeakDetectorSnapshot {
 
 #[cfg(any(test, maui_leak_detection))]
 struct EntityLeakData {
-    handles: FxHashMap<HandleId, Option<backtrace::Backtrace>>,
+    handles: FxHashMap<HandleId, Option<std::backtrace::Backtrace>>,
     type_name: &'static str,
 }
 
@@ -1082,7 +1082,9 @@ impl LeakDetector {
             });
         handles.handles.insert(
             handle_id,
-            LEAK_BACKTRACE.then(backtrace::Backtrace::new_unresolved),
+            // LEAK_BACKTRACE is independent of RUST_BACKTRACE. Symbol resolution
+            // is deferred until a leaked handle is actually reported.
+            LEAK_BACKTRACE.then(std::backtrace::Backtrace::force_capture),
         );
         handle_id
     }
@@ -1110,23 +1112,9 @@ impl LeakDetector {
     /// includes backtraces for each leaked handle if `LEAK_BACKTRACE` is set,
     /// otherwise it suggests setting the environment variable to get more info.
     fn assert_released(&mut self, entity_id: EntityId) {
-        use std::fmt::Write as _;
-
         if let Some(data) = self.entity_handles.remove(&entity_id) {
             let mut out = String::new();
-            for (_, backtrace) in data.handles {
-                if let Some(mut backtrace) = backtrace {
-                    backtrace.resolve();
-                    let backtrace = BacktraceFormatter(backtrace);
-                    writeln!(out, "Leaked handle:\n{:?}", backtrace).unwrap();
-                } else {
-                    writeln!(
-                        out,
-                        "Leaked handle: (export LEAK_BACKTRACE to find allocation site)"
-                    )
-                    .unwrap();
-                }
-            }
+            data.write_leaks(entity_id, &mut out);
             panic!("Handles for {} leaked:\n{out}", data.type_name);
         }
     }
@@ -1154,32 +1142,10 @@ impl LeakDetector {
     /// leaked entity with its type name, and includes allocation-site backtraces
     /// when `LEAK_BACKTRACE` is set.
     fn assert_no_new_leaks(&self, snapshot: &LeakDetectorSnapshot) {
-        use std::fmt::Write as _;
-
         let mut out = String::new();
-        for (entity_id, data) in &self.entity_handles {
-            if snapshot.entity_ids.contains(entity_id) {
-                continue;
-            }
-            for (_, backtrace) in &data.handles {
-                if let Some(backtrace) = backtrace {
-                    let mut backtrace = backtrace.clone();
-                    backtrace.resolve();
-                    let backtrace = BacktraceFormatter(backtrace);
-                    writeln!(
-                        out,
-                        "Leaked handle for entity {} ({entity_id:?}):\n{:?}",
-                        data.type_name, backtrace
-                    )
-                    .unwrap();
-                } else {
-                    writeln!(
-                        out,
-                        "Leaked handle for entity {} ({entity_id:?}): (export LEAK_BACKTRACE to find allocation site)",
-                        data.type_name
-                    )
-                    .unwrap();
-                }
+        for (&entity_id, data) in &self.entity_handles {
+            if !snapshot.entity_ids.contains(&entity_id) {
+                data.write_leaks(entity_id, &mut out);
             }
         }
 
@@ -1192,96 +1158,36 @@ impl LeakDetector {
 #[cfg(any(test, maui_leak_detection))]
 impl Drop for LeakDetector {
     fn drop(&mut self) {
-        use std::fmt::Write;
-
         if self.entity_handles.is_empty() || std::thread::panicking() {
             return;
         }
 
         let mut out = String::new();
-        for (entity_id, data) in self.entity_handles.drain() {
-            for (_handle, backtrace) in data.handles {
-                if let Some(mut backtrace) = backtrace {
-                    backtrace.resolve();
-                    let backtrace = BacktraceFormatter(backtrace);
-                    writeln!(
-                        out,
-                        "Leaked handle for entity {} ({entity_id:?}):\n{:?}",
-                        data.type_name, backtrace
-                    )
-                    .unwrap();
-                } else {
-                    writeln!(
-                        out,
-                        "Leaked handle for entity {} ({entity_id:?}): (export LEAK_BACKTRACE to find allocation site)",
-                        data.type_name
-                    )
-                    .unwrap();
-                }
-            }
+        for (&entity_id, data) in &self.entity_handles {
+            data.write_leaks(entity_id, &mut out);
         }
         panic!("Exited with leaked handles:\n{out}");
     }
 }
 
 #[cfg(any(test, maui_leak_detection))]
-struct BacktraceFormatter(backtrace::Backtrace);
+impl EntityLeakData {
+    fn write_leaks(&self, entity_id: EntityId, out: &mut String) {
+        use std::fmt::Write as _;
 
-#[cfg(any(test, maui_leak_detection))]
-impl fmt::Debug for BacktraceFormatter {
-    fn fmt(&self, fmt: &mut fmt::Formatter<'_>) -> fmt::Result {
-        use backtrace::{BacktraceFmt, BytesOrWideString, PrintFmt};
-
-        let style = if fmt.alternate() {
-            PrintFmt::Full
-        } else {
-            PrintFmt::Short
-        };
-
-        // When printing paths we try to strip the cwd if it exists, otherwise
-        // we just print the path as-is. Note that we also only do this for the
-        // short format, because if it's full we presumably want to print
-        // everything.
-        let cwd = std::env::current_dir();
-        let mut print_path = move |fmt: &mut fmt::Formatter<'_>, path: BytesOrWideString<'_>| {
-            let path = path.into_path_buf();
-            if style != PrintFmt::Full {
-                if let Ok(cwd) = &cwd {
-                    if let Ok(suffix) = path.strip_prefix(cwd) {
-                        return fmt::Display::fmt(&suffix.display(), fmt);
-                    }
-                }
+        for trace in self.handles.values() {
+            write!(
+                out,
+                "Leaked handle for entity {} ({entity_id:?}):",
+                self.type_name
+            )
+            .unwrap();
+            if let Some(trace) = trace {
+                writeln!(out, "\n{trace}").unwrap();
+            } else {
+                writeln!(out, " (export LEAK_BACKTRACE to find allocation site)").unwrap();
             }
-            fmt::Display::fmt(&path.display(), fmt)
-        };
-
-        let mut f = BacktraceFmt::new(fmt, style, &mut print_path);
-        f.add_context()?;
-        let mut strip = true;
-        for frame in self.0.frames() {
-            if let [symbol, ..] = frame.symbols()
-                && let Some(name) = symbol.name()
-                && let Some(filename) = name.as_str()
-            {
-                match filename {
-                    "test::run_test_in_process"
-                    | "maui_scheduler::executor::spawn_local_with_source_location::impl$1::poll<core::pin::Pin<alloc::boxed::Box<dyn$<core::future::future::Future<assoc$<Output,enum2$<core::result::Result<workspace::OpenResult,anyhow::Error> > > > >,alloc::alloc::Global> > >" => {
-                        strip = true
-                    }
-                    concat!(module_path!(), "::LeakDetector::handle_created") => {
-                        strip = false;
-                        continue;
-                    }
-                    _ => {}
-                }
-            }
-            if strip {
-                continue;
-            }
-            f.frame().backtrace_frame(frame)?;
         }
-        f.finish()?;
-        Ok(())
     }
 }
 

@@ -237,6 +237,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn default_formats_match_the_linked_readers() {
+        let formats = DefaultImageDecoder.formats();
+        assert!(formats.starts_with(&[
+            ImageFormat::PNG,
+            ImageFormat::JPEG,
+            ImageFormat::WEBP,
+            ImageFormat::GIF,
+        ]));
+        assert!(!formats.contains(&ImageFormat::SVG));
+        #[cfg(target_os = "macos")]
+        assert!(formats.contains(&ImageFormat::TIFF));
+        #[cfg(target_os = "windows")]
+        assert!(formats.contains(&ImageFormat::BMP));
+        for (reader, format) in [
+            (image::ImageFormat::Tiff, ImageFormat::TIFF),
+            (image::ImageFormat::Bmp, ImageFormat::BMP),
+            (image::ImageFormat::Ico, ImageFormat::ICO),
+        ] {
+            assert_eq!(formats.contains(&format), reader.reading_enabled());
+        }
+    }
+
+    #[cfg(feature = "image-dds")]
+    #[test]
     fn dds_decodes_with_and_without_a_declared_format() {
         let mut dds = [0u8; 128 + 8];
         dds[..4].copy_from_slice(b"DDS ");
@@ -282,13 +306,12 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "image-qoi")]
     #[test]
     fn declared_formats_include_codecs_beyond_the_builtin_constants() {
         let decoder = DefaultImageDecoder;
         let qoi = ImageFormat::from_mime_type("image/x-qoi").unwrap();
-        assert_eq!(decoder.formats().first(), Some(&ImageFormat::PNG));
         assert!(decoder.formats().contains(&qoi));
-        assert!(!decoder.formats().contains(&ImageFormat::SVG));
         let mut bytes = Cursor::new(Vec::new());
         RgbaImage::from_pixel(1, 1, Rgba([1, 2, 3, 255]))
             .write_to(&mut bytes, image::ImageFormat::Qoi)

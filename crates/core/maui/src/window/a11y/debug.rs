@@ -7,24 +7,34 @@
 
 use accesskit::{Action, NodeId, TreeUpdate};
 use maui_foundation::collections::FxHashMap;
+use maui_scheduler::SystemTime;
 
 use crate::{Pixels, SharedString, Size};
 
-#[derive(Default)]
 pub(in super::super) struct FrameDebugInfo {
+    pub(in super::super) rendered_at: SystemTime,
     pub(in super::super) viewport_size: Size<Pixels>,
     pub(in super::super) scale_factor: f32,
     pub(in super::super) tab_stop_count: usize,
 }
 
+#[cfg(test)]
+impl Default for FrameDebugInfo {
+    fn default() -> Self {
+        Self {
+            rendered_at: SystemTime::UNIX_EPOCH,
+            viewport_size: Size::default(),
+            scale_factor: 1.0,
+            tab_stop_count: 0,
+        }
+    }
+}
+
 struct CapturedFrame {
-    rendered_at: String,
+    info: FrameDebugInfo,
     frame_number: u64,
     window_title: Option<SharedString>,
     node_count: usize,
-    tab_stop_count: usize,
-    viewport_size: Size<Pixels>,
-    scale_factor: f32,
 }
 
 #[cfg(debug_assertions)]
@@ -81,15 +91,10 @@ impl A11yDebug {
         self.last_active_descendant = active_descendant;
         self.frame_number += 1;
         self.last_frame = Some(CapturedFrame {
-            rendered_at: jiff::ZonedDateTime::now()
-                .strftime("%Y-%m-%dT%H:%M:%S%.3f%:z")
-                .to_string(),
+            info: frame,
             frame_number: self.frame_number,
             window_title: window_title.cloned(),
             node_count: update.nodes.len(),
-            tab_stop_count: frame.tab_stop_count,
-            viewport_size: frame.viewport_size,
-            scale_factor: frame.scale_factor,
         });
     }
 
@@ -134,17 +139,25 @@ impl A11yDebug {
         }
 
         let frame = self.last_frame.as_ref().map(|frame| {
+            let rendered_at = match frame
+                .info
+                .rendered_at
+                .duration_since(SystemTime::UNIX_EPOCH)
+            {
+                Ok(elapsed) => elapsed.as_millis() as i64,
+                Err(before) => -(before.duration().as_millis() as i64),
+            };
             serde_json::json!({
-                "rendered_at": frame.rendered_at,
+                "rendered_at": rendered_at,
                 "frame_number": frame.frame_number,
                 "window_title": frame.window_title.as_ref().map(|title| title.to_string()),
                 "node_count": frame.node_count,
-                "tab_stop_count": frame.tab_stop_count,
+                "tab_stop_count": frame.info.tab_stop_count,
                 "viewport_size": {
-                    "width": frame.viewport_size.width.0,
-                    "height": frame.viewport_size.height.0,
+                    "width": frame.info.viewport_size.width.0,
+                    "height": frame.info.viewport_size.height.0,
                 },
-                "scale_factor": frame.scale_factor,
+                "scale_factor": frame.info.scale_factor,
             })
         });
 

@@ -52,6 +52,11 @@ impl ImageFormat {
     pub fn mime_type(&self) -> &str {
         &self.0
     }
+
+    /// Iterates the built-in formats regardless of which decoders are enabled.
+    pub fn iter() -> ImageFormatIter {
+        BUILT_INS.clone().into_iter()
+    }
 }
 
 static BUILT_INS: [ImageFormat; 9] = [
@@ -68,15 +73,6 @@ static BUILT_INS: [ImageFormat; 9] = [
 
 /// Iterator over the built-in formats.
 pub type ImageFormatIter = std::array::IntoIter<ImageFormat, { BUILT_INS.len() }>;
-
-/// Iterates MAUI's built-in formats, not the capabilities of a particular decoder.
-impl strum::IntoEnumIterator for ImageFormat {
-    type Iterator = ImageFormatIter;
-
-    fn iter() -> Self::Iterator {
-        BUILT_INS.clone().into_iter()
-    }
-}
 
 /// Preference order when the clipboard offers multiple representations of an image.
 /// Formats outside this list are still eligible, in the order offered by the source.
@@ -119,6 +115,13 @@ impl Default for ClipboardImagePreferences {
 mod tests {
     use super::*;
     use crate::Image;
+
+    #[test]
+    fn built_in_formats_follow_default_clipboard_order() {
+        let formats: ImageFormatIter = ImageFormat::iter();
+        let prefs = ClipboardImagePreferences::default();
+        assert!(formats.eq(prefs.formats().iter().cloned()));
+    }
 
     #[test]
     fn image_mime_types_are_canonical_and_open_ended() {

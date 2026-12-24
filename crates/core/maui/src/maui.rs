@@ -100,6 +100,7 @@ pub mod private {
     #[cfg(feature = "bench-support")]
     pub use criterion;
     pub use inventory;
+    #[cfg(any(test, feature = "bench-support"))]
     pub use rand;
     pub use schemars;
     pub use serde;
@@ -316,9 +317,10 @@ pub use styled::{
     visibility_style_methods,
 };
 pub use subscription::Subscription;
+#[cfg(feature = "svg-text")]
+pub use svg_renderer::SvgTextFont;
 pub use svg_renderer::{
     ParsedSvg, RenderSvgParams, SMOOTH_SVG_SCALE_FACTOR, SvgAlphaMask, SvgRenderer, SvgSize,
-    SvgTextFont,
 };
 pub use taffy::{AvailableSpace, LayoutId};
 #[doc(hidden)]
@@ -352,7 +354,7 @@ pub use window::{
 };
 
 #[cfg(not(target_family = "wasm"))]
-pub use pollster::block_on;
+pub use maui_scheduler::block_on;
 
 use std::{any::Any, future::Future};
 

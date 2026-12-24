@@ -4700,6 +4700,7 @@ impl Window {
             // Harvest frame metadata for the debug dump while the live window
             // and frame are still in scope.
             let frame_info = crate::window::a11y::debug::FrameDebugInfo {
+                rendered_at: cx.background_executor().utc_now(),
                 viewport_size: self.viewport_size,
                 scale_factor: self.scale_factor,
                 tab_stop_count: self.rendered_frame.tab_stops.tab_stop_count(),
@@ -8453,6 +8454,7 @@ impl Window {
     }
 
     /// Debug representation of the last frame's accessibility information.
+    /// `frame.rendered_at` is the frame's Unix timestamp in milliseconds.
     pub fn debug_a11y_tree_json(&self) -> Option<String> {
         self.a11y.debug_tree_json()
     }

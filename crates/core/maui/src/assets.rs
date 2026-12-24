@@ -70,7 +70,10 @@ pub trait ImageDecoder: Send + Sync + 'static {
     }
 }
 
-/// MAUI's built-in decoder. Without the `image` feature it recognizes no raster formats.
+/// MAUI's built-in decoder. The `image` feature includes PNG, JPEG, WebP and GIF.
+/// The macOS and Windows clipboards also need TIFF and BMP respectively.
+/// Enable extra readers individually (e.g. `image-tiff`) or together with `image-all`.
+/// Without `image` it recognizes no raster formats.
 pub struct DefaultImageDecoder;
 
 #[cfg(not(feature = "image"))]

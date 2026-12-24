@@ -450,10 +450,12 @@ impl TextSystem {
         names
     }
 
+    #[cfg(feature = "svg-text")]
     pub(crate) fn platform(&self) -> &dyn PlatformTextSystem {
         self.platform_text_system.as_ref()
     }
 
+    #[cfg(feature = "svg-text")]
     /// Try the requested families in order before using the system fallback stack.
     pub(crate) fn resolve_font_stack(
         &self,

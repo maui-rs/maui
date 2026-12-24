@@ -80,9 +80,9 @@ impl LocalExecutor {
         &self.scheduler
     }
 
-    /// Whether this executor runs on a [`TestScheduler`](crate::TestScheduler).
+    /// Whether this executor runs on a `TestScheduler`.
     pub fn is_test(&self) -> bool {
-        self.scheduler.as_test().is_some()
+        self.scheduler.is_test()
     }
 
     #[track_caller]
@@ -319,7 +319,7 @@ impl BackgroundExecutor {
     /// Runs synchronous work through [`Scheduler::schedule_blocking`].
     /// Dropping the task cannot interrupt a closure that has started.
     ///
-    /// [`TestScheduler`](crate::TestScheduler) queues the closure on its own thread by default.
+    /// `TestScheduler` queues the closure on its own thread by default.
     /// A synchronous wait for another task or timer on that scheduler can deadlock.
     /// Await dependencies first, or opt into `TestScheduler::allow_blocking_threads`
     /// in native tests that require concurrency.
@@ -375,9 +375,9 @@ impl BackgroundExecutor {
         &self.scheduler
     }
 
-    /// Whether this executor runs on a [`TestScheduler`](crate::TestScheduler).
+    /// Whether this executor runs on a `TestScheduler`.
     pub fn is_test(&self) -> bool {
-        self.scheduler.as_test().is_some()
+        self.scheduler.is_test()
     }
 
     /// Returns a builder for dedicated work, which can name the thread it runs on.
@@ -397,21 +397,21 @@ impl BackgroundExecutor {
 /// Dropping the handle cancels the session: queued and future spawns resolve
 /// to cancelled tasks.
 pub struct DedicatedExecutor {
-    sender: flume::Sender<Runnable<RunnableMeta>>,
+    sender: Arc<async_channel::Sender<Runnable<RunnableMeta>>>,
     _session: Task<()>,
 }
 
 impl DedicatedExecutor {
     #[track_caller]
     fn from_builder(builder: DedicatedBuilder) -> Self {
-        let (sender, receiver) = flume::unbounded::<Runnable<RunnableMeta>>();
+        let (sender, receiver) = async_channel::unbounded::<Runnable<RunnableMeta>>();
         let session = builder.spawn(move |_executor| async move {
-            while let Ok(runnable) = receiver.recv_async().await {
+            while let Ok(runnable) = receiver.recv().await {
                 runnable.run();
             }
         });
         Self {
-            sender,
+            sender: Arc::new(sender),
             _session: session,
         }
     }
@@ -427,13 +427,17 @@ impl DedicatedExecutor {
         F: Future + Send + 'static,
         F::Output: Send + 'static,
     {
-        let sender = self.sender.clone();
+        // The queue owns its pending runnables. Their wake callbacks must not
+        // keep the queue alive after the executor and its receiver are gone.
+        let sender = Arc::downgrade(&self.sender);
         let (runnable, task) = async_task::Builder::new()
             .metadata(RunnableMeta::new_with_callers_location())
             .spawn(
                 move |_| future,
                 move |runnable| {
-                    let _ = sender.send(runnable);
+                    if let Some(sender) = sender.upgrade() {
+                        let _ = sender.try_send(runnable);
+                    }
                 },
             );
         runnable.schedule();

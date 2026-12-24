@@ -1,13 +1,15 @@
 use crate::ImageFrame;
 use crate::{
-    AssetSource, DevicePixels, Font, FontId, FontStyle, FontWeight, GenericFontFamily, IsZero,
-    RenderImage, Result, SharedString, Size, TextSystem,
+    AssetSource, DevicePixels, IsZero, RenderImage, Result, SharedString, Size, TextSystem,
     file_system::{FileSystem, ReadLimit},
     size, swap_rgba_pa_to_bgra,
 };
+#[cfg(any(feature = "svg-text", test))]
+use crate::{Font, FontId, FontStyle, FontWeight, GenericFontFamily};
 use maui_foundation::collections::FxHashMap;
 use parking_lot::Mutex;
 use resvg::tiny_skia::Pixmap;
+#[cfg(feature = "svg-text")]
 use smallvec::SmallVec;
 use std::{
     hash::Hash,
@@ -17,6 +19,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
 };
+#[cfg(feature = "svg-text")]
 use usvg::{FontData, FontKey, FontResolver};
 
 /// Scale used when supersampling SVGs.
@@ -43,15 +46,16 @@ pub struct SvgAlphaMask {
 /// A struct holding everything necessary to render SVGs.
 pub struct SvgRenderer {
     asset_source: Arc<dyn AssetSource>,
+    #[cfg(feature = "svg-text")]
     text_system: Arc<TextSystem>,
 }
 
 /// A parsed SVG document that can be rasterized at any scale.
 ///
 /// Produced by [`SvgRenderer::parse_svg`] and rasterized by
-/// [`SvgRenderer::render_parsed`]. Parsing resolves fonts and converts text
-/// to paths, so callers that need to rasterize the same SVG at multiple
-/// scales should retain this value to avoid re-paying the parse cost.
+/// [`SvgRenderer::render_parsed`]. The `svg-text` feature resolves fonts and
+/// converts `<text>` to paths during parsing. Reuse this value across scales
+/// to avoid parsing the document again.
 pub struct ParsedSvg {
     tree: usvg::Tree,
     contains_raster_image: bool,
@@ -78,6 +82,7 @@ impl SvgContent<'_> {
     }
 }
 
+#[cfg(feature = "svg-text")]
 /// The font of an SVG `<text>` element, as the values of its presentation attributes.
 #[derive(Clone, Copy, Debug)]
 pub struct SvgTextFont<'a> {
@@ -110,14 +115,16 @@ impl From<f32> for SvgSize {
 
 impl SvgRenderer {
     /// Creates a renderer using the application's assets and registered fonts.
-    pub fn new(asset_source: Arc<dyn AssetSource>, text_system: Arc<TextSystem>) -> Self {
+    pub fn new(asset_source: Arc<dyn AssetSource>, _text_system: Arc<TextSystem>) -> Self {
         Self {
             asset_source,
-            text_system,
+            #[cfg(feature = "svg-text")]
+            text_system: _text_system,
         }
     }
 
     /// Parses SVG data into a [`ParsedSvg`] that can be rasterized at any scale.
+    /// Enable `svg-text` to render `<text>` elements using the app’s fonts.
     /// Images must be embedded as data URLs; file references are ignored.
     pub fn parse_svg(&self, bytes: &[u8]) -> Result<ParsedSvg, usvg::Error> {
         self.parse_with_resolver(bytes, Box::new(|_, _, _| None))
@@ -129,20 +136,25 @@ impl SvgRenderer {
         resolve_string: usvg::ImageHrefStringResolverFn<'_>,
     ) -> Result<ParsedSvg, usvg::Error> {
         let contains_raster_image = AtomicBool::new(false);
-        let resolve_data = usvg::ImageHrefResolver::default_data_resolver();
-        let resolvers = usvg::Resolvers {
-            font: &SvgFonts(&self.text_system),
-            image_href: usvg::ImageHrefResolver {
-                resolve_data: Box::new(|mime, bytes, options, resolvers| {
-                    let image = resolve_data(mime, bytes, options, resolvers)?;
-                    if !matches!(image, usvg::ImageKind::SVG(_)) {
-                        contains_raster_image.store(true, Ordering::Relaxed);
-                    }
-                    Some(image)
-                }),
-                resolve_string,
-            },
-        };
+        // Start from the upstream defaults so a different dependency enabling
+        // usvg/text cannot change which fields MAUI needs to initialize.
+        #[cfg(feature = "svg-text")]
+        let fonts = SvgFonts(&self.text_system);
+        let mut resolvers = usvg::Resolvers::default();
+        #[cfg(feature = "svg-text")]
+        {
+            resolvers.font = &fonts;
+        }
+        let resolve_data = resolvers.image_href.resolve_data;
+        let raster_seen = &contains_raster_image;
+        resolvers.image_href.resolve_data = Box::new(move |mime, bytes, options, resolvers| {
+            let image = resolve_data(mime, bytes, options, resolvers)?;
+            if !matches!(image, usvg::ImageKind::SVG(_)) {
+                raster_seen.store(true, Ordering::Relaxed);
+            }
+            Some(image)
+        });
+        resolvers.image_href.resolve_string = resolve_string;
         static OPTIONS: LazyLock<usvg::Options> = LazyLock::new(usvg::Options::default);
         let tree = usvg::Tree::from_data(bytes, &OPTIONS, &resolvers)?;
         Ok(ParsedSvg {
@@ -225,6 +237,7 @@ impl SvgRenderer {
         )
     }
 
+    #[cfg(feature = "svg-text")]
     /// Returns the advance of `text` drawn by this renderer as a single line of SVG `<text>`.
     pub fn measure_text_width(
         &self,
@@ -485,8 +498,10 @@ fn rasterize_tree(
     Ok(pixmap)
 }
 
+#[cfg(feature = "svg-text")]
 struct SvgFonts<'a>(&'a TextSystem);
 
+#[cfg(feature = "svg-text")]
 impl FontResolver for SvgFonts<'_> {
     fn select_font(&self, font: &usvg::Font) -> Option<FontKey> {
         let generic = |family| self.0.platform().generic_font_family(family);
@@ -531,6 +546,7 @@ impl FontResolver for SvgFonts<'_> {
     }
 }
 
+#[cfg(feature = "svg-text")]
 fn underline_width(group: &usvg::Group) -> f32 {
     group.children().iter().fold(0., |width, node| {
         width
@@ -548,6 +564,7 @@ fn underline_width(group: &usvg::Group) -> f32 {
     })
 }
 
+#[cfg(feature = "svg-text")]
 fn push_xml_escaped(xml: &mut String, text: &str) {
     for character in text.chars() {
         match character {
@@ -847,6 +864,7 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(feature = "svg-text")]
     #[test]
     fn measured_text_width_matches_rasterized_advance() -> Result<()> {
         let renderer = test_renderer();
@@ -875,6 +893,7 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(feature = "svg-text")]
     #[test]
     fn parsed_svgs_leave_font_data_reuse_to_the_backend() -> Result<()> {
         let renderer = test_renderer();
@@ -890,6 +909,7 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(feature = "svg-text")]
     #[test]
     fn missing_family_retains_weight_and_style() -> Result<()> {
         let ParsedSvg { tree, .. } = test_renderer().parse_svg(
@@ -905,6 +925,7 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(feature = "svg-text")]
     #[test]
     fn generic_family_uses_the_platform_mapping() -> Result<()> {
         let ParsedSvg { tree, .. } = test_renderer().parse_svg(
@@ -920,6 +941,7 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(feature = "svg-text")]
     #[test]
     fn svg_text_falls_back_to_format_13_glyphs() -> Result<()> {
         let renderer = test_renderer();
@@ -948,6 +970,7 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(feature = "svg-text")]
     #[test]
     fn text_with_split_glyph_clusters_in_mixed_fonts_does_not_panic() {
         let renderer = test_renderer();
@@ -968,6 +991,7 @@ mod tests {
             .expect("SVG with mixed-font text should parse");
     }
 
+    #[cfg(feature = "svg-text")]
     fn rasterized_text_width(renderer: &SvgRenderer, text: &str) -> Result<f32> {
         let svg = format!(
             r#"<svg xmlns="http://www.w3.org/2000/svg" width="400" height="60"><text xml:space="preserve" x="10" y="45" font-family="IBM Plex Sans" font-size="40">{text}</text></svg>"#

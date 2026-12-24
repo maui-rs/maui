@@ -869,6 +869,22 @@ mod tests {
     }
 
     #[test]
+    fn debug_dump_uses_the_frame_time_in_unix_milliseconds() {
+        use maui_scheduler::SystemTime;
+        use std::time::Duration;
+
+        let mut a11y = new_a11y();
+        let timestamp = 1_751_414_398_123_u64;
+        a11y.end_frame(super::debug::FrameDebugInfo {
+            rendered_at: SystemTime::UNIX_EPOCH + Duration::from_millis(timestamp),
+            ..Default::default()
+        });
+        let dump: serde_json::Value =
+            serde_json::from_str(&a11y.debug_tree_json().unwrap()).unwrap();
+        assert_eq!(dump["frame"]["rendered_at"], timestamp);
+    }
+
+    #[test]
     fn accessibility_enabled_is_independent_of_activation() {
         for force_disabled in [false, true] {
             for active in [false, true] {

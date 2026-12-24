@@ -9,8 +9,11 @@ use crate::{
     app::AppMode,
     platform::{TestPlatform, TestWindow},
 };
-use anyhow::{anyhow, bail};
-use futures::{StreamExt, channel::oneshot};
+use futures::{
+    StreamExt,
+    channel::oneshot,
+    future::{Either, select},
+};
 
 use std::{
     cell::RefCell, future::Future, ops::Deref, path::PathBuf, rc::Rc, sync::Arc, time::Duration,
@@ -697,36 +700,22 @@ impl TestAppContext {
         Observation::new(rx, subscription)
     }
 
-    /// Runs until the given condition becomes true. (Prefer `run_until_parked` if you
-    /// don't need to jump in at a specific time).
+    /// Waits up to three seconds of test time for the condition to become true.
+    /// Prefer `run_until_parked` when you don't need to wait for a specific state.
     pub async fn condition<T: 'static>(
         &mut self,
         entity: &Entity<T>,
         mut predicate: impl FnMut(&mut T, &mut Context<T>) -> bool,
     ) {
-        let timer = self.executor().timer(Duration::from_secs(3));
+        let mut timer = self.executor().timer(Duration::from_secs(3));
         let mut notifications = self.notifications(entity);
 
-        use futures::FutureExt as _;
-        use futures_concurrency::future::Race as _;
-
-        (
-            async {
-                loop {
-                    if entity.update(self, &mut predicate) {
-                        return Ok(());
-                    }
-
-                    if notifications.next().await.is_none() {
-                        bail!("entity dropped")
-                    }
-                }
-            },
-            timer.map(|_| Err(anyhow!("condition timed out"))),
-        )
-            .race()
-            .await
-            .unwrap();
+        while !entity.update(self, &mut predicate) {
+            match select(&mut timer, notifications.next()).await {
+                Either::Left(_) => panic!("condition timed out"),
+                Either::Right((notification, _)) => notification.expect("entity dropped"),
+            }
+        }
     }
 
     /// Set a name for this App.
@@ -768,18 +757,18 @@ impl<V: 'static> Entity<V> {
         advance_clock_by: Duration,
         cx: &TestAppContext,
     ) -> impl Future<Output = ()> {
-        use postage::prelude::{Sink as _, Stream as _};
-
-        let (mut tx, mut rx) = postage::mpsc::channel(1);
+        let (tx, rx) = oneshot::channel();
+        let mut tx = Some(tx);
         let subscription = cx.app.borrow_mut().observe(self, move |_, _| {
-            tx.try_send(()).ok();
+            if let Some(tx) = tx.take() {
+                let _ = tx.send(());
+            }
         });
 
         cx.executor().advance_clock(advance_clock_by);
 
         async move {
-            rx.recv()
-                .await
+            rx.await
                 .expect("entity dropped while test was waiting for its next notification");
             drop(subscription);
         }
@@ -787,7 +776,8 @@ impl<V: 'static> Entity<V> {
 }
 
 impl<V> Entity<V> {
-    /// Returns a future that resolves when the condition becomes true.
+    /// Checks the current state after notifications or events of type `Evt`.
+    /// Changes between polls trigger a single check of the latest state.
     pub fn condition<Evt>(
         &self,
         cx: &TestAppContext,
@@ -797,23 +787,20 @@ impl<V> Entity<V> {
         Evt: 'static,
         V: EventEmitter<Evt>,
     {
-        use postage::prelude::{Sink as _, Stream as _};
-
-        let (tx, mut rx) = postage::mpsc::channel(1024);
+        // Both callbacks request a state check. A single pending wakeup covers
+        // a burst of changes without blocking the thread that polls the future.
+        let (tx, rx) = async_channel::bounded(1);
 
         let mut cx = cx.app.borrow_mut();
         let subscriptions = (
             cx.observe(self, {
-                let mut tx = tx.clone();
+                let tx = tx.clone();
                 move |_, _| {
-                    tx.blocking_send(()).ok();
+                    let _ = tx.try_send(());
                 }
             }),
-            cx.subscribe(self, {
-                let mut tx = tx;
-                move |_, _: &Evt, _| {
-                    tx.blocking_send(()).ok();
-                }
+            cx.subscribe(self, move |_, _: &Evt, _| {
+                let _ = tx.try_send(());
             }),
         );
 
@@ -1266,7 +1253,9 @@ mod tests {
     use futures::{FutureExt as _, StreamExt as _, stream::FusedStream as _};
     use std::cell::{Cell, RefCell};
     use std::path::PathBuf;
+    use std::pin::pin;
     use std::rc::Rc;
+    use std::time::Duration;
 
     struct StreamEmitter;
     impl EventEmitter<u32> for StreamEmitter {}
@@ -1332,6 +1321,91 @@ mod tests {
             assert_eq!(app.observers.remove(&id).into_iter().count(), 0);
             assert_eq!(app.release_listeners.remove(&id).into_iter().count(), 0);
         });
+    }
+
+    #[maui::test]
+    fn next_notification_is_ready_once_and_unsubscribes(cx: &mut TestAppContext) {
+        let entity = cx.new(|_| StreamEmitter);
+        let mut sender = cx.clone();
+        let next = entity.next_notification(Duration::ZERO, cx);
+        for _ in 0..2 {
+            entity.update(&mut sender, |_, cx| cx.notify());
+        }
+        assert_eq!(next.now_or_never(), Some(()));
+        assert_eq!(
+            entity.next_notification(Duration::ZERO, cx).now_or_never(),
+            None
+        );
+        cx.read(|app| {
+            assert_eq!(
+                app.observers
+                    .remove(&entity.entity_id())
+                    .into_iter()
+                    .count(),
+                0
+            );
+        });
+    }
+
+    #[maui::test]
+    fn entity_condition_coalesces_events_and_still_receives_notifications(cx: &mut TestAppContext) {
+        let entity = cx.new(|_| StreamEmitter);
+        let mut sender = cx.clone();
+        let checks = Cell::new(0);
+        let ready = Cell::new(false);
+        let mut condition = pin!(entity.condition::<u32>(cx, |_, _| {
+            checks.set(checks.get() + 1);
+            ready.get()
+        }));
+        assert_eq!(condition.as_mut().now_or_never(), None);
+        entity.update(&mut sender, |_, cx| {
+            for event in 0..2048 {
+                cx.emit(event);
+            }
+        });
+        assert_eq!(condition.as_mut().now_or_never(), None);
+        assert_eq!(checks.get(), 2);
+        ready.set(true);
+        entity.update(&mut sender, |_, cx| cx.notify());
+        assert_eq!(condition.now_or_never(), Some(()));
+    }
+
+    #[maui::test]
+    fn condition_resolves_on_notification_and_unsubscribes(cx: &mut TestAppContext) {
+        let entity = cx.new(|_| false);
+        let mut sender = cx.clone();
+        {
+            let mut condition = pin!(cx.condition(&entity, |ready, _| *ready));
+            assert_eq!(condition.as_mut().now_or_never(), None);
+            entity.update(&mut sender, |ready, cx| {
+                *ready = true;
+                cx.notify();
+            });
+            assert_eq!(condition.now_or_never(), Some(()));
+        }
+        cx.read(|app| {
+            assert_eq!(
+                app.observers
+                    .remove(&entity.entity_id())
+                    .into_iter()
+                    .count(),
+                0
+            );
+        });
+    }
+
+    #[maui::test]
+    #[should_panic(expected = "condition timed out")]
+    fn condition_notifications_do_not_reset_the_deadline(cx: &mut TestAppContext) {
+        let entity = cx.new(|_| StreamEmitter);
+        let mut sender = cx.clone();
+        let mut condition = pin!(cx.condition(&entity, |_, _| false));
+        assert_eq!(condition.as_mut().now_or_never(), None);
+        sender.executor().advance_clock(Duration::from_secs(2));
+        entity.update(&mut sender, |_, cx| cx.notify());
+        assert_eq!(condition.as_mut().now_or_never(), None);
+        sender.executor().advance_clock(Duration::from_secs(1));
+        let _ = condition.now_or_never();
     }
 
     #[maui::test]

@@ -20,7 +20,7 @@ static PANEL_CLASS: LazyLock<Option<&'static AnyClass>> = LazyLock::new(|| {
         "/System/Library/Frameworks/QuickLookUI.framework"
     ))?;
     let panel_class = bundle.classNamed(ns_string!("QLPreviewPanel"))?;
-    let view_class = AnyClass::get(c"MAUIView")?;
+    let view_class = crate::window::window_classes().view;
     // The protocols don't exist until classNamed: has loaded QuickLookUI.
     for name in [c"QLPreviewPanelDataSource", c"QLPreviewPanelDelegate"] {
         let protocol = AnyProtocol::get(name)?;

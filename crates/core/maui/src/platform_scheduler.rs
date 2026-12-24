@@ -50,7 +50,7 @@ impl Scheduler for PlatformScheduler {
     }
 
     fn num_cpus(&self) -> usize {
-        num_cpus::get()
+        std::thread::available_parallelism().map_or(1, usize::from)
     }
 
     #[cfg(not(target_family = "wasm"))]

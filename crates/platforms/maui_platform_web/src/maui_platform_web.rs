@@ -1,6 +1,6 @@
 //! MAUI's browser platform uses one document-owned canvas and supports one top-level window.
-//! Browser WebGPU is preferred by default, with an automatic WebGL2 fallback. Applications can
-//! force either backend with `WebBackendPreference`. Opening a second top-level window, or
+//! The default `webgl` feature lets WebGPU fall back to WebGL2. Disable it for WebGPU-only
+//! deployments. Select a compiled backend with `WebBackendPreference`. Opening another window, or
 //! reopening one after it closes, returns `WebWindowError`.
 
 pub mod canvas_fallback;

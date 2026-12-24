@@ -21,6 +21,7 @@ doctest = false
 
 [features]
 default = []
+webgl = ["wgpu/webgl"]
 bench-support = ["maui/bench-support", "headless-renderer"]
 test-support = ["maui/test-support", "headless-renderer"]
 # A renderer that draws scenes into an offscreen texture and reads them back.
@@ -30,7 +31,7 @@ headless-renderer = ["maui/headless-renderer"]
 maui.workspace = true
 anyhow.workspace = true
 bytemuck.workspace = true
-cosmic-text = { version = "0.19.0", features = ["peniko"] }
+cosmic-text = { version = "0.19.0", default-features = false, features = ["std", "swash", "peniko"] }
 etagere.workspace = true
 itertools.workspace = true
 log.workspace = true
@@ -55,15 +56,16 @@ wgpu = { workspace = true, features = ["std", "gles", "vulkan", "wgsl"] }
 khronos-egl = { version = "6", features = ["dynamic"] }
 
 [target.'cfg(all(any(target_os = "linux", target_os = "freebsd"), not(target_env = "ohos")))'.dependencies]
-wgpu = { workspace = true, features = ["std", "metal", "gles", "vulkan", "wgsl", "webgpu"] }
+cosmic-text = { version = "0.19.0", default-features = false, features = ["fontconfig"] }
+wgpu = { workspace = true, features = ["std", "gles", "vulkan", "wgsl"] }
 
-[target.'cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "android", target_env = "ohos")))'.dependencies]
+[target.'cfg(not(any(target_family = "wasm", target_os = "linux", target_os = "freebsd", target_os = "android", target_env = "ohos")))'.dependencies]
 wgpu = { workspace = true, default-features = true }
 
 [target.'cfg(target_family = "wasm")'.dependencies]
 js-sys.workspace = true
 web-sys = { workspace = true, features = ["HtmlCanvasElement"] }
-wgpu = { workspace = true, features = ["webgl"] }
+wgpu = { workspace = true, features = ["std", "webgpu", "wgsl"] }
 
 [dev-dependencies]
 criterion.workspace = true

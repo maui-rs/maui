@@ -449,16 +449,19 @@ impl TestWindow {
     }
 
     /// Simulate a host which can register for system back events.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn simulate_back_support(&self, available: bool) {
         self.0.lock().back = available.then_some(false);
         self.notify_appearance_changed();
     }
     /// Whether the host currently forwards system back to the application.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn back_enabled(&self) -> bool {
         self.0.lock().back == Some(true)
     }
 
     /// Simulate live changes to the system locale and accessibility settings.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn simulate_preferences_change(&self, preferences: crate::SystemPreferences) {
         // Font scale belongs to the host, just as on a real platform.
         // Notify it without holding the window lock: observers re-read this window.
@@ -474,6 +477,7 @@ impl TestWindow {
         self.notify_appearance_changed();
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     fn notify_appearance_changed(&self) {
         let mut lock = self.0.lock();
         let Some(mut callback) = lock.appearance_change_callback.take() else {

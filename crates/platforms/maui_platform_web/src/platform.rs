@@ -291,6 +291,11 @@ async fn initialize_graphics(
                 Err(webgpu_error) => {
                     let canvas: &web_sys::Element = webgpu_canvas.as_ref();
                     canvas.remove();
+                    if !wgpu::Instance::enabled_backend_features().contains(wgpu::Backends::GL) {
+                        anyhow::bail!(
+                            "This build requires WebGPU. Enable the webgl feature for WebGL2 fallback. WebGPU initialization failed: {webgpu_error:#}"
+                        );
+                    }
                     log::warn!(
                         "WebGPU initialization failed; falling back to WebGL2: {webgpu_error:#}"
                     );
