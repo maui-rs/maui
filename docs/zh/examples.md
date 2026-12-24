@@ -1,6 +1,6 @@
 ---
 title: "示例代码"
-description: "按主题查找窗口、输入、布局和绘制示例。"
+description: "在 MAUI 示例中体验 Material UI 组件。"
 ---
 
 # 示例代码

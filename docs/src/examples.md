@@ -1,6 +1,6 @@
 ---
 title: Code Examples
-description: Find MAUI examples for windows, input, layout, and custom drawing.
+description: Try Material UI components in the interactive MAUI gallery.
 ---
 
 # Code Examples

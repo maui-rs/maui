@@ -140,35 +140,32 @@ test("lists the introductory pages under Getting Started", async () => {
   }
 });
 
-test("keeps the filterable example catalog and docs in one gallery", async () => {
+test("embeds the same Material UI gallery in both languages", async () => {
   const dist = new URL("../dist/", import.meta.url);
-  const html = await readFile(
-    new URL("docs/examples/index.html", dist),
-    "utf8",
-  );
-  assert.ok(html.includes('type="search"') && html.includes("Search examples"));
-  assert.match(html, /<title>Code Examples — MAUI<\/title>/);
-  const translated = await readFile(
-    new URL("docs/zh/examples/index.html", dist),
-    "utf8",
-  );
-  assert.match(translated, /<title>示例代码 — MAUI<\/title>/);
-  for (const gallery of [html, translated]) {
-    assert.match(gallery, /<dialog[^>]*id="example-source"/);
-    assert.match(gallery, /class="source-body"/);
+  for (const lang of ["", "zh/"]) {
+    const html = await readFile(
+      new URL(`docs/${lang}examples/index.html`, dist),
+      "utf8",
+    );
+    assert.equal(html.match(/<iframe\b/g)?.length, 1);
     assert.match(
-      gallery,
-      /<h2 id="framework-examples">.*?<\/h2>\s*<h3 id="layout-and-text">/,
+      html,
+      /<iframe[^>]*src="\/examples\/material_ui\/"[^>]*title="Material UI Gallery"/,
+    );
+    assert.doesNotMatch(
+      html,
+      /data-example-controls|data-markdown-prose|class="pager"|id="example-source"/,
     );
   }
-  assert.ok(html.includes('id="browser-gallery"'));
-  assert.ok(html.includes('id="drawing"') && html.includes('id="windows"'));
-  assert.equal((html.match(/data-example="hello_world"/g) ?? []).length, 1);
-  const sourceLinks = [
-    ...html.matchAll(/href="(\/examples\/[^"]+\.rs\.txt)"/g),
-  ];
-  assert.equal(sourceLinks.length, html.match(/data-example="/g)?.length);
-  for (const [, link] of sourceLinks) {
+});
+
+test("publishes highlighted and plain example source files", async () => {
+  const dist = new URL("../dist/", import.meta.url);
+  const files = await readdir(new URL("examples/", dist), { recursive: true });
+  const sources = files.filter((path) => path.endsWith(".rs.txt"));
+  assert.ok(sources.includes("hello_world.rs.txt"));
+  for (const file of sources) {
+    const link = `/examples/${file}`;
     const highlighted = JSON.parse(
       await readFile(
         new URL("." + link.replace(/\.txt$/, ".json"), dist),
@@ -185,7 +182,6 @@ test("keeps the filterable example catalog and docs in one gallery", async () =>
       link,
     );
   }
-  assert.ok(html.includes('href="/docs/patterns"'));
 });
 
 test("indexes both guide languages without including plugin files", async () => {
