@@ -15,6 +15,19 @@ export function packageKeywords({
   return [...new Set([...categories, ...keywords])];
 }
 
+export function catalogFilters(
+  cards: (Pick<Plugin, "categories" | "keywords"> & { kind: string })[],
+) {
+  const kinds = (["library", "service"] as const).filter((kind) =>
+    cards.some((card) => card.kind === kind),
+  );
+  const keywords = packageKeywords({
+    categories: cards.flatMap((card) => card.categories).sort(),
+    keywords: cards.flatMap((card) => card.keywords).sort(),
+  });
+  return { kinds, keywords };
+}
+
 export function keywordLinks(
   plugin: Pick<Plugin, "categories" | "keywords">,
   zh: boolean,

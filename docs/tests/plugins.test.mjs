@@ -74,9 +74,32 @@ test("publishes just plugin pages, assets, package metadata and bilingual search
     );
     assert.equal(listing.includes('class="empty-plugins"'), !dirs.length);
     if (cards.length) {
-      assert.match(listing, /id="plugin-kind"/);
+      // The directory must reserve its final layout before any module loads.
+      assert.match(listing, /<details class="platform-filter" open>/);
+      assert.match(listing, /<div class="plugin-controls">/);
+      const { plugins } = catalog;
+      const kinds = new Set(plugins.map((plugin) => plugin.kind));
+      const keywords = new Set(
+        plugins.flatMap((plugin) => [...plugin.categories, ...plugin.keywords]),
+      );
+      for (const [name, values, hidden] of [
+        ["kind", kinds, kinds.size < 2],
+        ["keyword", keywords, plugins.length < 2 || !keywords.size],
+      ]) {
+        const select = listing
+          .split(`id="plugin-${name}"`)[1]
+          .split("</select>")[0];
+        assert.equal(select.split(">")[0].includes(" hidden"), hidden);
+        assert.deepEqual(
+          new Set(
+            [...select.matchAll(/<option value="([^"]+)"/g)].map(
+              ([, value]) => value,
+            ),
+          ),
+          values,
+        );
+      }
       assert.doesNotMatch(listing, /id="plugin-category"/);
-      assert.match(listing, /id="plugin-keyword"/);
       assert.doesNotMatch(
         listing,
         /id="plugin-platform"|catalog-toolbar|>\d+ plugins?<|共 \d+ 个插件|>Rust library<|>Rust 库</,
