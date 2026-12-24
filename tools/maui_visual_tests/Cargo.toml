@@ -9,6 +9,8 @@ homepage.workspace = true
 license = "Apache-2.0"
 description = "A catalog of scenes that MAUI renders to images, for comparing rendering across commits and platforms"
 readme = "README.md"
+# Keep the CJK font fetched by fonts/fetch-cjk-font.sh out of published archives.
+exclude = ["/fonts/noto/NotoSansCJKsc-Regular.otf", "/fonts/noto/NotoSansCJKsc-Regular.otf.download"]
 
 [lints]
 workspace = true
