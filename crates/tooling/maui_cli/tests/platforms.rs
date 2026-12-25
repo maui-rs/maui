@@ -1107,7 +1107,8 @@ fn plugin_workspace_versions_and_publication_order_stay_together() {
     let workspace = &first["workspace"];
     assert_eq!(workspace["package"]["version"].as_str(), Some("0.1.0"));
     let deps = &workspace["dependencies"];
-    assert_eq!(deps["maui_plugin"]["version"].as_str(), Some(">=0.9.4"));
+    let sdk_version = concat!(">=", env!("CARGO_PKG_VERSION"));
+    assert_eq!(deps["maui_plugin"]["version"].as_str(), Some(sdk_version));
     let members = ["phone_api", "phone_ios", "phone_android", "phone_mp_wechat"];
     for member in members {
         assert_eq!(deps[member]["version"].as_str(), Some(">=0.1.0"));
@@ -1115,7 +1116,7 @@ fn plugin_workspace_versions_and_publication_order_stay_together() {
     ok(&root, &["version", "1.2.3"]);
     let updated: toml::Table = fs::read_to_string(&file).unwrap().parse().unwrap();
     let deps = &updated["workspace"]["dependencies"];
-    assert_eq!(deps["maui_plugin"]["version"].as_str(), Some(">=0.9.4"));
+    assert_eq!(deps["maui_plugin"]["version"].as_str(), Some(sdk_version));
     for member in members {
         assert_eq!(deps[member]["version"].as_str(), Some(">=1.2.3"));
     }
@@ -1694,7 +1695,13 @@ fn registration_checks_the_resolved_sdk_for_active_providers_only() {
         let result = run(&app, args);
         let message = String::from_utf8_lossy(&result.stderr);
         assert!(!result.status.success(), "{args:?} accepted two SDKs");
-        for text in ["maui_plugin", "phone_android", "0.9.4", "0.9.1", "android"] {
+        for text in [
+            "maui_plugin",
+            "phone_android",
+            env!("CARGO_PKG_VERSION"),
+            "0.9.1",
+            "android",
+        ] {
             assert!(message.contains(text), "{message}");
         }
     }

@@ -51,7 +51,7 @@ if let Some(info) = cx.service::<dyn device_info::DeviceInfo>() {
 
 ```toml
 [dependencies]
-maui_plugin = ">=0.9.4"
+maui_plugin = ">=0.9.12"
 
 [package.metadata.maui]
 platforms = ["android", "ios", "ohos"]
@@ -59,7 +59,7 @@ platforms = ["android", "ios", "ohos"]
 [package.metadata.maui.plugin]
 ```
 
-插件只需声明用到的 SDK 最低版本。调用框架 API 时再依赖 `maui`。
+`maui_plugin` 与 MAUI 使用相同版本号。`maui new -t plugin` 默认将当前 SDK 版本设为最低依赖版本。调用框架 API 时再依赖 `maui`。
 `maui new` 创建的应用通过 `maui::plugin` 访问 SDK，无需单独添加 `maui_plugin`。
 
 在 `src/lib.rs` 定义公共接口，在 `platforms/<平台>/mod.rs` 编写各端实现。Rust 库需要导出 `pub fn register(services: &mut maui_plugin::Services) -> Result<(), &'static str>`，并至少注册一项类型化服务。

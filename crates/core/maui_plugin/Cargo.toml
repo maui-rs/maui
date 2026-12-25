@@ -1,7 +1,6 @@
 [package]
 name = "maui_plugin"
-# The plugin API evolves independently of the framework and CLI.
-version = "0.9.4"
+version.workspace = true
 edition.workspace = true
 rust-version = "1.85"
 publish.workspace = true

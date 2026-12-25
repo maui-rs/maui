@@ -314,11 +314,7 @@ impl DependencySource {
                 ))
             }
             DependencySource::Registry => {
-                let minimum = if package == "maui_plugin" {
-                    plugin::SDK_MINIMUM
-                } else {
-                    env!("CARGO_PKG_VERSION")
-                };
+                let minimum = env!("CARGO_PKG_VERSION");
                 Ok(format!(r#"version = ">={minimum}""#))
             }
         }
@@ -398,7 +394,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn packaged_cli_uses_framework_and_independent_plugin_minimums() -> Result<()> {
+    fn packaged_cli_uses_one_version_for_all_sdk_dependencies() -> Result<()> {
         let root = tempfile::tempdir()?;
         let package = root
             .path()
@@ -438,12 +434,7 @@ mod tests {
             }
             for &package in crates {
                 let dependency = &manifest["dependencies"][package];
-                let expected = if package == "maui_plugin" {
-                    ">=0.9.4"
-                } else {
-                    &version
-                };
-                assert_eq!(dependency["version"].as_str(), Some(expected));
+                assert_eq!(dependency["version"].as_str(), Some(version.as_str()));
                 assert!(dependency.get("path").is_none());
             }
         }
@@ -454,25 +445,21 @@ mod tests {
     fn local_sdk_has_its_own_minimum_independent_of_the_cli() -> Result<()> {
         let root = tempfile::tempdir()?;
         let mut workspace = String::from("[workspace.dependencies]\n");
-        for name in ["maui", "maui_platform", "maui_plugin", "maui_build"] {
+        let packages = ["maui", "maui_platform", "maui_plugin", "maui_build"];
+        for name in packages {
             let dir = root.path().join(name);
             fs::create_dir(&dir)?;
             fs::write(dir.join("Cargo.toml"), "")?;
-            let minimum = if name == "maui_plugin" {
-                "2.3.4"
-            } else {
-                "1.2.3"
-            };
             workspace.push_str(&format!(
-                "{name} = {{ path = {name:?}, version = \">={minimum}\" }}\n"
+                "{name} = {{ path = {name:?}, version = \">=1.2.3\" }}\n"
             ));
         }
         fs::write(root.path().join("Cargo.toml"), workspace)?;
         let source = dependency_source(Some(root.path().to_owned()), root.path())?;
-        for (package, requirement) in [("maui", ">=1.2.3"), ("maui_plugin", ">=2.3.4")] {
+        for package in packages {
             let dep = source.dependency_from(root.path(), package)?;
             let table = format!("dep = {{ {dep} }}").parse::<toml::Table>()?;
-            assert_eq!(table["dep"]["version"].as_str(), Some(requirement));
+            assert_eq!(table["dep"]["version"].as_str(), Some(">=1.2.3"));
         }
         Ok(())
     }

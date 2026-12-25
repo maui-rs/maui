@@ -51,7 +51,7 @@ Apps and libraries can omit `platforms` under `[package.metadata.maui]` to targe
 
 ```toml
 [dependencies]
-maui_plugin = ">=0.9.4"
+maui_plugin = ">=0.9.12"
 
 [package.metadata.maui]
 platforms = ["android", "ios", "ohos"]
@@ -59,7 +59,8 @@ platforms = ["android", "ios", "ohos"]
 [package.metadata.maui.plugin]
 ```
 
-Declare the minimum SDK version your plugin needs. You only need a `maui`
+`maui_plugin` shares MAUI’s version number. `maui new -t plugin` sets the
+current SDK version as the minimum dependency. You only need a `maui`
 dependency if you use framework APIs. An app created with `maui new` uses
 `maui::plugin` and needs no direct SDK dependency.
 
