@@ -45,6 +45,11 @@ open class MauiActivity : Activity(), SurfaceHolder.Callback, Choreographer.Fram
     private var destroyed = false
     private val currentOwner get() = !destroyed && owner == nextOwner
 
+    override fun onActivityResult(code: Int, status: Int, data: Intent?) {
+        if (currentOwner && MauiPluginHost.result(code, status, data)) return
+        super.onActivityResult(code, status, data)
+    }
+
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
         if (currentOwner && MauiPluginHost.complete(code, permissions, results)) return
         super.onRequestPermissionsResult(code, permissions, results)
@@ -390,6 +395,14 @@ open class MauiActivity : Activity(), SurfaceHolder.Callback, Choreographer.Fram
     }
 
     private fun updateHost(state: JSONObject) {
+        state.optJSONArray("plugins")?.let { calls ->
+            for (i in 0 until calls.length()) {
+                MauiPluginHost.dispatch(this, calls.getJSONObject(i)) {
+                    host(it.toString())
+                    schedule()
+                }
+            }
+        }
         updateBarAppearance(state.getBoolean("darkBars"))
         if (Build.VERSION.SDK_INT >= 24) {
             val icon = when (state.getString("cursor")) {
@@ -798,6 +811,7 @@ open class MauiActivity : Activity(), SurfaceHolder.Callback, Choreographer.Fram
         setBackEnabled(false)
         if (owner == nextOwner) {
             lifecycle(2)
+            host(JSONObject().put("type","pluginDisconnect").toString())
             MauiPluginHost.unbind()
             val changing = isChangingConfigurations
             android.os.Handler(mainLooper).post {

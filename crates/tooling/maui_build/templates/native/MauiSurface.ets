@@ -5,6 +5,7 @@ import { FrameCallback, UIContext, window, display } from '@kit.ArkUI'
 import { accessibility } from '@kit.AccessibilityKit'
 import { pasteboard, BusinessError } from '@kit.BasicServicesKit'
 import mauiHost from 'libmaui_app.so'
+import { PluginCall, dispatch, PluginViews, detachPlugins } from './plugins/Plugins'
 
 async function transferClipboard(command: number): Promise<void> {
   const id = Math.abs(command)
@@ -82,6 +83,7 @@ interface SemanticNode {
 }
 
 interface HostState {
+  plugins: PluginCall[]
   cursor: string
   title: string | null
   operation: string | null
@@ -318,6 +320,14 @@ export class MauiSurface extends XComponentController {
     }
     mauiHost.registerWake(() => MauiSurface.wake())
     this.tick.apply = (state: HostState) => {
+      for (const call of state.plugins) {
+        dispatch(call, context).then((result: string) => {
+          if (!this.disposed && MauiSurface.owner === this) {
+            mauiHost.host(result)
+            MauiSurface.wake()
+          }
+        })
+      }
       this.backEnabled = state.back
       this.applyWindow(state)
       this.editor?.(state)
@@ -341,6 +351,10 @@ export class MauiSurface extends XComponentController {
 
   disappear(): void {
     this.disposed = true
+    if (MauiSurface.owner === this) {
+      mauiHost.host('{"type":"pluginDisconnect"}')
+      detachPlugins()
+    }
     try { this.currentWindow?.off('windowEvent', this.windowEvent) } catch (_) {}
     try { accessibility.off('accessibilityStateChange', this.preferenceChanged) } catch (_) {}
     if (deviceInfo.sdkApiVersion >= 23) {
@@ -706,4 +720,5 @@ export function MauiCanvas(surface: MauiSurface) {
     .onAxisEvent((event: AxisEvent) => surface.axis(event))
     .onKeyEvent((event: KeyEvent) => surface.key(event))
     .onBlur(() => surface.resetInput())
+  PluginViews()
 }

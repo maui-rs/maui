@@ -84,8 +84,7 @@ pub(super) struct Create {
     sdk: Option<PathBuf>,
 }
 
-// Use all targets for scaffolding, but keep an omitted platform list implicit
-// in application and library manifests. Service plugins list each implementation.
+// Scaffold all targets by default, but only write an explicit selection to Cargo.toml.
 fn selected_platforms(requested: &[Platform]) -> &[Platform] {
     if requested.is_empty() {
         Platform::value_variants()
@@ -195,7 +194,7 @@ impl Create {
                     lib: include_str!("../templates/package.rs").to_owned(),
                     workspace: "[workspace]\n".to_owned(),
                 }
-                .write(&root, &name, &self, &self.platforms)?;
+                .write(&root, &name, &self)?;
                 View::Package(&name.0)
             }
             Template::Plugin => {
@@ -218,7 +217,7 @@ impl Create {
                     &source.dependency_from(&root, "maui_plugin")?,
                     &self.org,
                 )?
-                .write(&root, &name, &self, selected)?;
+                .write(&root, &name, &self)?;
                 View::Plugin(&name.0)
             }
         };
@@ -290,20 +289,14 @@ fn prepare(path: &Path) -> Result<PathBuf> {
 }
 
 impl Library {
-    fn write(
-        self,
-        root: &Path,
-        name: &PackageName,
-        options: &Create,
-        targets: &[Platform],
-    ) -> Result<()> {
+    fn write(self, root: &Path, name: &PackageName, options: &Create) -> Result<()> {
         let mut manifest = package_header(
             &name.0,
             options.template,
             &options.org,
             options.description.as_deref(),
             options.federated,
-            targets,
+            &options.platforms,
         );
         manifest.push_str(&self.metadata);
         manifest.push_str(&format!(

@@ -43,7 +43,7 @@ impl std::str::FromStr for Organization {
 impl Organization {
     /// Shared by the Kotlin template, its JNI entry point and the app registrant.
     pub fn android_plugin_package(&self, name: &str) -> String {
-        format!("{}.plugins.{}", self.0, name.replace('-', "_"))
+        mobile_id(self, name)
     }
 }
 

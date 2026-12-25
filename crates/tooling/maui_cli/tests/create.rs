@@ -378,7 +378,7 @@ fn tv_and_watch_plugins_have_independent_native_targets() {
     let manifest = fs::read_to_string(root.join("Cargo.toml")).unwrap();
     let build = fs::read_to_string(root.join("build.rs")).unwrap();
     for os in ["tvos", "watchos"] {
-        assert!(manifest.contains(&format!("[package.metadata.maui.plugin.{os}]")));
+        assert!(!manifest.contains(&format!("[package.metadata.maui.plugin.{os}]")));
         assert!(
             root.join("platforms")
                 .join(os)
@@ -390,6 +390,8 @@ fn tv_and_watch_plugins_have_independent_native_targets() {
     assert!(!build.contains("apple-ios"));
     assert!(!root.join("platforms/ios").exists());
     assert!(manifest.contains("[package.metadata.maui.plugin.ohos]"));
+    assert!(manifest.contains("backend = \"ndk\""));
+    assert!(!manifest.contains("[package.metadata.maui.plugin]"));
     let result = maui(temp.path(), &["build", "watchos", "--wearable"]);
     assert!(!result.status.success());
     assert!(String::from_utf8_lossy(&result.stderr).contains("--wearable requires ohos"));
@@ -566,14 +568,10 @@ fn examples_default_to_all_platforms_without_pinning_the_list() {
         };
         let parent = manifest(&root);
         let settings = &parent["package"]["metadata"]["maui"];
+        assert!(settings.get("platforms").is_none());
         if kind == "plugin" {
-            let expected: Vec<_> = targets
-                .iter()
-                .map(|p| toml::Value::from(p.name()))
-                .collect();
-            assert_eq!(settings["platforms"].as_array().unwrap(), &expected);
-        } else {
-            assert!(settings.get("platforms").is_none());
+            assert_eq!(settings["org"].as_str(), Some("rs.maui"));
+            assert!(settings["plugin"].as_table().unwrap().is_empty());
         }
         let app = manifest(&example);
         assert!(
@@ -605,11 +603,8 @@ fn example_generation_can_be_skipped_without_changing_the_library() {
         if kind == "package" {
             assert!(metadata.as_table().unwrap().is_empty());
         } else {
-            assert!(metadata["plugin"].is_table());
-            assert_eq!(
-                metadata["platforms"].as_array().unwrap().len(),
-                <maui_build::Platform as clap::ValueEnum>::value_variants().len()
-            );
+            assert!(metadata["plugin"].as_table().unwrap().is_empty());
+            assert!(metadata.get("platforms").is_none());
         }
         assert!(dir.join("src/lib.rs").is_file());
         assert!(!dir.join("example").exists());

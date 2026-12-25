@@ -9,8 +9,9 @@ pub fn configure(app: maui::Application) -> maui::Application {
 
 cfg_select! {
     all(target_arch = "wasm32", target_os = "wasi", target_env = "p1") => {
-        #[path = "../platforms/mp-wechat/wasm/lib.rs"]
-        mod mp_wechat;
+        mod mp_wechat {
+            include!("../platforms/mp-wechat/wasm/lib.rs");
+        }
     }
     _ => {
         use maui::{App, AppContext, TaskExt};

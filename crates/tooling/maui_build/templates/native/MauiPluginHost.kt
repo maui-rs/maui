@@ -1,6 +1,9 @@
 package rs.maui.generated
 
 import android.app.Activity
+import android.content.Intent
+import org.json.JSONArray
+import org.json.JSONObject
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
@@ -14,12 +17,62 @@ object MauiPluginHost {
     private var nextCode = 0x4d00
     private val pending = mutableMapOf<Int, (Map<String, Boolean>?) -> Unit>()
 
+    private val plugins = mutableMapOf<String, (Activity, String, JSONArray, (Any?, String?) -> Unit) -> Unit>()
+    private val results = mutableMapOf<Int, (Int, Intent?) -> Unit>()
+    private var nextResult = 0x4e00
+
+    fun register(name: String, handler: (Activity, String, JSONArray, (Any?, String?) -> Unit) -> Unit) {
+        check(plugins.put(name, handler) == null) { "Duplicate adapter: $name" }
+    }
+
+    internal fun dispatch(activity: Activity, call: JSONObject, send: (JSONObject) -> Unit) {
+        val reply = JSONObject().put("type", "plugin").put("id", call.getLong("id"))
+        var sent = false
+        val finish: (Any?, String?) -> Unit = { value, error ->
+            main.post {
+                if (!sent && owner.get() === activity) {
+                    sent = true
+                    if (error != null) reply.put("error", error) else reply.put("result", value ?: JSONObject.NULL)
+                    send(reply)
+                }
+            }
+        }
+        try {
+            val handler = plugins[call.getString("plugin")] ?: error("No Android plugin for this request")
+            handler(activity, call.getString("method"), call.getJSONArray("args"), finish)
+        } catch (e: Exception) {
+            finish(null, e.message ?: e.javaClass.simpleName)
+        }
+    }
+
+    /** Correlate independent document and settings requests with their Activity results. */
+    fun launch(intent: Intent, callback: (Int, Intent?) -> Unit) {
+        withActivity { activity ->
+            checkNotNull(activity) { "Missing Activity" }
+            check(results.size < 256) { "Too many Activity requests" }
+            while (results.containsKey(nextResult)) nextResult = 0x4e00 + ((nextResult + 1) and 255)
+            val code = nextResult
+            nextResult = 0x4e00 + ((code + 1) and 255)
+            results[code] = callback
+            try { activity.startActivityForResult(intent, code) }
+            catch (error: RuntimeException) { results.remove(code); throw error }
+        }
+    }
+
+    internal fun result(code: Int, result: Int, data: Intent?): Boolean {
+        val callback = results.remove(code) ?: return false
+        callback(result, data)
+        return true
+    }
+
     internal fun bind(activity: Activity) {
         owner = WeakReference(activity)
     }
 
     internal fun unbind() {
         owner.clear()
+        plugins.clear()
+        results.clear()
         val cancelled = pending.values.toList()
         pending.clear()
         for (callback in cancelled) main.post { callback(null) }

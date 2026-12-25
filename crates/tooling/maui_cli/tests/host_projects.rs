@@ -419,11 +419,9 @@ entitlements = ["com.apple.security.device.camera"]
 permissions = ["webcam"]
 [package.metadata.maui.plugin.ohos]
 permissions = ["ohos.permission.CAMERA"]
+[package.metadata.maui.plugin.mp-wechat]
+permissions = ["scope.userLocation","getLocation"]
 "#,
-    );
-    spec = spec.replace(
-        "backend = \"typescript\"",
-        "backend = \"typescript\"\npermissions = [\"scope.userLocation\",\"getLocation\"]",
     );
     fs::write(file, spec).unwrap();
     let cargo = app.join("Cargo.toml");

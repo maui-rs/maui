@@ -83,13 +83,10 @@ fn platform_source(
     metadata: &mut String,
 ) -> Result<()> {
     let name = platform.name();
-    let (backend, source) = match (kind, platform) {
+    let source = match (kind, platform) {
         (_, Platform::MpWechat) => {
             write_new(dir, "index.ts", include_str!("../templates/mp-wechat.ts"))?;
-            (
-                "typescript",
-                include_str!("../templates/mp-wechat.rs").to_owned(),
-            )
+            include_str!("../templates/mp-wechat.rs").to_owned()
         }
         (
             Implementation::Native,
@@ -99,14 +96,13 @@ fn platform_source(
             if layout == Layout::Federated {
                 swift_build(dir, &[platform], ident, layout)?;
             }
-            (
-                "swiftpm",
-                include_str!("../templates/apple/implementation.rs")
-                    .replace("__SYMBOL__", &format!("maui_{ident}_level")),
-            )
+            include_str!("../templates/apple/implementation.rs")
+                .replace("__SYMBOL__", &format!("maui_{ident}_level"))
         }
         (Implementation::Native, Platform::Ohos) => {
-            ("ndk", include_str!("../templates/ohos.rs").to_owned())
+            // The NDK template has no host source to distinguish it from plain Rust.
+            metadata.push_str("\n[package.metadata.maui.plugin.ohos]\nbackend = \"ndk\"\n");
+            include_str!("../templates/ohos.rs").to_owned()
         }
         (Implementation::Native, Platform::Android) => {
             let namespace = org.android_plugin_package(ident);
@@ -120,31 +116,15 @@ fn platform_source(
                 "Java_{}_PlatformPlugin_publishLevel",
                 namespace.replace('_', "_1").replace('.', "_")
             );
-            (
-                "kotlin",
-                include_str!("../templates/android/implementation.rs").replace("__JNI__", &symbol),
-            )
+            include_str!("../templates/android/implementation.rs").replace("__JNI__", &symbol)
         }
         (Implementation::Rust, _)
         | (
             Implementation::Native,
             Platform::Linux | Platform::Freebsd | Platform::Windows | Platform::Web,
-        ) => ("rust", include_str!("../templates/platform.rs").to_owned()),
+        ) => include_str!("../templates/platform.rs").to_owned(),
     };
-    write_new(dir, "mod.rs", &source.replace("__PLATFORM__", name))?;
-    if backend != "rust" {
-        metadata.push_str(&format!(
-            "\n[package.metadata.maui.plugin.{name}]\nbackend = {backend:?}\n"
-        ));
-        if layout == Layout::Federated {
-            match backend {
-                "typescript" => metadata.push_str("entry = \"index.ts\"\n"),
-                "kotlin" => metadata.push_str("entry = \"PlatformPlugin.kt\"\n"),
-                _ => {}
-            }
-        }
-    }
-    Ok(())
+    write_new(dir, "mod.rs", &source.replace("__PLATFORM__", name))
 }
 
 fn child_package(root: &Path, name: &str, deps: &str, code: &str) -> Result<()> {
@@ -190,7 +170,7 @@ pub(super) fn files(
     org: &Organization,
 ) -> Result<Library> {
     let ident = package.0.replace('-', "_");
-    let mut metadata = String::from("\n[package.metadata.maui.plugin]\n");
+    let mut metadata = String::new();
     let mut dependencies = String::new();
     let mut workspace = String::from("[workspace]\n");
     let mut modules = String::new();
@@ -201,6 +181,9 @@ pub(super) fn files(
             fs::create_dir_all(&dir)?;
             platform_source(&dir, &ident, platform, kind, layout, org, &mut metadata)?;
             modules.push_str(&implementation(platform, &path));
+        }
+        if metadata.is_empty() {
+            metadata.push_str("\n[package.metadata.maui.plugin]\n");
         }
         if kind == Implementation::Native {
             swift_build(root, platforms, &ident, layout)?;
@@ -239,7 +222,9 @@ pub(super) fn files(
     dependencies.push_str(&format!(
         "maui_plugin.workspace = true\n{api}.workspace = true\n"
     ));
-    metadata.push_str(&format!("api-package = {api:?}\n"));
+    metadata.push_str(&format!(
+        "\n[package.metadata.maui.plugin]\napi-package = {api:?}\n"
+    ));
     let mut features = String::new();
     let mut defaults = Vec::new();
     for &platform in platforms {

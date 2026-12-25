@@ -19,6 +19,7 @@ mod web;
 use anyhow::{Context, Result, bail, ensure};
 pub use browser::Browser;
 pub use build::{Artifact, Build, Format, application_platforms};
+use clap::ValueEnum;
 pub use mp_wechat::mp_wechat_ci;
 pub use scaffold::{DEFAULT_PROJECT_VERSION, Organization, scaffold};
 use serde_json::{Value, json};
@@ -191,8 +192,28 @@ impl Platform {
     }
 
     fn parse(name: &str) -> Result<Self> {
-        use clap::ValueEnum;
         Self::from_str(name, false).map_err(|_| anyhow::anyhow!("unknown MAUI platform: {name}"))
+    }
+
+    // A federated implementation can put its adapter next to its own Cargo.toml.
+    fn adapter(self, dir: &Path, provider: bool) -> Option<(&'static str, &'static str)> {
+        let (backend, entry) = match self {
+            Self::Android => ("kotlin", "platforms/android/PlatformPlugin.kt"),
+            Self::Ohos => ("arkts", "platforms/ohos/PlatformPlugin.ets"),
+            Self::MpWechat => ("typescript", "platforms/mp-wechat/index.ts"),
+            _ => return None,
+        };
+        if provider
+            && let Some((_, local)) = entry.rsplit_once('/')
+            && dir.join(local).is_file()
+        {
+            return Some((backend, local));
+        }
+        Some((backend, entry))
+    }
+
+    fn is_apple(self) -> bool {
+        matches!(self, Self::Macos | Self::Ios | Self::Tvos | Self::Watchos)
     }
 
     // Cargo metadata (JSON) and project manifests (TOML) use the same platform IDs.
@@ -331,8 +352,11 @@ impl Plugin {
                 .context("invalid plugin implements key")?,
             None => name,
         };
-        let targets = targets
-            .context("declare platforms in [package.metadata.maui] for a platform plugin")?;
+        let manifest = Path::new(package["manifest_path"].as_str().context("missing path")?);
+        let dir = manifest.parent().context("missing parent")?;
+        let provider = plugin.get("implements").is_some();
+        let targets =
+            targets.unwrap_or_else(|| Platform::value_variants().iter().copied().collect());
         let mut platforms = Self::declarations(plugin, targets)?;
         for (platform, options) in &mut platforms {
             let target = Platform::parse(platform)?;
@@ -346,35 +370,64 @@ impl Plugin {
                 );
                 continue;
             }
-            let default = if target == Platform::MpWechat {
-                "typescript"
-            } else {
-                "rust"
-            };
+            let adapter = target.adapter(dir, provider);
+            let has_entry = fields.contains_key("entry");
             let backend = fields
                 .entry("backend")
-                .or_insert_with(|| json!(default))
+                .or_insert_with(|| {
+                    let default = match adapter {
+                        Some((kind, path))
+                            if target == Platform::MpWechat
+                                || has_entry
+                                || dir.join(path).is_file() =>
+                        {
+                            kind
+                        }
+                        _ if target.is_apple()
+                            && (dir
+                                .join("platforms")
+                                .join(platform)
+                                .join("Package.swift")
+                                .is_file()
+                                || dir.join("platforms/apple/Package.swift").is_file()
+                                || (provider && dir.join("Package.swift").is_file())) =>
+                        {
+                            "swiftpm"
+                        }
+                        _ => "rust",
+                    };
+                    json!(default)
+                })
                 .as_str()
                 .context("backend must be a string")?;
+            let entry = adapter
+                .filter(|(kind, _)| *kind == backend)
+                .map(|(_, path)| path);
             ensure!(
-                matches!(
-                    (target, backend),
-                    (
-                        Platform::Ios | Platform::Tvos | Platform::Watchos | Platform::Macos,
-                        "swiftpm"
-                    ) | (Platform::Android, "kotlin")
-                        | (Platform::Ohos, "ndk")
-                        | (Platform::MpWechat, "typescript")
-                ) || backend == "rust",
+                entry.is_some()
+                    || backend == "rust"
+                    || (target.is_apple() && backend == "swiftpm")
+                    || (target == Platform::Ohos && backend == "ndk"),
                 "unknown {platform} backend: {backend}"
             );
             let kotlin = backend == "kotlin";
-            let entry = match backend {
-                "typescript" => Some("platforms/mp-wechat/index.ts"),
-                "kotlin" => Some("platforms/android/PlatformPlugin.kt"),
-                _ => None,
-            };
+            let arkts = backend == "arkts";
             for (key, value) in fields.iter() {
+                if arkts && matches!(key.as_str(), "view" | "detach") {
+                    ensure!(value.is_boolean(), "{key} must be a boolean");
+                    continue;
+                }
+                if kotlin && key == "dependencies" {
+                    for item in value
+                        .as_array()
+                        .context("expected a list of Maven coordinates")?
+                    {
+                        host::validate_coordinate(
+                            item.as_str().context("expected a Maven coordinate")?,
+                        )?;
+                    }
+                    continue;
+                }
                 if matches!(key.as_str(), "permissions" | "entitlements") {
                     permissions::validate(target, key, value)?;
                     continue;
@@ -427,9 +480,6 @@ impl Plugin {
                             .all(|c| matches!(c, std::path::Component::Normal(_))),
                     "invalid host entry"
                 );
-                let dir = Path::new(package["manifest_path"].as_str().context("missing path")?)
-                    .parent()
-                    .context("missing parent")?;
                 let path = dir.join(entry);
                 ensure!(
                     path.is_file() && path.canonicalize()?.starts_with(dir.canonicalize()?),
@@ -444,7 +494,7 @@ impl Plugin {
             name: name.into(),
             alias: alias.into(),
             interface: interface.into(),
-            manifest: PathBuf::from(package["manifest_path"].as_str().context("missing path")?),
+            manifest: manifest.to_owned(),
             platforms,
             dependency: Dependency::Unconditional,
             conditional_runtime: !package["dependencies"].as_array().is_some_and(|deps| {
@@ -747,7 +797,6 @@ pub fn list_plugins(
     export: Option<&Path>,
     features: &[String],
 ) -> Result<()> {
-    use clap::ValueEnum;
     ensure!(
         !wearable || platform == Some(Platform::Ohos),
         "--wearable requires --platform ohos"

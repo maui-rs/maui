@@ -89,7 +89,7 @@ renamed = { package = "phone", path = "../phone" }
 }
 
 #[test]
-fn plugin_metadata_requires_the_platform_list_and_validates_host_defaults() {
+fn plugin_metadata_infers_standard_adapters_and_respects_explicit_settings() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     ok(
@@ -107,6 +107,7 @@ fn plugin_metadata_requires_the_platform_list_and_validates_host_defaults() {
     let path = plugin.join("Cargo.toml");
     let source = fs::read_to_string(&path).unwrap();
     assert!(!source.contains("keywords"));
+    assert!(!source.contains("backend") && !source.contains("entry ="));
     let original = source.parse::<toml::Table>().unwrap();
     let write = |metadata: &str| {
         let mut manifest = original.clone();
@@ -116,6 +117,47 @@ fn plugin_metadata_requires_the_platform_list_and_validates_host_defaults() {
         manifest["package"]["metadata"]["maui"] = toml::Value::Table(maui);
         fs::write(&path, toml::to_string(&manifest).unwrap()).unwrap();
     };
+    write("[plugin]");
+    let defaults = &report(&plugin, "android")[0]["platforms"];
+    assert_eq!(
+        defaults.as_object().unwrap().len(),
+        <maui_build::Platform as clap::ValueEnum>::value_variants().len()
+    );
+    assert_eq!(defaults["android"]["backend"], "kotlin");
+    assert_eq!(defaults["android"]["namespace"], "rs.maui.phone");
+    assert_eq!(defaults["ios"]["backend"], "swiftpm");
+    assert_eq!(defaults["macos"]["backend"], "rust");
+    assert_eq!(defaults["ohos"]["backend"], "rust");
+    assert_eq!(defaults["mp-wechat"]["backend"], "typescript");
+    fs::rename(plugin.join("platforms/ios"), plugin.join("platforms/apple")).unwrap();
+    fs::create_dir(plugin.join("platforms/ohos")).unwrap();
+    fs::write(plugin.join("platforms/ohos/PlatformPlugin.ets"), "").unwrap();
+    write("[plugin.ohos]\nview = true\ndetach = true");
+    let shared = &report(&plugin, "ohos")[0]["platforms"];
+    for platform in ["ios", "macos", "watchos", "tvos"] {
+        assert_eq!(shared[platform]["backend"], "swiftpm");
+    }
+    assert_eq!(shared["ohos"]["backend"], "arkts");
+    assert_eq!(shared["ohos"]["view"], true);
+    assert_eq!(shared["ohos"]["detach"], true);
+    assert_eq!(shared["ohos"]["entry"], "platforms/ohos/PlatformPlugin.ets");
+    write(
+        r#"[plugin.android]
+backend = "rust"
+[plugin.ios]
+backend = "rust"
+[plugin.ohos]
+backend = "ndk"
+[plugin.mp-wechat]
+backend = "rust""#,
+    );
+    let explicit = &report(&plugin, "android")[0]["platforms"];
+    for platform in ["android", "ios", "mp-wechat"] {
+        assert_eq!(explicit[platform]["backend"], "rust");
+        assert!(explicit[platform].get("entry").is_none());
+    }
+    assert_eq!(explicit["ohos"]["backend"], "ndk");
+    assert!(explicit["ohos"].get("entry").is_none());
     write(
         r#"platforms = ["ios", "android", "mp-wechat"]
 [plugin.ios]
@@ -157,7 +199,9 @@ backend = "kotlin""#,
         );
     }
     for invalid in [
-        "[plugin]",
+        "[plugin.typo]",
+        "[plugin.android]\nentry = 'missing.kt'",
+        "[plugin.android]\nbackend = 'rust'\nentry = 'platforms/android/PlatformPlugin.kt'",
         "platforms = ['ios']\n[plugin]\nplatforms = ['android']",
         "platforms = []",
         "platforms = ['wechat']",
@@ -491,9 +535,18 @@ fn federated_plugin_keeps_the_api_but_skips_unrelated_implementations() {
         "phone_info_android"
     );
     assert_eq!(catalog[0]["platforms"]["android"]["backend"], "kotlin");
+    assert_eq!(
+        catalog[0]["platforms"]["android"]["entry"],
+        "PlatformPlugin.kt"
+    );
+    assert_eq!(
+        report(&plugin, "ios")[0]["platforms"]["ios"]["backend"],
+        "swiftpm"
+    );
     assert_eq!(report(&plugin, "windows")[0]["status"], "unsupported");
     let mp_wechat = report(&plugin, "mp-wechat");
     assert_eq!(mp_wechat[0]["status"], "supported");
+    assert_eq!(mp_wechat[0]["platforms"]["mp-wechat"]["entry"], "index.ts");
     assert_eq!(
         mp_wechat[0]["implementations"]["mp-wechat"],
         "phone_info_mp_wechat"
@@ -580,14 +633,11 @@ fn native_host_exports_are_opt_in_and_never_overwrite_an_existing_host() {
             .contains("OH_GetSdkApiVersion")
     );
     let kotlin = fs::read_to_string(plugin.join("platforms/android/PlatformPlugin.kt")).unwrap();
-    assert_eq!(
-        kotlin.lines().next(),
-        Some("package rs.maui.plugins.phone_info")
-    );
+    assert_eq!(kotlin.lines().next(), Some("package rs.maui.phone_info"));
     assert!(
         fs::read_to_string(plugin.join("platforms/android/mod.rs"))
             .unwrap()
-            .contains("Java_rs_maui_plugins_phone_1info_PlatformPlugin_publishLevel")
+            .contains("Java_rs_maui_phone_1info_PlatformPlugin_publishLevel")
     );
     let android = ["plugins", "--platform", "android", "--export", "../android"];
     ok(&plugin, &android);
@@ -595,7 +645,7 @@ fn native_host_exports_are_opt_in_and_never_overwrite_an_existing_host() {
     assert!(
         fs::read_to_string(&registry)
             .unwrap()
-            .contains("rs.maui.plugins.phone_info.PlatformPlugin.attach()")
+            .contains("rs.maui.phone_info.PlatformPlugin.attach()")
     );
     assert!(!run(&plugin, &android).status.success());
     assert!(registry.is_file());
@@ -1223,7 +1273,7 @@ alt = { path="../replacement", package="replacement" }
         &["plugins", "--platform", "android", "--export", "android"],
     );
     let reg = fs::read_to_string(app.join("android/src/main/kotlin/MauiPlugins.kt")).unwrap();
-    assert!(reg.contains("rs.maui.plugins.replacement.PlatformPlugin.attach()"));
+    assert!(reg.contains("rs.maui.replacement.PlatformPlugin.attach()"));
     assert!(!reg.contains("phone_android"));
     let matrix: serde_json::Value =
         serde_json::from_str(&ok(&app, &["plugins", "--json"])).unwrap();
@@ -1838,10 +1888,10 @@ fn native_plugins_keep_their_own_namespace_in_a_different_app() {
         ok(&app, &["add", "--offline", "--path", &format!("../{name}")]);
         let dir = root.join(name).join("platforms/android");
         let kotlin = fs::read_to_string(dir.join("PlatformPlugin.kt")).unwrap();
-        let expected = format!("package {org}.plugins.{provider}");
+        let expected = format!("package {org}.{provider}");
         assert_eq!(kotlin.lines().next(), Some(expected.as_str()));
         let symbol = format!(
-            "Java_{}_plugins_{}_PlatformPlugin_publishLevel",
+            "Java_{}_{}_PlatformPlugin_publishLevel",
             org.replace('.', "_"),
             provider.replace('_', "_1")
         );
@@ -1857,10 +1907,7 @@ fn native_plugins_keep_their_own_namespace_in_a_different_app() {
     );
     let registry = fs::read_to_string(app.join("export/src/main/kotlin/MauiPlugins.kt")).unwrap();
     let rules = fs::read_to_string(app.join("export/consumer-rules.pro")).unwrap();
-    for namespace in [
-        "dev.clock.plugins.local_time",
-        "io.vendor.plugins.phone_sdk_android",
-    ] {
+    for namespace in ["dev.clock.local_time", "io.vendor.phone_sdk_android"] {
         assert!(registry.contains(&format!("{namespace}.PlatformPlugin.attach()")));
         assert!(registry.contains(&format!("{namespace}.PlatformPlugin.detach()")));
         assert!(rules.contains(&format!("-keep class {namespace}.PlatformPlugin ")));

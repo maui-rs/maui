@@ -87,7 +87,7 @@ enum Action {
         /// Include optional dependencies activated by these Cargo features.
         #[arg(long, value_delimiter = ',')]
         features: Vec<String>,
-        /// Write Android or WeChat host sources to a new directory.
+        /// Write Android, HarmonyOS or WeChat host sources to a new directory.
         #[arg(long)]
         export: Option<PathBuf>,
     },

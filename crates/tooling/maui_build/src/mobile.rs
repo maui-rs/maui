@@ -138,6 +138,7 @@ pub(super) fn build(b: &Build, p: &Project) -> Result<PathBuf> {
                 "maui/MauiSurface.ets is reserved for the MAUI host"
             );
             fs::remove_file(surface.join("MauiSurface.d.ets"))?;
+            p.plugins(b, &surface.join("plugins"))?;
             let module = fs::read_to_string(dir.join("entry/src/main/module.json5"))?;
             let permissions = super::permissions::names(Platform::Ohos, false, &module)?;
             fs::write(
@@ -256,6 +257,21 @@ fn gradle(p: &Project, mode: &str) -> Result<PathBuf> {
     });
     if let Some(jdk) = java() {
         cmd.env("JAVA_HOME", jdk);
+    }
+    let dependencies = p
+        .out
+        .join("android")
+        .join(mode)
+        .join("generated/plugins/maui-dependencies.gradle");
+    if dependencies.is_file() {
+        let java = dependencies.with_file_name("src").join("main/java");
+        if java.is_dir() {
+            cmd.arg(format!(
+                "-PmauiPluginJava={}",
+                java.canonicalize()?.display()
+            ));
+        }
+        cmd.arg("--init-script").arg(dependencies.canonicalize()?);
     }
     cmd.env("ANDROID_HOME", android())
         .current_dir(p.host())
