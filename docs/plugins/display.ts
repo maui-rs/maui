@@ -49,10 +49,10 @@ export function platformLabel(platform: string, zh: boolean) {
 }
 
 const platformIds = Object.keys(platforms);
-type PlatformSupport = Pick<Plugin, "kind" | "platforms">;
+type PlatformSupport = Pick<Plugin, "platforms">;
 
-function assumesAllPlatforms({ kind, platforms }: PlatformSupport) {
-  return kind === "library" && platforms.length === 0;
+function assumesAllPlatforms({ platforms }: PlatformSupport) {
+  return platforms.length === 0;
 }
 
 export function supportedPlatforms(plugin: PlatformSupport) {

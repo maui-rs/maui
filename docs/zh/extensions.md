@@ -47,14 +47,13 @@ if let Some(info) = cx.service::<dyn device_info::DeviceInfo>() {
 
 ## 插件声明与注册 {#declaration}
 
-应用和普通库可省略 `[package.metadata.maui]` 下的 `platforms`，默认支持所有平台。平台插件必须在此列出至少一个平台，直接依赖 `maui_plugin`，并用 `[package.metadata.maui.plugin]` 标记需要注册的服务。没有额外配置时也要保留这个表。
+平台插件直接依赖 `maui_plugin`。省略 `platforms` 时默认支持所有平台。若只支持部分平台，在 `[package.metadata.maui]` 下添加 `platforms = ["android", "ios"]` 等平台列表。
+
+没有额外配置时，保留空的 `[package.metadata.maui.plugin]` 表来注册服务。已有 `[package.metadata.maui.plugin.android]` 等平台配置时，可省略空表。
 
 ```toml
-[dependencies]
-maui_plugin = ">=0.9.13"
-
 [package.metadata.maui]
-platforms = ["android", "ios", "ohos"]
+org = "rs.maui"
 
 [package.metadata.maui.plugin]
 ```
@@ -161,7 +160,7 @@ keywords = ["maui"]
 
 依赖只统计非可选的运行时依赖。官网将 Cargo 的[分类](https://crates.io/category_slugs)和关键词合并在一起筛选。组件库可在 `[package]` 中填写 `categories = ["gui"]`。
 
-普通库未声明平台时，官网默认按全平台展示。若库只支持部分平台，用 `maui new -t package my_controls --platforms=android,ios` 创建，或在已有 `Cargo.toml` 中设置以下字段。
+普通库和平台插件未声明平台时，官网默认按全平台展示。若库只支持部分平台，用 `maui new -t package my_controls --platforms=android,ios` 创建，或在已有 `Cargo.toml` 中设置以下字段。
 
 ```toml
 [package.metadata.maui]

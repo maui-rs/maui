@@ -178,7 +178,7 @@ test("publishes just plugin pages, assets, package metadata and bilingual search
         entries.map(([, id]) => id),
         targets,
       );
-      const implicit = library && platforms.length === 0;
+      const implicit = platforms.length === 0;
       const enabled = implicit ? targets : platforms;
       assert.ok(
         enabled.length > 0 && enabled.every((id) => targets.includes(id)),

@@ -47,14 +47,13 @@ Run `maui run` on desktop and click the counter. The terminal prints the OS name
 
 ## Plugin manifest and registration {#declaration}
 
-Apps and libraries can omit `platforms` under `[package.metadata.maui]` to target all platforms. A platform plugin must list at least one target there, depend directly on `maui_plugin` and include `[package.metadata.maui.plugin]` to register its service. Keep the table even when it has no settings.
+Platform plugins depend directly on `maui_plugin` and target all platforms by default. To support a subset, add a list such as `platforms = ["android", "ios"]` under `[package.metadata.maui]`.
+
+Keep an empty `[package.metadata.maui.plugin]` table to register the service. A platform table such as `[package.metadata.maui.plugin.android]` already declares its parent, so you can omit the empty table.
 
 ```toml
-[dependencies]
-maui_plugin = ">=0.9.13"
-
 [package.metadata.maui]
-platforms = ["android", "ios", "ohos"]
+org = "rs.maui"
 
 [package.metadata.maui.plugin]
 ```
@@ -163,7 +162,7 @@ The [plugin directory](https://maui.rs/plugins) scans crates.io daily.
 
 Only required runtime dependencies count. The keyword filter includes Cargo [categories](https://crates.io/category_slugs). For example, a component library can set `categories = ["gui"]` under `[package]`.
 
-The directory assumes a library supports all platforms unless it declares a list. To limit support, run `maui new -t package my_controls --platforms=android,ios` or set the following field in an existing `Cargo.toml`.
+The directory shows libraries and plugins on all platforms by default. To limit support, run `maui new -t package my_controls --platforms=android,ios` or set the following field in an existing `Cargo.toml`.
 
 ```toml
 [package.metadata.maui]

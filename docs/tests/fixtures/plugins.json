@@ -4,13 +4,7 @@
   "plugins": [
     {
       "kind": "service",
-      "platforms": [
-        "ios",
-        "android",
-        "ohos",
-        "web",
-        "mp-wechat"
-      ],
+      "platforms": [],
       "sdk": ">=0.9.1",
       "implements": null,
       "providers": {},

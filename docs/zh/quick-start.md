@@ -44,7 +44,7 @@ maui new notes --org com.example --name pocket_notes --description "随手记" -
 
 `--name`（`--project-name`）指定 Rust 包名，`--description` 设置包描述。`--org` 设置[原生应用标识前缀](./app/platform-projects.md#identity)。
 
-默认支持所有平台。应用、普通库和示例应用省略 `platforms`，平台插件会列出各端实现。用 `--platforms`（或 `--platform`）限定范围，所选平台同时适用于项目和示例。
+应用、库和插件默认支持所有平台。用 `--platforms`（或 `--platform`）限定范围，所选平台同时适用于项目和示例。
 
 `-s`（`--sample`）可选 `counter`、`hello_world` 或 `uniform_list`。示例随 CLI 安装，可离线创建。`--empty` 和 `--sample` 不能同时使用。
 

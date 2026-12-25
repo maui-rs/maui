@@ -274,11 +274,12 @@ def read_plugin(data, name, num):
         if "plugin" in maui:
             # An empty table registers a Rust service with no per-platform options.
             plugin = maui["plugin"]
-            if not platforms or not isinstance(plugin, dict):
+            if not isinstance(plugin, dict):
                 return None
-            if set(plugin) - {"implements", "api-package", *platforms}:
+            targets = platforms or PLATFORMS
+            if set(plugin) - {"implements", "api-package", *targets}:
                 return None
-            if any(not isinstance(plugin[p], dict) for p in platforms if p in plugin):
+            if any(not isinstance(plugin[p], dict) for p in targets if p in plugin):
                 return None
             kind = "service"
             sdk_name = SERVICE_SDK
@@ -311,9 +312,8 @@ def read_plugin(data, name, num):
                 content["example"] = {"path": path, "source": source}
                 break
         providers = {}
-        for platform in platforms:
-            config = plugin.get(platform)
-            if isinstance(config, dict) and isinstance(config.get("default-package"), str):
+        for platform, config in plugin.items():
+            if platform in PLATFORMS and isinstance(config.get("default-package"), str):
                 providers[platform] = config["default-package"]
         return {
             "kind": kind,

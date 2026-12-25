@@ -201,9 +201,23 @@ categories = ["external-ffi-bindings", "external-ffi-bindings"]
                     data = package("widgets", base + f"platforms = {invalid}\n" + marker, plugin=False)
                     self.assertIsNone(index.read_plugin(data, "widgets", "1.0.0"))
 
-    def test_service_needs_a_top_level_platform_list_and_matching_options(self):
+    def test_service_can_omit_platforms_with_or_without_target_options(self):
+        for marker, providers in [
+            ('[package.metadata.maui.plugin]', {}),
+            ('[package.metadata.maui.plugin.ohos]\nview = true', {}),
+            ('[package.metadata.maui.plugin.ios]\ndefault-package = "phone_ios"', {"ios": "phone_ios"}),
+        ]:
+            with self.subTest(marker=marker):
+                data = package(dependencies='[dependencies]\nmaui_plugin = "1"\n' + marker, plugin=False)
+                entry = index.read_plugin(data, "phone_info", "1.0.0")
+                self.assertEqual(entry["kind"], "service")
+                self.assertEqual(entry["platforms"], [])
+                self.assertEqual(entry["providers"], providers)
+
+    def test_service_validates_platform_options(self):
         for settings in [
-            '[package.metadata.maui.plugin]',
+            '[package.metadata.maui.plugin.weeb]',
+            '[package.metadata.maui.plugin]\nweb = 1',
             '[package.metadata.maui.plugin]\nplatforms = ["ios"]',
             'platforms = ["web"]\n[package.metadata.maui.plugin]\nplatforms = ["ios"]',
             'platforms = ["web"]\n[package.metadata.maui.plugin.ios]',
