@@ -1598,6 +1598,7 @@ impl PlatformWindow for MacWindow {
         Caps::DESKTOP
             | Caps::HIGH_CONTRAST
             | Caps::REDUCE_MOTION
+            | Caps::REDUCE_TRANSPARENCY
             | Caps::NATIVE_VIEW
             | Caps::OPEN_URLS
             | Caps::REOPEN

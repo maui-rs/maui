@@ -955,6 +955,7 @@ impl PlatformWindow for WebWindow {
         let media = |q: &str| w.match_media(q).ok().flatten().is_some_and(|m| m.matches());
         maui::SystemPreferences {
             reduce_motion: media("(prefers-reduced-motion: reduce)"),
+            reduce_transparency: media("(prefers-reduced-transparency: reduce)"),
             high_contrast: media("(prefers-contrast: more)"),
             ..maui::SystemPreferences::from_locale(w.navigator().language())
         }
@@ -996,6 +997,7 @@ impl PlatformWindow for WebWindow {
             media("(prefers-reduced-motion: reduce), (prefers-reduced-motion: no-preference)"),
         );
         caps.set(Caps::HIGH_CONTRAST,media("(prefers-contrast: more), (prefers-contrast: less), (prefers-contrast: custom), (prefers-contrast: no-preference)"));
+        caps.set(Caps::REDUCE_TRANSPARENCY, media("(prefers-reduced-transparency: reduce), (prefers-reduced-transparency: no-preference)"));
         caps.set(Caps::FULLSCREEN, fullscreen);
         caps
     }

@@ -1731,6 +1731,10 @@ pub(crate) fn system_preferences() -> maui::SystemPreferences {
     unsafe {
         maui::SystemPreferences {
             reduce_motion: objc2::msg_send![&*workspace, accessibilityDisplayShouldReduceMotion],
+            reduce_transparency: objc2::msg_send![
+                &*workspace,
+                accessibilityDisplayShouldReduceTransparency
+            ],
             high_contrast: objc2::msg_send![
                 &*workspace,
                 accessibilityDisplayShouldIncreaseContrast

@@ -136,6 +136,8 @@ bitflags::bitflags! {
         const INPUT_REGION = 1 << 28;
         /// The app can match system bar icons to the background it draws.
         const SYSTEM_BAR_APPEARANCE = 1 << 29;
+        /// The host reports a preference for opaque surfaces.
+        const REDUCE_TRANSPARENCY = 1 << 30;
     }
 }
 
@@ -166,6 +168,8 @@ pub struct SystemPreferences {
     pub text_scale: f32,
     /// Prefer non-animated transitions.
     pub reduce_motion: bool,
+    /// Prefer opaque backgrounds instead of translucent materials.
+    pub reduce_transparency: bool,
     /// The user asked for enhanced contrast.
     pub high_contrast: bool,
 }
@@ -177,6 +181,7 @@ impl Default for SystemPreferences {
             right_to_left: false,
             text_scale: 1.,
             reduce_motion: false,
+            reduce_transparency: false,
             high_contrast: false,
         }
     }

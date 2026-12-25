@@ -931,6 +931,7 @@ impl PlatformWindow for IosWindow {
             .map(|s| s.to_string());
         maui::SystemPreferences {
             reduce_motion: UIAccessibilityIsReduceMotionEnabled(),
+            reduce_transparency: UIAccessibilityIsReduceTransparencyEnabled(),
             high_contrast: UIAccessibilityDarkerSystemColorsEnabled(),
             text_scale: UIFontMetrics::defaultMetrics().scaledValueForValue(1.) as f32,
             ..maui::SystemPreferences::from_locale(locale)
@@ -941,6 +942,7 @@ impl PlatformWindow for IosWindow {
         Caps::ACCESSIBILITY
             | Caps::HIGH_CONTRAST
             | Caps::REDUCE_MOTION
+            | Caps::REDUCE_TRANSPARENCY
             | Caps::TEXT_SCALE
             | Caps::TEXT_INPUT
             | Caps::TEXT_ENTRY

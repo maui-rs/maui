@@ -201,6 +201,7 @@ pub(crate) fn receive(message: &str) {
                 },
                 high_contrast: flag("contrast"),
                 reduce_motion: flag("reduce"),
+                reduce_transparency: flag("reduceTransparency"),
             };
             let changed = host.dark.replace(flag("dark")) != flag("dark");
             let previous = host.preferences.replace(prefs.clone());

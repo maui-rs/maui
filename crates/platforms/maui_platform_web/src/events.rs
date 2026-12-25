@@ -153,6 +153,7 @@ impl WebWindowInner {
             "(prefers-color-scheme: dark)",
             "(prefers-contrast: more)",
             "(prefers-reduced-motion: reduce)",
+            "(prefers-reduced-transparency: reduce)",
         ] {
             handles.extend(self.register_appearance_change(query));
         }
