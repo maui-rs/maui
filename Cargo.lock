@@ -2732,6 +2732,7 @@ dependencies = [
  "maui_platform_ohos",
  "maui_platform_web",
  "maui_platform_windows",
+ "maui_plugin",
  "maui_renderer_coregraphics",
  "maui_renderer_metal",
  "maui_renderer_wgpu",

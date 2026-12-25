@@ -76,7 +76,11 @@ pub(super) fn wake() {
 fn send_state() -> Option<String> {
     let p = session()?;
     let host = &p.host;
-    if !host.changed.replace(false) {
+    #[cfg(any(target_os = "android", target_env = "ohos"))]
+    let plugins = maui_plugin::host::mobile::drain();
+    #[cfg(not(any(target_os = "android", target_env = "ohos")))]
+    let plugins: Vec<serde_json::Value> = Vec::new();
+    if !host.changed.replace(false) && plugins.is_empty() {
         return None;
     }
     let editor = if host.keyboard.get() {
@@ -93,6 +97,7 @@ fn send_state() -> Option<String> {
     let mut semantics = host.semantics.borrow_mut();
     Some(serde_json::json!({
         "cursor":format!("{:?}",host.cursor.get()),
+        "plugins": plugins,
         "operation":host.window_action.take(),
         "title":host.title.take_update(),
         "size":host.requested_size.take(),
@@ -264,6 +269,10 @@ pub(crate) fn receive(message: &str) {
                 }
             }
         }
+        #[cfg(any(target_os = "android", target_env = "ohos"))]
+        Some("pluginDisconnect") => maui_plugin::host::mobile::cancel_all(),
+        #[cfg(any(target_os = "android", target_env = "ohos"))]
+        Some("plugin") => maui_plugin::host::mobile::complete(&value),
         Some("url") => {
             if let Some(url) = value["url"].as_str().filter(|s| !s.is_empty())
                 && let Some(f) = p.open_urls.borrow_mut().as_mut()

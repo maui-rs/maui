@@ -71,11 +71,24 @@ impl Services {
 
     /// Capture the current plugin's adapter during registration.
     pub fn adapter(&self) -> Result<Adapter, &'static str> {
+        let host = self.host.clone();
+        #[cfg(any(target_os = "android", target_env = "ohos"))]
+        let host = host.or_else(mobile::transport);
         Ok(Adapter {
-            host: Rc::downgrade(self.host.as_ref().ok_or("missing platform host")?),
+            host: Rc::downgrade(&host.ok_or("missing platform host")?),
             interface: self
                 .registering
                 .ok_or("adapter requested outside plugin registration")?,
         })
     }
 }
+
+/// Transport for MAUI's single-window Android and HarmonyOS event loop.
+/// Kotlin and ArkTS each dispatch the drained calls in their native host.
+/// Mini Program pages supply their own transport via `Services::with_host`.
+#[cfg(any(target_os = "android", target_env = "ohos", test))]
+#[doc(hidden)]
+pub mod mobile;
+
+#[cfg(target_vendor = "apple")]
+pub mod swift;

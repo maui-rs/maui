@@ -336,6 +336,8 @@ pub unsafe fn connect(
     HOST.with(|host| {
         host.platform.replace(Some(platform.clone()));
         host.dispatcher.set_main_waker(Arc::new(self::host::wake));
+        #[cfg(any(target_os = "android", target_env = "ohos"))]
+        maui_plugin::host::mobile::attach(self::host::wake);
         let app = configure(Application::with_platform(platform)).run_embedded(launch);
         host.app.replace(Some(app));
     });
@@ -433,6 +435,8 @@ pub fn lifecycle(event: i32) {
             p.update_window();
         }
         3 => {
+            #[cfg(any(target_os = "android", target_env = "ohos"))]
+            maui_plugin::host::mobile::detach();
             p.resume(false);
             p.app_visibility(false);
             if let Some(f) = p.close.take() {

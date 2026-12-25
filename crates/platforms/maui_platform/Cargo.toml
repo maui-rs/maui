@@ -157,6 +157,7 @@ maui_platform_android.workspace = true
 maui_platform_ohos.workspace = true
 
 [target.'cfg(any(target_os = "android", target_env = "ohos"))'.dependencies]
+maui_plugin = { workspace = true, features = ["host"] }
 maui_renderer_wgpu.workspace = true
 
 [target.'cfg(target_os = "tvos")'.dependencies]
