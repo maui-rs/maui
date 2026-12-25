@@ -1405,6 +1405,12 @@ pub trait StatefulInteractiveElement: InteractiveElement {
         self
     }
 
+    /// Expose a link destination to assistive technology. Activation remains with the click handler.
+    fn link_url(mut self, url: impl Into<SharedString>) -> Self {
+        self.interactivity().aria_mut().url = Some(url.into());
+        self.role(accesskit::Role::Link)
+    }
+
     /// Report an invalid value. Use aria_description for the error message.
     fn aria_invalid(mut self, invalid: bool) -> Self {
         self.interactivity().aria_mut().invalid = invalid;
@@ -1901,6 +1907,7 @@ pub struct DivInspectorState {
 
 #[derive(Default)]
 pub(crate) struct AriaProperties {
+    pub(crate) url: Option<SharedString>,
     pub(crate) invalid: bool,
     pub(crate) read_only: bool,
     pub(crate) modal: bool,
@@ -3610,6 +3617,9 @@ impl Interactivity {
 
 impl AriaProperties {
     fn write_to(&self, node: &mut accesskit::Node) {
+        if let Some(url) = &self.url {
+            node.set_url(url.to_string());
+        }
         if let Some(id) = &self.author_id {
             node.set_author_id(id.to_string());
         }
@@ -5851,6 +5861,14 @@ mod tests {
         })
         .unwrap();
         assert_eq!(*mouse_down_out_count.borrow(), 0);
+    }
+
+    #[test]
+    fn test_link_url_exposes_destination_to_accesskit() {
+        let link = div().id("docs").link_url("https://maui.rs/docs");
+        let mut node = accesskit::Node::new(accesskit::Role::Link);
+        link.write_a11y_info(&mut node);
+        assert_eq!(node.url(), Some("https://maui.rs/docs"));
     }
 
     #[test]

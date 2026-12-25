@@ -767,6 +767,9 @@ impl PlatformWindow for WebWindow {
                         && let Some(id) = element.get_attribute("data-maui-semantic")
                     {
                         let adapter = &dom.borrow().adapter;
+                        if name == "click" && element.tag_name() == "A" {
+                            event.unchecked_ref::<web_sys::Event>().prevent_default();
+                        }
                         match name {
                             "keydown" => {
                                 let key = event.unchecked_ref::<web_sys::KeyboardEvent>();
@@ -836,9 +839,22 @@ impl PlatformWindow for WebWindow {
         // before an existing control. Leave already ordered peers attached.
         let mut previous = std::collections::HashMap::<Option<&str>, web_sys::Element>::new();
         for node in adapter.changed().unwrap_or_default() {
+            let href = node.url.as_deref().filter(|url| {
+                !node.disabled
+                    && node.role == "link"
+                    && !url.chars().any(char::is_control)
+                    && (url.starts_with("https://")
+                        || url.starts_with("http://")
+                        || url.starts_with("mailto:")
+                        || url.starts_with("tel:")
+                        || url.starts_with("sms:")
+                        || (url.starts_with('/') && !url.starts_with("//") && !url.contains('\\')))
+            });
             let tag =
                 if node.role == "textbox" && node.actions.contains(&"setValue") && !node.password {
                     "input"
+                } else if href.is_some() {
+                    "a"
                 } else {
                     "div"
                 };
@@ -856,6 +872,10 @@ impl PlatformWindow for WebWindow {
             else {
                 continue;
             };
+            if let Some(url) = href {
+                let _ = element.set_attribute("href", url);
+                let _ = element.set_attribute("rel", "noopener noreferrer");
+            }
             let label = if let Some(input) = element.dyn_ref::<web_sys::HtmlInputElement>() {
                 if input.value() != node.value {
                     input.set_value(&node.value);

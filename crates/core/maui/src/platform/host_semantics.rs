@@ -13,6 +13,8 @@ pub struct SemanticNode {
     pub mixed: bool,
     pub expanded: Option<bool>,
     pub description: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
     pub invalid: bool,
     pub selected: Option<bool>,
     pub password: bool,
@@ -182,6 +184,7 @@ impl HostSemantics {
                 expanded: node.is_expanded(),
                 invalid: node.invalid().is_some(),
                 description: node.description().unwrap_or_default().into(),
+                url: node.url().map(str::to_owned),
                 selected: node.is_selected(),
                 range: node
                     .numeric_value()
