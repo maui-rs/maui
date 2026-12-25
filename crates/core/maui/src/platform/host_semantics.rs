@@ -26,6 +26,12 @@ pub struct SemanticNode {
     pub focus: bool,
     pub focused: bool,
     pub disabled: bool,
+    pub read_only: bool,
+    pub multiline: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub orientation: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sort: Option<&'static str>,
     pub x: f64,
     pub y: f64,
     pub width: f64,
@@ -131,11 +137,21 @@ impl HostSemantics {
                 Role::RadioButton => "radio",
                 Role::Switch => "switch",
                 Role::Slider => "slider",
+                Role::Meter => "meter",
                 Role::ProgressIndicator => "progressbar",
                 Role::Tab => "tab",
                 Role::TabList => "tablist",
                 Role::Menu => "menu",
                 Role::MenuItem => "menuitem",
+                Role::MenuItemCheckBox => "menuitemcheckbox",
+                Role::MenuItemRadio => "menuitemradio",
+                Role::Table => "table",
+                Role::Grid => "grid",
+                Role::Row => "row",
+                Role::ColumnHeader => "columnheader",
+                Role::RowHeader => "rowheader",
+                Role::Cell => "cell",
+                Role::GridCell => "gridcell",
                 Role::Dialog => "dialog",
                 Role::Form => "form",
                 Role::Alert => "alert",
@@ -185,6 +201,17 @@ impl HostSemantics {
                 focus,
                 focused: id == tree.focus,
                 disabled: node.is_disabled(),
+                read_only: node.is_read_only(),
+                multiline: node.role() == Role::MultilineTextInput,
+                orientation: node.orientation().map(|v| match v {
+                    accesskit::Orientation::Horizontal => "horizontal",
+                    accesskit::Orientation::Vertical => "vertical",
+                }),
+                sort: node.sort_direction().map(|v| match v {
+                    accesskit::SortDirection::Ascending => "ascending",
+                    accesskit::SortDirection::Descending => "descending",
+                    accesskit::SortDirection::Other => "other",
+                }),
                 x: b.x0 / scale,
                 y: b.y0 / scale,
                 width: (b.x1 - b.x0) / scale,
@@ -347,8 +374,11 @@ fn host_text_and_range_actions_follow_the_active_frame() {
         if invalid {
             field.set_invalid(Invalid::True);
             field.set_description("Already used");
+        } else {
+            field.set_read_only();
         }
         let mut slider = Node::new(Role::Slider);
+        slider.set_orientation(accesskit::Orientation::Vertical);
         slider.set_bounds(Rect::new(0., 50., 100., 100.));
         slider.set_min_numeric_value(0.);
         slider.set_numeric_value(3.);
@@ -375,6 +405,8 @@ fn host_text_and_range_actions_follow_the_active_frame() {
     assert!(adapter.update(frame(true), 2.));
     let nodes = adapter.changed().unwrap();
     assert!(nodes[0].invalid && nodes[0].focused);
+    assert!(!nodes[0].read_only);
+    assert_eq!(nodes[1].orientation, Some("vertical"));
     assert_eq!(nodes[0].description, "Already used");
     assert_eq!(nodes[1].range, Some([0., 3., 10.]));
     assert!(!adapter.perform("5", false));
@@ -395,4 +427,5 @@ fn host_text_and_range_actions_follow_the_active_frame() {
     assert!(adapter.update(frame(false), 2.));
     let node = &adapter.changed().unwrap()[0];
     assert!(!node.invalid && node.description.is_empty());
+    assert!(node.read_only);
 }

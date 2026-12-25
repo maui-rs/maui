@@ -869,10 +869,22 @@ impl PlatformWindow for WebWindow {
                 ("aria-checked", node.checked),
                 ("aria-expanded", node.expanded),
                 ("aria-invalid", node.invalid.then_some(true)),
+                ("aria-readonly", node.read_only.then_some(true)),
+                ("aria-multiline", node.multiline.then_some(true)),
                 ("aria-selected", node.selected),
             ] {
                 if let Some(flag) = flag {
                     let _ = element.set_attribute(key, if flag { "true" } else { "false" });
+                } else {
+                    let _ = element.remove_attribute(key);
+                }
+            }
+            for (key, value) in [
+                ("aria-orientation", node.orientation),
+                ("aria-sort", node.sort),
+            ] {
+                if let Some(value) = value {
+                    let _ = element.set_attribute(key, value);
                 } else {
                     let _ = element.remove_attribute(key);
                 }

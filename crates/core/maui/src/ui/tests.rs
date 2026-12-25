@@ -391,6 +391,23 @@ fn wrapped_and_empty_lines_expose_distinct_candidate_and_selection_rects(cx: &mu
 #[maui::test]
 fn read_only_and_disabled_fields_do_not_open_the_keyboard(cx: &mut TestAppContext) {
     let (root, cx) = cx.add_window_view(Editors::new);
+    cx.simulate_accessibility_activation();
+    cx.update(|w, cx| {
+        w.draw(cx).clear(cx);
+        let fields = w
+            .last_a11y_tree_update()
+            .unwrap()
+            .nodes
+            .iter()
+            .map(|(_, node)| node)
+            .filter(|node| node.role() == crate::Role::TextInput)
+            .collect::<Vec<_>>();
+        assert_eq!(fields.len(), 3);
+        assert!(!fields[0].is_read_only());
+        assert!(fields[1].is_disabled());
+        assert!(fields[2].is_read_only() && !fields[2].is_disabled());
+        assert!(!fields[2].supports_action(crate::accesskit::Action::SetValue));
+    });
     cx.run_until_parked();
     cx.simulate_click(point(px(5.), px(80.)), Modifiers::none());
     cx.update(|w, cx| assert!(!root.read(cx).handles[1].is_focused(w)));
@@ -588,4 +605,60 @@ fn steps_include_short_final_intervals_in_both_directions() {
     let decimal = ValueRange::new(0., 0.07).step(0.01);
     assert_eq!(decimal.step_by(0.07, -1), 0.06);
     assert_eq!(decimal.step_by(0.06, 1), 0.07);
+}
+
+#[maui::test]
+fn accessibility_click_targets_the_node_even_when_its_center_is_covered(cx: &mut TestAppContext) {
+    #[derive(Default)]
+    struct Buttons(Vec<&'static str>);
+    impl Render for Buttons {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let state = cx.entity();
+            let button = |label: &'static str| {
+                pressable(
+                    label,
+                    crate::Role::Button,
+                    label,
+                    false,
+                    cx.listener(move |s, _, _, _| s.0.push(label)),
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size(px(60.))
+            };
+            div()
+                .size_full()
+                .child(button("covered"))
+                .child(
+                    button("explicit").on_a11y_action(accesskit::Action::Click, move |_, _, cx| {
+                        state.update(cx, |s, _| s.0.push("custom"))
+                    }),
+                )
+                .child(button("disabled").aria_disabled(true))
+                .child(button("top").occlude())
+        }
+    }
+    let (buttons, cx) = cx.add_window_view(|_, _| Buttons::default());
+    cx.simulate_accessibility_activation();
+    for name in ["covered", "explicit", "disabled"] {
+        let id = cx.update(|w, cx| {
+            w.draw(cx).clear(cx);
+            let (id, node) = w
+                .last_a11y_tree_update()
+                .unwrap()
+                .nodes
+                .iter()
+                .find(|(_, node)| node.label() == Some(name))
+                .unwrap();
+            assert_eq!(
+                node.supports_action(accesskit::Action::Click),
+                name != "disabled"
+            );
+            *id
+        });
+        cx.simulate_accessibility_action(id, accesskit::Action::Click, None);
+        cx.run_until_parked();
+    }
+    cx.update(|_, cx| assert_eq!(buttons.read(cx).0, ["covered", "custom"]));
 }

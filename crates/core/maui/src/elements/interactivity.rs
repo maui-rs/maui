@@ -1482,6 +1482,13 @@ pub trait StatefulInteractiveElement: InteractiveElement {
         self
     }
 
+    /// Report that the value can be inspected but cannot be edited.
+    /// The control is responsible for enforcing the editing restriction.
+    fn aria_read_only(mut self, read_only: bool) -> Self {
+        self.interactivity().aria_mut().read_only = read_only;
+        self
+    }
+
     /// Restrict keyboard and directional focus to this subtree while mounted.
     /// The topmost scope restores focus to its opener when removed.
     fn modal_scope(mut self, handle: &FocusHandle) -> Self {
@@ -1895,6 +1902,7 @@ pub struct DivInspectorState {
 #[derive(Default)]
 pub(crate) struct AriaProperties {
     pub(crate) invalid: bool,
+    pub(crate) read_only: bool,
     pub(crate) modal: bool,
     pub(crate) author_id: Option<SharedString>,
     pub(crate) label: Option<SharedString>,
@@ -2488,6 +2496,11 @@ impl Interactivity {
                                         window.register_overlay(Some(handle));
                                     }
                                     let paint = |window: &mut Window| {
+                                        if window.is_a11y_active()
+                                            && let Some(id) = global_id
+                                        {
+                                            self.register_accessible_click(id, bounds, window);
+                                        }
                                         if let Some(hitbox) = hitbox {
                                             #[cfg(debug_assertions)]
                                             self.paint_debug_info(
@@ -3539,11 +3552,46 @@ impl Interactivity {
         .filter_map(|(can, action, step)| can.then_some((action, step)))
     }
 
+    // A semantic activation targets the named node. A synthetic click at its
+    // center can hit a different control when a row is clipped or covered.
+    fn register_accessible_click(
+        &self,
+        id: &GlobalElementId,
+        bounds: Bounds<Pixels>,
+        window: &mut Window,
+    ) {
+        if self.click_listeners.is_empty()
+            || self.aria.as_deref().is_some_and(|aria| aria.disabled)
+            || self
+                .a11y_action_listeners
+                .iter()
+                .any(|(action, _)| *action == accesskit::Action::Click)
+        {
+            return;
+        }
+        let callbacks = self.click_listeners.clone();
+        window.on_a11y_action(
+            id.accesskit_node_id(),
+            accesskit::Action::Click,
+            move |_, w, cx| {
+                let click = ClickEvent::Keyboard(KeyboardClickEvent {
+                    button: KeyboardButton::Enter,
+                    bounds,
+                });
+                for callback in &callbacks {
+                    callback(&click, w, cx);
+                }
+            },
+        );
+    }
+
     pub(crate) fn write_a11y_info(&self, node: &mut accesskit::Node) {
         if let Some(aria) = &self.aria {
             aria.write_to(node);
         }
-        if !self.click_listeners.is_empty() {
+        if !self.click_listeners.is_empty()
+            && !self.aria.as_deref().is_some_and(|aria| aria.disabled)
+        {
             node.add_action(accesskit::Action::Click);
         }
         if self.tracked_focus_handle.is_some() || self.focusable {
@@ -3585,6 +3633,9 @@ impl AriaProperties {
         }
         if self.disabled {
             node.set_disabled();
+        }
+        if self.read_only {
+            node.set_read_only();
         }
         if let Some(expanded) = self.expanded {
             node.set_expanded(expanded);

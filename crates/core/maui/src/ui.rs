@@ -1156,6 +1156,7 @@ impl RenderOnce for TextField {
                 el
             })
             .aria_disabled(disabled)
+            .aria_read_only(read_only)
             .role(if editor.read(cx).obscured() {
                 accesskit::Role::PasswordInput
             } else if editor.read(cx).configuration.multiline {
