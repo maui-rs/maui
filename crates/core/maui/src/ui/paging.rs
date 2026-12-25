@@ -353,6 +353,17 @@ impl RenderOnce for PageView {
             .as_ref()
             .is_some_and(|p| p.jump.replace(false));
         let x = state.update(cx, |s, _| {
+            // Elapsed time belongs to the previous destination. Applying it after
+            // rebasing would consume a new transition during the preceding idle time.
+            let dt = now.saturating_duration_since(s.updated).as_secs_f32();
+            s.updated = now;
+            if !jump
+                && s.anchor.is_none()
+                && let Some(config) = spring
+                && !config.is_settled(s.value, target, 0.001)
+            {
+                s.value = config.step(s.value, target, dt);
+            }
             if s.index != index {
                 let shift = if s.index > index {
                     (s.index - index) as f32
@@ -368,19 +379,11 @@ impl RenderOnce for PageView {
             }
             if jump {
                 s.anchor = None;
-                s.value = SpringState {
-                    position: target,
-                    velocity: 0.,
-                };
                 s.velocity = DragVelocity::default();
             }
-            let dt = now.saturating_duration_since(s.updated).as_secs_f32();
-            s.updated = now;
             if s.anchor.is_none() {
-                if let Some(config) = spring
-                    && !config.is_settled(s.value, target, 0.001)
+                if !jump && spring.is_some_and(|config| !config.is_settled(s.value, target, 0.001))
                 {
-                    s.value = config.step(s.value, target, dt);
                     w.request_animation_frame();
                 } else {
                     s.value = SpringState {
@@ -499,6 +502,41 @@ impl RenderOnce for PageView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[crate::test]
+    fn page_change_after_idle_starts_at_the_visible_page(cx: &mut crate::TestAppContext) {
+        use std::time::Duration;
+        struct Pages(Rc<Cell<usize>>, PageProgress);
+        impl Render for Pages {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                PageView::new("pages", 3, self.0.get(), |_, _, _| div(), |_, _, _| {})
+                    .progress(&self.1)
+            }
+        }
+        let index = Rc::new(Cell::new(0));
+        let progress = PageProgress::default();
+        let (_, cx) = cx.add_window_view(|_, _| Pages(index.clone(), progress.clone()));
+        let draw = |cx: &mut crate::VisualTestContext| {
+            cx.update(|w, cx| w.draw(cx).clear(cx));
+            let (i, offset) = progress.position().unwrap();
+            i as f32 + offset
+        };
+        assert_eq!(draw(cx), 0.);
+        cx.executor().advance_clock(Duration::from_secs(5));
+        index.set(1);
+        assert_eq!(draw(cx), 0.);
+        cx.executor().advance_clock(Duration::from_millis(60));
+        let moving = draw(cx);
+        assert!(moving > 0. && moving < 1.);
+        index.set(2);
+        assert!((draw(cx) - moving).abs() < 0.001);
+        progress.jump();
+        assert_eq!(draw(cx), 2.);
+        cx.update(|_, cx| cx.set_reduce_motion(true));
+        index.set(0);
+        assert_eq!(draw(cx), 0.);
+    }
+
     #[test]
     fn custom_weights_and_overflow_move_at_the_end() {
         let pages = PageView::new("test", 4, 0, |_, _, _| div(), |_, _, _| {}).weights([6, 3, 1]);
