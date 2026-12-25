@@ -1,3 +1,7 @@
+## 0.9.13
+
+- Fixed `PageView` skipping its transition after sitting idle.
+
 ## 0.9.12
 
 - Screen readers activate the intended control even when a list item is partially clipped.

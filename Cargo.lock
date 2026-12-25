@@ -2534,7 +2534,7 @@ checksum = "fc04a4c58212d57930a24bf47d3fa87485264a3a054e9c10e042eb373573ad3c"
 
 [[package]]
 name = "maui"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -2607,7 +2607,7 @@ dependencies = [
 
 [[package]]
 name = "maui_bench_metrics"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "anyhow",
  "criterion",
@@ -2618,7 +2618,7 @@ dependencies = [
 
 [[package]]
 name = "maui_bridge"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "maui",
  "maui_foundation",
@@ -2627,7 +2627,7 @@ dependencies = [
 
 [[package]]
 name = "maui_build"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "anyhow",
  "cc",
@@ -2647,7 +2647,7 @@ dependencies = [
 
 [[package]]
 name = "maui_cli"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "anyhow",
  "clap",
@@ -2674,7 +2674,7 @@ dependencies = [
 
 [[package]]
 name = "maui_ffi"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "async-channel",
  "maui",
@@ -2685,7 +2685,7 @@ dependencies = [
 
 [[package]]
 name = "maui_foundation"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "anyhow",
  "log",
@@ -2697,7 +2697,7 @@ dependencies = [
 
 [[package]]
 name = "maui_macros"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "heck",
  "maui",
@@ -2708,7 +2708,7 @@ dependencies = [
 
 [[package]]
 name = "maui_platform"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "anyhow",
  "async-io",
@@ -2747,7 +2747,7 @@ dependencies = [
 
 [[package]]
 name = "maui_platform_android"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "libloading",
  "maui_renderer_wgpu",
@@ -2756,7 +2756,7 @@ dependencies = [
 
 [[package]]
 name = "maui_platform_apple"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "anyhow",
  "async-task",
@@ -2785,7 +2785,7 @@ dependencies = [
 
 [[package]]
 name = "maui_platform_ios"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
@@ -2808,7 +2808,7 @@ dependencies = [
 
 [[package]]
 name = "maui_platform_linux"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -2850,7 +2850,7 @@ dependencies = [
 
 [[package]]
 name = "maui_platform_macos"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -2887,7 +2887,7 @@ dependencies = [
 
 [[package]]
 name = "maui_platform_mp_wechat"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "anyhow",
  "futures",
@@ -2905,7 +2905,7 @@ dependencies = [
 
 [[package]]
 name = "maui_platform_ohos"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "libloading",
  "maui_renderer_wgpu",
@@ -2914,7 +2914,7 @@ dependencies = [
 
 [[package]]
 name = "maui_platform_web"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -2940,7 +2940,7 @@ dependencies = [
 
 [[package]]
 name = "maui_platform_windows"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "accesskit",
  "accesskit_windows",
@@ -2972,7 +2972,7 @@ dependencies = [
 
 [[package]]
 name = "maui_plugin"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "async-channel",
  "serde",
@@ -2981,11 +2981,11 @@ dependencies = [
 
 [[package]]
 name = "maui_protocol"
-version = "0.9.12"
+version = "0.9.13"
 
 [[package]]
 name = "maui_renderer_coregraphics"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "cc",
  "maui",
@@ -2993,7 +2993,7 @@ dependencies = [
 
 [[package]]
 name = "maui_renderer_d3d11"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "anyhow",
  "etagere",
@@ -3007,7 +3007,7 @@ dependencies = [
 
 [[package]]
 name = "maui_renderer_metal"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
@@ -3028,14 +3028,14 @@ dependencies = [
 
 [[package]]
 name = "maui_renderer_webgl"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "maui",
 ]
 
 [[package]]
 name = "maui_renderer_wgpu"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -3065,7 +3065,7 @@ dependencies = [
 
 [[package]]
 name = "maui_scheduler"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "async-channel",
  "async-task",
@@ -3080,7 +3080,7 @@ dependencies = [
 
 [[package]]
 name = "maui_sum_tree"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "env_logger",
  "getrandom 0.4.4",
@@ -3093,7 +3093,7 @@ dependencies = [
 
 [[package]]
 name = "maui_visual_tests"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "anyhow",
  "image",

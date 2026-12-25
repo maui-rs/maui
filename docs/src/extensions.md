@@ -51,7 +51,7 @@ Apps and libraries can omit `platforms` under `[package.metadata.maui]` to targe
 
 ```toml
 [dependencies]
-maui_plugin = ">=0.9.12"
+maui_plugin = ">=0.9.13"
 
 [package.metadata.maui]
 platforms = ["android", "ios", "ohos"]
