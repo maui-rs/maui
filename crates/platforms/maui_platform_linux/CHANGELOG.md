@@ -1,3 +1,13 @@
+## 0.9.14
+
+- Expose link destinations to assistive technology and browsers.
+- Android plugins use `<org>.<package>`.
+- Android plugins can receive results from system activities such as the file picker.
+- Call asynchronous Kotlin, Swift and HarmonyOS ArkTS services from Rust.
+- HarmonyOS plugins can embed ArkUI views and bundle nested ArkTS modules.
+- Android plugins can include additional Kotlin and Java source files.
+- Fixed `cargo fmt` in new projects without a WeChat Mini Program target.
+
 ## 0.9.13
 
 - Fixed `PageView` skipping its transition after sitting idle.
