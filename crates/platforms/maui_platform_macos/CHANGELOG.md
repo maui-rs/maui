@@ -1,3 +1,11 @@
+## 0.9.12
+
+- Screen readers activate the intended control even when a list item is partially clipped.
+- Expose read-only fields, slider orientation and table sorting to assistive technology.
+- Sliders support vertical tracks and leave perpendicular touch gestures to scroll views.
+- Steppers can use `ValueRange::step_by` to reach either endpoint.
+- Read the system Reduce Transparency setting on macOS, iOS and supported browsers.
+
 ## 0.9.11
 
 - Rendering text in SVGs now requires `svg-text`.
