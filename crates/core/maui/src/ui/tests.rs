@@ -576,3 +576,16 @@ fn host_text_scale_updates_open_windows(cx: &mut crate::TestAppContext) {
         });
     }
 }
+
+#[test]
+fn steps_include_short_final_intervals_in_both_directions() {
+    let range = ValueRange::new(1., 10.).step(4.);
+    assert_eq!(range.step_by(10., -1), 9.);
+    assert_eq!(range.step_by(9., 1), 10.);
+    assert_eq!(range.step_by(10., -2), 5.);
+    assert_eq!(range.step_by(1., -1), 1.);
+    assert_eq!(range.step_by(f64::NAN, 1), 5.);
+    let decimal = ValueRange::new(0., 0.07).step(0.01);
+    assert_eq!(decimal.step_by(0.07, -1), 0.06);
+    assert_eq!(decimal.step_by(0.06, 1), 0.07);
+}

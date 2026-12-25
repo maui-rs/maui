@@ -60,12 +60,23 @@ impl ValueRange {
             self.step
         }
     }
+    /// Move by whole steps, including a final interval shorter than the step.
+    /// Continuous scales use one percent of the range for each step.
+    pub fn step_by(self, value: f64, steps: i32) -> f64 {
+        self.shifted(self.normalize(value), f64::from(steps))
+    }
     fn shifted(self, value: f64, delta: f64) -> f64 {
         // The last interval can be shorter than a step.
         if delta < 0. && self.step > 0. && value == self.max {
-            return self.normalize(
-                self.min + (((self.max - self.min) / self.step).ceil() + delta) * self.step,
-            );
+            // A decimal scale such as 0..=0.07 by 0.01 can divide to
+            // 7.000000000000001. Do not invent an extra stop at the end.
+            let count = (self.max - self.min) / self.step;
+            let last = if (count - count.round()).abs() <= count * (2. * f64::EPSILON) {
+                count.round()
+            } else {
+                count.ceil()
+            };
+            return self.normalize(self.min + (last + delta) * self.step);
         }
         self.normalize(value + delta * self.increment())
     }
@@ -85,6 +96,7 @@ pub struct RangeControl {
     end: Option<f64>,
     disabled: bool,
     change: Change,
+    axis: crate::Axis,
     projection: Option<Projection>,
     begin: Option<Release>,
     format: Option<Rc<dyn Fn(f64) -> SharedString>>,
@@ -117,6 +129,7 @@ impl RangeControl {
             range,
             start: range.normalize(value),
             end: None,
+            axis: crate::Axis::Horizontal,
             disabled: false,
             projection: None,
             begin: None,
@@ -125,6 +138,12 @@ impl RangeControl {
             motion: None,
             change: Rc::new(change),
         }
+    }
+    /// Set the direction of a linear slider. Vertical tracks increase upwards.
+    /// Touch gestures perpendicular to the track are available to scroll views.
+    pub fn axis(mut self, axis: crate::Axis) -> Self {
+        self.axis = axis;
+        self
     }
     /// Map a pointer in window coordinates to an absolute value, e.g. for a
     /// rotary control. Custom projections own drags along both axes. The thumb
@@ -180,6 +199,7 @@ impl RangeControl {
             end,
             disabled,
             change,
+            axis,
             projection,
             begin: started,
             format,
@@ -187,7 +207,8 @@ impl RangeControl {
             motion,
         } = self;
         let custom = projection.is_some();
-        let rtl = window.system_preferences().right_to_left;
+        let vertical = axis == crate::Axis::Vertical;
+        let rtl = !vertical && window.system_preferences().right_to_left;
         let drag = window
             .use_keyed_state((id.clone(), "drag"), cx, |_, _| {
                 Rc::new(Cell::new(None::<bool>))
@@ -240,10 +261,21 @@ impl RangeControl {
                 .id(("thumb", i))
                 .absolute()
                 .when(!custom, |el| {
-                    el.left(relative(if rtl { 1. - fraction } else { fraction }))
+                    if vertical {
+                        el.top(relative(1. - fraction))
+                    } else {
+                        el.left(relative(if rtl { 1. - fraction } else { fraction }))
+                    }
                 })
                 .control_style(true)
                 .role(Role::Slider)
+                .when(!custom, |el| {
+                    el.aria_orientation(if vertical {
+                        accesskit::Orientation::Vertical
+                    } else {
+                        accesskit::Orientation::Horizontal
+                    })
+                })
                 .aria_label(title)
                 .aria_disabled(disabled)
                 .aria_numeric_value(value)
@@ -316,15 +348,24 @@ impl RangeControl {
                               begin: Option<crate::Point<crate::Pixels>>,
                               w: &mut Window,
                               cx: &mut App| {
-                            let width = f32::from(bounds.size.width);
-                            if width <= 0. {
+                            let span = if vertical {
+                                bounds.size.height
+                            } else {
+                                bounds.size.width
+                            };
+                            if span <= crate::px(0.) {
                                 return;
                             }
                             let at = |pt: crate::Point<crate::Pixels>| {
                                 if let Some(project) = &projection {
                                     return range.normalize(project(bounds, pt));
                                 }
-                                let t = (f32::from(pt.x - bounds.left()) / width).clamp(0., 1.);
+                                let offset = if vertical {
+                                    bounds.bottom() - pt.y
+                                } else {
+                                    pt.x - bounds.left()
+                                };
+                                let t = (offset / span).clamp(0., 1.);
                                 range.min
                                     + f64::from(if rtl { 1. - t } else { t })
                                         * (range.max - range.min)
@@ -389,7 +430,7 @@ impl RangeControl {
                                     input(e.position, Some(e.start_position), w, cx);
                                 } else {
                                     drag.set(None);
-                                    w.claim_touch_drag_on_axis(crate::Axis::Horizontal);
+                                    w.claim_touch_drag_on_axis(axis);
                                 }
                                 cx.stop_propagation();
                             }
