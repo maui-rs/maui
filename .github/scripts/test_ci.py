@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from ci import ALL, changed_paths, plan
+from ci import ALL, BACKENDS, changed_paths, plan
 
 
 class Routes(unittest.TestCase):
@@ -19,6 +19,15 @@ class Routes(unittest.TestCase):
         metal = plan(["crates/renderers/maui_renderer_metal/src/metal_renderer.rs"])["checks"]
         self.assertIn("tvos", metal)
         self.assertNotIn("watchos", metal)
+
+    def test_intel_checks_have_a_macos_runner(self):
+        for crate, checks in BACKENDS.items():
+            if "intel" in checks:
+                with self.subTest(crate=crate):
+                    group = "renderers" if crate.startswith("maui_renderer_") else "platforms"
+                    selection = plan([f"crates/{group}/{crate}/src/lib.rs"])
+                    self.assertIn("intel", selection["checks"])
+                    self.assertIn("macos", selection["hosts"])
 
     def test_web_and_mini_program(self):
         for name in ("maui_platform_web", "maui_platform_mp_wechat"):

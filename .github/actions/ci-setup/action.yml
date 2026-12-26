@@ -18,7 +18,10 @@ runs:
       if: runner.os == 'macOS'
       shell: bash
       run: |
+        # Xcode may still resolve a simulator SDK to its placeholder Metal tool.
+        xcrun --kill-cache
         if ! xcrun --sdk macosx metal --version; then
           xcodebuild -downloadComponent MetalToolchain
+          xcrun --kill-cache
           xcrun --sdk macosx metal --version
         fi
