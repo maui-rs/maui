@@ -1,6 +1,45 @@
 #include <napi/native_api.h>
 #include <native_window/external_window.h>
 #include <stdlib.h>
+#include <stdint.h>
+#include <string.h>
+
+extern void maui_take_plugin_buffer(uint32_t, void *, void (*)(void *, const uint8_t *, size_t));
+extern void maui_reply_plugin_buffer(uint32_t, const uint8_t *, size_t);
+typedef struct { napi_env env; napi_value result; } PluginBuffer;
+
+static void copy_plugin_buffer(void *ctx, const uint8_t *data, size_t len) {
+    PluginBuffer *buffer=ctx;
+    void *dst = NULL;
+    if (napi_create_arraybuffer(buffer->env,len,&dst,&buffer->result)==napi_ok && len)
+        memcpy(dst,data,len);
+}
+
+static napi_value take_plugin_buffer(napi_env env, napi_callback_info info) {
+    napi_value arg;
+    size_t count=1;
+    uint32_t id;
+    PluginBuffer buffer={env,NULL};
+    if (napi_get_cb_info(env,info,&count,&arg,NULL,NULL)==napi_ok && count==1 &&
+        napi_get_value_uint32(env,arg,&id)==napi_ok)
+        maui_take_plugin_buffer(id,&buffer,copy_plugin_buffer);
+    if (!buffer.result) napi_throw_error(env,NULL,"Expired plugin buffer");
+    return buffer.result;
+}
+
+static napi_value reply_plugin_buffer(napi_env env, napi_callback_info info) {
+    napi_value args[2], result;
+    size_t count=2,len;
+    uint32_t id;
+    void *src;
+    if (napi_get_cb_info(env,info,&count,args,NULL,NULL)==napi_ok && count==2 &&
+        napi_get_value_uint32(env,args[0],&id)==napi_ok &&
+        napi_get_arraybuffer_info(env,args[1],&src,&len)==napi_ok)
+        maui_reply_plugin_buffer(id,src,len);
+    else napi_throw_error(env,NULL,"Expected a plugin ArrayBuffer");
+    napi_get_undefined(env,&result);
+    return result;
+}
 #include <stdbool.h>
 #include <errno.h>
 #include <pthread.h>
@@ -223,6 +262,8 @@ static napi_value lifecycle(napi_env env, napi_callback_info info) {
 static napi_value init(napi_env env, napi_value exports) {
     napi_add_env_cleanup_hook(env,release_wake,env);
     napi_property_descriptor props[] = {
+        {.utf8name="takePluginBuffer", .method=take_plugin_buffer},
+        {.utf8name="replyPluginBuffer", .method=reply_plugin_buffer},
         {.utf8name="registerWake", .method=register_wake},
         {.utf8name="host", .method=host},
         {.utf8name="connect", .method=connect_surface},

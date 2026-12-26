@@ -1,6 +1,8 @@
 //! Export host sources as a self-contained Gradle module or TS entry point.
+mod resources;
 use super::{Platform, Plugin};
 use anyhow::{Context, Result, ensure};
+pub(super) use resources::install_harmony;
 use std::{collections::BTreeMap, fs, path::Path};
 
 pub(super) fn export(
@@ -28,6 +30,7 @@ pub(super) fn write(
 ) -> Result<()> {
     let mut files = BTreeMap::new();
     let mut classes = Vec::new();
+    let mut resources = resources::Resources::default();
     let mut artifacts = std::collections::BTreeSet::new();
     let mut entries = String::new();
     let mut routes = String::new();
@@ -76,6 +79,7 @@ pub(super) fn write(
                 artifacts.insert(dep.to_owned());
             }
             let root = entry.parent().context("missing Android plugin directory")?;
+            resources.android(root, &name, namespace, minimum, &mut files)?;
             for (source_set, extension) in [("kotlin", "kt"), ("java", "java")] {
                 let dest = format!("src/main/{source_set}/{name}");
                 copy_modules(root, &entry, &dest, &mut files, &[extension])?;
@@ -88,6 +92,7 @@ pub(super) fn write(
                 "expected an ArkTS source"
             );
             let root = entry.parent().context("missing ArkTS adapter directory")?;
+            resources.harmony(root, &name)?;
             copy_modules(root, &entry, &name, &mut files, &["ts", "ets"])?;
             let module = entry
                 .file_stem()
@@ -149,13 +154,17 @@ pub(super) fn write(
             .map(|artifact| format!("    implementation(\"{artifact}\")\n"))
             .collect::<String>();
         let has_java = files.keys().any(|path| path.starts_with("src/main/java/"));
-        if !artifacts.is_empty() || has_java {
-            let mut init = String::from(
+        let (settings, attach, modules) = resources.gradle();
+        let dependencies = dependencies + &modules;
+        if !artifacts.is_empty() || has_java || !settings.is_empty() {
+            let mut init = settings;
+            init.push_str(
                 "gradle.beforeProject { project ->\n  if (project.path == ':app') project.pluginManager.withPlugin('com.android.application') {\n",
             );
             if has_java {
                 init.push_str("    project.android.sourceSets.main.java.srcDir(project.providers.gradleProperty('mauiPluginJava').get())\n");
             }
+            init.push_str(&attach);
             for artifact in artifacts {
                 init.push_str(&format!(
                     "    project.dependencies.add('implementation', '{artifact}')\n"
@@ -185,9 +194,12 @@ dependencies {{
         );
         files.insert(
             "consumer-rules.pro".to_owned(),
-            classes
-                .iter()
-                .map(|class| format!("-keep class {class} {{ *; }}\n"))
+            std::iter::once("-keep class rs.maui.generated.MauiPluginHost { *; }\n".to_owned())
+                .chain(
+                    classes
+                        .iter()
+                        .map(|class| format!("-keep class {class} {{ *; }}\n")),
+                )
                 .collect(),
         );
         files.insert(
@@ -237,7 +249,7 @@ dependencies {{
         fs::create_dir_all(file.parent().context("host directory")?)?;
         fs::write(file, source)?;
     }
-    Ok(())
+    resources.write(dir)
 }
 
 fn copy_modules(
@@ -255,7 +267,18 @@ fn copy_modules(
         let name = name.to_str().context("invalid adapter path")?;
         if path == entry
             || name.starts_with('.')
-            || matches!(name, "node_modules" | "target" | "build" | "dist")
+            || matches!(
+                name,
+                "node_modules"
+                    | "oh_modules"
+                    | "target"
+                    | "build"
+                    | "dist"
+                    | "resources"
+                    | "res"
+                    | "assets"
+                    | "jniLibs"
+            )
         {
             continue;
         }

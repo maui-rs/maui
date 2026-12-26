@@ -67,6 +67,7 @@ open class MauiActivity : Activity(), SurfaceHolder.Callback, Choreographer.Fram
         System.loadLibrary("maui_app")
         // Only the current Activity owns the process-wide Rust session.
         if (attached) {
+            host(JSONObject().put("type","pluginDisconnect").toString())
             MauiPluginHost.unbind()
             MauiPlugins.detach()
         }
@@ -74,7 +75,10 @@ open class MauiActivity : Activity(), SurfaceHolder.Callback, Choreographer.Fram
         activity = WeakReference(this)
         pendingUrl = if (state == null) intent.dataString else null
         attached = true
-        MauiPluginHost.bind(this)
+        MauiPluginHost.bind(this) { activity, message ->
+            (activity as MauiActivity).host(message.toString())
+            activity.schedule()
+        }
         MauiPlugins.attach()
         view = SurfaceView(this)
         view.holder.addCallback(this)

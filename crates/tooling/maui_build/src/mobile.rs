@@ -139,6 +139,16 @@ pub(super) fn build(b: &Build, p: &Project) -> Result<PathBuf> {
             );
             fs::remove_file(surface.join("MauiSurface.d.ets"))?;
             p.plugins(b, &surface.join("plugins"))?;
+            super::host::install_harmony(&dir.join("entry"), &surface.join("plugins"))?;
+            let bindings = dir.join("entry/src/main/cpp/types/libmaui_app/index.d.ts");
+            if bindings.is_file() {
+                let mut contents = fs::read_to_string(&bindings)?;
+                if !contents.contains("takePluginBuffer(") {
+                    contents.push('\n');
+                    contents.push_str(include_str!("../templates/native/buffers.d.ts"));
+                    fs::write(bindings, contents)?;
+                }
+            }
             let module = fs::read_to_string(dir.join("entry/src/main/module.json5"))?;
             let permissions = super::permissions::names(Platform::Ohos, false, &module)?;
             fs::write(
@@ -271,6 +281,14 @@ fn gradle(p: &Project, mode: &str) -> Result<PathBuf> {
                 java.canonicalize()?.display()
             ));
         }
+        cmd.arg(format!(
+            "-PmauiPluginRoot={}",
+            dependencies
+                .parent()
+                .context("plugin directory")?
+                .canonicalize()?
+                .display()
+        ));
         cmd.arg("--init-script").arg(dependencies.canonicalize()?);
     }
     cmd.env("ANDROID_HOME", android())

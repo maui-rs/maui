@@ -322,7 +322,7 @@ export class MauiSurface extends XComponentController {
     this.tick.apply = (state: HostState) => {
       for (const call of state.plugins) {
         dispatch(call, context).then((result: string) => {
-          if (!this.disposed && MauiSurface.owner === this) {
+          if (result.length > 0 && !this.disposed && MauiSurface.owner === this) {
             mauiHost.host(result)
             MauiSurface.wake()
           }
