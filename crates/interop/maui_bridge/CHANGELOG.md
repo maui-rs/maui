@@ -1,3 +1,21 @@
+## 0.9.15
+
+- Observe app and window state and release native resources when plugins unload.
+- Resume interrupted event reads and cancel pending calls when a plugin unloads.
+- Keep Android and HarmonyOS error codes and clean up callbacks on cancellation.
+- Send events and transfer binary data on Android, HarmonyOS and WeChat Mini Programs.
+- Keep native views in sync with layout, clipping and focus, and hide them on unmount.
+- Re-export plugins with `export-plugins`. MAUI lists and registers each plugin once.
+- Refresh plugin registration when a local library changes its exports.
+- Include asynchronous calls in the native Android and HarmonyOS plugin templates.
+- Package Android plugin manifests and resources, plus HarmonyOS dependencies and resources.
+- Merge named HarmonyOS elements when plugins share a resource filename.
+- Build shared Swift packages for Apple targets with the SwiftPM helper.
+- Validate plugin entry points and SDK settings with `maui platform check`.
+- Detect missing native sources and resources before publishing with `maui publish`.
+- Report the plugin name and cause on registration failure.
+- Mock host calls and inspect timings, subscriptions, queued events and dropped events.
+
 ## 0.9.14
 
 - Expose link destinations to assistive technology and browsers.
