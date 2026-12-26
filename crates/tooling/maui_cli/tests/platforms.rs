@@ -686,6 +686,19 @@ fn builds_real_registrant_with_renames_features_and_conflict_diagnostics() {
     }
     ok(root, &["create", "sample"]);
     let app = offline_app(root, "sample");
+    let wrapper = root.join("wrapper");
+    fs::create_dir_all(wrapper.join("src")).unwrap();
+    fs::write(wrapper.join("src/lib.rs"), "pub use device_info;").unwrap();
+    let library = wrapper.join("Cargo.toml");
+    let plain = r#"[package]
+name = "wrapper"
+version = "1.0.0"
+edition = "2024"
+[dependencies]
+device_info = { path = "../device_info" }
+[workspace]
+"#;
+    fs::write(&library, plain).unwrap();
     // Exercise the generated build script and registrant without linking a GUI.
     let path = app.join("Cargo.toml");
     let manifest = registrant_manifest(&path).replace(
@@ -695,6 +708,7 @@ use-device = ["dep:phone"]
 [dev-dependencies]
 test_only = { path = "../test_only" }
 [dependencies]
+wrapper = { path = "../wrapper" }
 phone = { path = "../device_info", package = "device_info", optional = true }
 "#,
     );
@@ -712,15 +726,26 @@ fn main() {
         assert_eq!(device.operating_system(),std::env::consts::OS);
         assert_eq!(services.registered(), &["device_info"]);
     }
-    #[cfg(not(feature="use-device"))]
-    assert!(services.registered().is_empty());
-    println!("passed");
+    println!("{:?}", services.registered());
 }
 "#,
     )
     .unwrap();
-    assert!(ok(&app, &["run", "--quiet"]).contains("passed"));
-    assert!(ok(&app, &["run", "--quiet", "--features", "use-device"]).contains("passed"));
+    let run_default = || ok(&app, &["run", "--quiet"]).trim().to_owned();
+    assert_eq!(run_default(), "[]");
+    // Editing only a path dependency's metadata does not modify Cargo.lock.
+    fs::write(
+        &library,
+        format!("{plain}\n[package.metadata.maui]\nexport-plugins = ['device_info']\n"),
+    )
+    .unwrap();
+    assert_eq!(run_default(), r#"["device_info"]"#);
+    fs::write(&library, plain).unwrap();
+    assert_eq!(run_default(), "[]");
+    assert_eq!(
+        ok(&app, &["run", "--quiet", "--features", "use-device"]).trim(),
+        r#"["device_info"]"#
+    );
     let alternate = root.join("alternate/Cargo.toml");
     let alt = fs::read_to_string(&alternate).unwrap().replace(
         "[package.metadata.maui.plugin]",
@@ -1384,11 +1409,29 @@ fn rust_page_receives_async_plugin_replies_and_ignores_late_completion() {
         ],
     );
     let adapter = tmp.path().join("phone-info/platforms/mp-wechat");
+    // Exercise a packet larger than the JSON limit through the real Wasm exports.
+    let implementation = adapter.join("mod.rs");
+    let service = fs::read_to_string(&implementation).unwrap().replace(
+        "Box::pin(async move {",
+        r#"Box::pin(async move {
+            let events = self.0.subscribe("changed", std::num::NonZeroUsize::MIN).unwrap();
+            let data: Vec<u8> = (0..600_005).map(|i| i as u8).collect();
+            let (_, reply) = self.0.transfer("echo", vec![], &data).await.unwrap();
+            assert_eq!(reply, data[2..]);
+            assert_eq!(events.try_recv().unwrap(), "ready");
+            let (_, empty) = self.0.transfer("echo", vec![], &[]).await.unwrap();
+            assert!(empty.is_empty());"#,
+    );
+    fs::write(implementation, service).unwrap();
     fs::write(
         adapter.join("index.ts"),
         r#"import { getLabel } from './helpers/device'
-export function createPagePlugin() {
+export function createPagePlugin(_page: unknown, {emit}: {emit: (topic:string, value:string) => void}) {
     return {
+        echo(bytes: ArrayBuffer) {
+            emit("changed", "ready")
+            return new Uint8Array(bytes).subarray(2)
+        },
         operatingSystem: getLabel,
         dispose() { wx.disposed() }
     }
@@ -1429,7 +1472,7 @@ export function createPagePlugin() {
     assert!(!output.join("app.wasm").exists());
     let script = r#"
 const assert = require('node:assert/strict')
-let spec, disposed=0
+let spec, disposed=0, aborted=0
 const pending=[]
 global.Page = value => {spec=value}
 let wasm
@@ -1449,7 +1492,9 @@ global.wx = {
   getAppBaseInfo:()=>({SDKVersion:'3.7.1'}),
   getWindowInfo:()=>({windowWidth:300,windowHeight:500}),
   disposed: () => { disposed++ },
-  label: () => new Promise((resolve,reject) => pending.push({resolve,reject})),
+  label: () => Object.assign(new Promise((resolve,reject) => pending.push({resolve,reject})), {
+    abort() { aborted++ }
+  }),
 }
 require('./pages/index/index')
 const page=()=>({...spec, data:{...spec.data}, patches:[], setData(p,done){
@@ -1497,6 +1542,7 @@ async function tap(page) {
   const closedCount=first.patches.length
   first.onUnload()
   assert.equal(disposed,1)
+  assert.equal(aborted,1)
   const second=page()
   await second.onLoad({})
   await tap(second)
@@ -1514,6 +1560,7 @@ async function tap(page) {
   assert.equal(first.patches.length,closedCount)
   second.onUnload()
   assert.equal(disposed,2)
+  assert.equal(aborted,1)
   for (const patch of [...first.patches,...second.patches]) {
     assert.deepEqual(Object.keys(patch),['semantics'])
   }
@@ -1806,7 +1853,7 @@ fn harmonyos_plugin_devices_follow_the_package_and_the_provider() {
     let configure = |entry: &str| {
         fs::write(
             &provider,
-            source.replace("backend = \"ndk\"", &format!("backend = \"ndk\"\n{entry}")),
+            format!("{source}\n[package.metadata.maui.plugin.ohos]\n{entry}\n"),
         )
         .unwrap();
     };
@@ -1914,4 +1961,149 @@ fn native_plugins_keep_their_own_namespace_in_a_different_app() {
     }
     assert!(!registry.contains("io.consumer"));
     assert!(!rules.contains("**"));
+}
+
+#[test]
+fn wrappers_forward_only_exported_aliases_and_direct_registration_wins() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    ok(
+        root,
+        &[
+            "new",
+            "-t",
+            "plugin",
+            "--native",
+            "--platforms=android",
+            "probe",
+        ],
+    );
+    for name in ["app", "wrapper"] {
+        let folder = root.join(name);
+        fs::create_dir_all(folder.join("src")).unwrap();
+        let (dep, code) = if name == "app" {
+            ("wrapper = { path = '../wrapper' }", "")
+        } else {
+            (
+                "adapter = { package = 'probe', path = '../probe' }",
+                "pub use adapter;",
+            )
+        };
+        fs::write(folder.join("src/lib.rs"), code).unwrap();
+        fs::write(folder.join("Cargo.toml"),format!("[package]\nname='{name}'\nversion='1.0.0'\nedition='2024'\n[workspace]\n[dependencies]\n{dep}\n")).unwrap();
+    }
+    let app = root.join("app");
+    assert_eq!(report(&app, "android"), serde_json::json!([]));
+    let path = root.join("wrapper/Cargo.toml");
+    let manifest = fs::read_to_string(&path).unwrap();
+    fs::write(
+        &path,
+        format!("{manifest}\n[package.metadata.maui]\nexport-plugins=['adapter']\n"),
+    )
+    .unwrap();
+    assert_eq!(report(&app, "android")[0]["dependency"], "wrapper::adapter");
+    let path = app.join("Cargo.toml");
+    let manifest = fs::read_to_string(&path).unwrap();
+    fs::write(
+        &path,
+        format!("{manifest}\nprobe = {{ path = '../probe', optional = true }}\n"),
+    )
+    .unwrap();
+    let plugins = report(&app, "android");
+    assert_eq!(plugins.as_array().unwrap().len(), 1, "{plugins}");
+    assert_eq!(plugins[0]["dependency"], "wrapper::adapter");
+    assert_eq!(plugins[0]["status"], "supported");
+    let enabled: serde_json::Value = serde_json::from_str(&ok(
+        &app,
+        &[
+            "plugins",
+            "--platform",
+            "android",
+            "--features",
+            "probe",
+            "--json",
+        ],
+    ))
+    .unwrap();
+    assert_eq!(enabled.as_array().unwrap().len(), 1);
+    assert_eq!(enabled[0]["dependency"], "probe");
+    assert_eq!(enabled[0]["status"], "supported");
+    fs::write(
+        &path,
+        format!("{manifest}\nprobe = {{ path = '../probe' }}\n"),
+    )
+    .unwrap();
+    let plugins = report(&app, "android");
+    assert_eq!(plugins.as_array().unwrap().len(), 1);
+    assert_eq!(plugins[0]["dependency"], "probe");
+}
+
+#[test]
+fn publish_checks_helpers_and_resources_beside_custom_entries() {
+    let dir = tempfile::tempdir().unwrap();
+    ok(
+        dir.path(),
+        &[
+            "new",
+            "-t",
+            "plugin",
+            "--native",
+            "--platforms=android",
+            "probe",
+        ],
+    );
+    let plugin = dir.path().join("probe");
+    let path = plugin.join("Cargo.toml");
+    let mut manifest = fs::read_to_string(&path).unwrap().replace(
+        "publish = false",
+        r#"publish = true
+exclude = ["/native/extra", "/native/assets", "/example"]"#,
+    );
+    manifest.push_str(
+        "\n[package.metadata.maui.plugin.android]\nentry = \"native/PlatformPlugin.kt\"\n",
+    );
+    fs::write(path, manifest).unwrap();
+    let root = plugin.join("native");
+    fs::rename(plugin.join("platforms/android"), &root).unwrap();
+    fs::create_dir(root.join("extra")).unwrap();
+    fs::create_dir(root.join("assets")).unwrap();
+    fs::write(root.join("extra/Support.java"), "class Support {}").unwrap();
+    fs::write(root.join("assets/labels.dat"), [0, 255]).unwrap();
+    let out = run(&plugin, &["publish", "--dry-run"]);
+    let errors = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success());
+    assert!(
+        errors.contains("native/extra/Support.java") && errors.contains("native/assets/labels.dat"),
+        "{errors}"
+    );
+}
+
+#[test]
+fn publish_catches_ignored_native_code_before_upload() {
+    let dir = tempfile::tempdir().unwrap();
+    ok(
+        dir.path(),
+        &[
+            "new",
+            "-t",
+            "plugin",
+            "--native",
+            "--platforms=android",
+            "probe",
+        ],
+    );
+    let plugin = dir.path().join("probe");
+    let path = plugin.join("Cargo.toml");
+    let manifest = fs::read_to_string(&path).unwrap().replace(
+        "publish = false",
+        "publish = true\nexclude = [\"/platforms/android/*.kt\", \"/example\"]",
+    );
+    fs::write(path, manifest).unwrap();
+    let out = run(&plugin, &["publish", "--dry-run"]);
+    let errors = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success());
+    assert!(
+        errors.contains("archive omits plugin files") && errors.contains("PlatformPlugin.kt"),
+        "{errors}"
+    );
 }

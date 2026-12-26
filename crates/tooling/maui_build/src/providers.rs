@@ -32,6 +32,79 @@ impl<'a> Graph<'a> {
             .context("missing dependencies")?)
     }
 
+    /// Rust cannot name an arbitrary transitive dependency. Follow only
+    /// libraries which opt in and publicly re-export their dependency aliases.
+    pub(super) fn plugin_edges(&self, root: &'a str) -> Result<Vec<(String, &'a Value, bool)>> {
+        let mut queue = std::collections::VecDeque::from([(root, String::new(), false)]);
+        let mut visited = std::collections::BTreeSet::new();
+        let mut result = Vec::new();
+        while let Some((id, prefix, conditional)) = queue.pop_front() {
+            if !visited.insert(id) {
+                continue;
+            }
+            let package = self.packages[id];
+            let mut exports = std::collections::BTreeSet::new();
+            if id != root {
+                let Some(list) = package["metadata"]["maui"].get("export-plugins") else {
+                    continue;
+                };
+                for entry in list
+                    .as_array()
+                    .context("export-plugins must be an array of dependency aliases")?
+                {
+                    let alias = entry.as_str().context("invalid exported alias")?;
+                    ensure!(exports.insert(alias), "duplicate plugin export {alias}");
+                    let declared = package["dependencies"]
+                        .as_array()
+                        .context("missing dependency declarations")?
+                        .iter()
+                        .any(|d| {
+                            d["kind"].is_null()
+                                && d["rename"]
+                                    .as_str()
+                                    .or(d["name"].as_str())
+                                    .is_some_and(|n| n.replace('-', "_") == alias)
+                        });
+                    ensure!(
+                        declared,
+                        "{} exports unknown plugin dependency {alias}",
+                        package["name"]
+                    );
+                }
+            }
+            for dep in self.deps(id)? {
+                let alias = dep["name"].as_str().context("missing dependency name")?;
+                if id != root && !exports.contains(alias) {
+                    continue;
+                }
+                let kinds = dep["dep_kinds"]
+                    .as_array()
+                    .context("missing dependency kinds")?;
+                if !kinds.iter().any(|k| k["kind"].is_null()) {
+                    continue;
+                }
+                let target_specific = conditional
+                    || !kinds
+                        .iter()
+                        .any(|k| k["kind"].is_null() && k["target"].is_null());
+                let child = dep["pkg"].as_str().context("missing package id")?;
+                let path = format!("{prefix}{alias}");
+                let target = self
+                    .packages
+                    .get(child)
+                    .context("missing plugin dependency")?;
+                // A local library can start re-exporting plugins on a metadata-only edit.
+                if target["source"].is_null() || target["metadata"]["maui"].is_object() {
+                    result.push((path.clone(), *target, target_specific));
+                }
+                if target["metadata"]["maui"].get("export-plugins").is_some() {
+                    queue.push_back((child, format!("{path}::"), target_specific));
+                }
+            }
+        }
+        Ok(result)
+    }
+
     fn dependency(&self, id: &str, name: &str) -> Result<Option<&'a Value>> {
         let mut found = None;
         for dep in self.deps(id)? {
@@ -81,7 +154,7 @@ impl<'a> Graph<'a> {
             Ok(())
         };
         let framework = self.dependency(root, "maui")?;
-        if matches!(mode, Mode::Build) {
+        if matches!(mode, Mode::Build | Mode::Check(_)) && !plugins.is_empty() {
             ensure!(
                 framework.is_some(),
                 "the generated registrant requires maui with the plugins feature"
@@ -93,7 +166,7 @@ impl<'a> Graph<'a> {
                 bind(maui, sdk)?;
             } else {
                 ensure!(
-                    !matches!(mode, Mode::Build),
+                    !matches!(mode, Mode::Build | Mode::Check(_)) || plugins.is_empty(),
                     "enable the plugins feature on maui"
                 );
             }
@@ -123,6 +196,69 @@ impl<'a> Graph<'a> {
                     )
                 })?;
                 bind(owner, sdk)?;
+                if matches!(mode, Mode::Check(_) | Mode::Package(_))
+                    && id == provider.unwrap_or(public)["id"]
+                {
+                    let config = &plugin.platforms[platform.name()];
+                    let dir = std::path::Path::new(
+                        owner["manifest_path"]
+                            .as_str()
+                            .context("missing plugin manifest")?,
+                    )
+                    .parent()
+                    .context("missing manifest directory")?;
+                    if config["backend"] == "swiftpm" {
+                        let package = [
+                            dir.join("platforms").join(platform.name()),
+                            dir.join("platforms/apple"),
+                            dir.to_owned(),
+                        ];
+                        ensure!(
+                            package.iter().any(|p| p.join("Package.swift").is_file()),
+                            "{}: SwiftPM needs a Package.swift for {}",
+                            plugin.name,
+                            platform.name()
+                        );
+                    }
+                    if let Some(path) = config["entry"].as_str() {
+                        let source = std::fs::read_to_string(dir.join(path))?;
+                        if config["backend"] == "kotlin" {
+                            let namespace =
+                                config["namespace"].as_str().context("missing namespace")?;
+                            let actual = source
+                                .lines()
+                                .find_map(|line| line.trim().strip_prefix("package "))
+                                .unwrap_or("")
+                                .split_whitespace()
+                                .next()
+                                .unwrap_or("")
+                                .trim_end_matches(';')
+                                .replace('\u{60}', "");
+                            ensure!(
+                                actual == namespace,
+                                "{}: {path} must declare package {namespace}",
+                                plugin.name
+                            );
+                        }
+                        if matches!(
+                            config["backend"].as_str(),
+                            Some("kotlin" | "arkts" | "typescript")
+                        ) {
+                            let node = self
+                                .nodes
+                                .get(sdk["id"].as_str().context("missing SDK id")?)
+                                .context("missing SDK node")?;
+                            ensure!(
+                                node["features"]
+                                    .as_array()
+                                    .is_some_and(|features| features.iter().any(|f| f == "host")),
+                                "{}: enable the host feature on maui_plugin for {}",
+                                plugin.name,
+                                platform.name()
+                            );
+                        }
+                    }
+                }
             }
             if let Some(api) = public["metadata"]["maui"]["plugin"]["api-package"].as_str()
                 && let Some(package) = self.dependency(&plugin.id, api)?

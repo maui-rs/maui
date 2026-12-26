@@ -547,3 +547,60 @@ fn native_identity_is_preserved_when_adding_or_repairing_platforms() {
     fails(&root, &["platform", "init", "web"], "reverse domain");
     assert!(!root.join("platforms/web").exists());
 }
+
+#[test]
+fn checks_adapter_configuration_only_on_the_selected_target() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    ok(dir, &["new", "demo", "--platforms=android,ios"]);
+    ok(
+        dir,
+        &[
+            "new",
+            "camera",
+            "-t",
+            "plugin",
+            "--native",
+            "--platforms=android,ios",
+        ],
+    );
+    let root = offline_app(dir, "demo");
+    let manifest = root.join("Cargo.toml");
+    fs::write(
+        &manifest,
+        fs::read_to_string(&manifest).unwrap() + "\n[dependencies.camera]\npath = \"../camera\"\n",
+    )
+    .unwrap();
+    let entry = dir.join("camera/platforms/android/PlatformPlugin.kt");
+    let source = fs::read_to_string(&entry).unwrap();
+    fs::write(
+        &entry,
+        source.replace("package rs.maui.camera", "package com.example.mismatch"),
+    )
+    .unwrap();
+    fails(
+        &root,
+        &["platform", "check", "android"],
+        "must declare package rs.maui.camera",
+    );
+    ok(&root, &["platform", "check", "ios"]);
+    fs::write(&entry, source).unwrap();
+    let manifest = dir.join("camera/Cargo.toml");
+    fs::write(
+        &manifest,
+        fs::read_to_string(&manifest).unwrap()
+            + "\n[package.metadata.maui.plugin.ios]\nbackend = \"swiftpm\"\n",
+    )
+    .unwrap();
+    fs::rename(
+        dir.join("camera/platforms/ios/Package.swift"),
+        dir.join("camera/platforms/ios/omitted.swift"),
+    )
+    .unwrap();
+    fails(
+        &root,
+        &["platform", "check", "ios"],
+        "SwiftPM needs a Package.swift",
+    );
+    ok(&root, &["platform", "check", "android"]);
+}

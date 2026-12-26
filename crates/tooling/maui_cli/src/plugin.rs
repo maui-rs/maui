@@ -33,54 +33,42 @@ fn swift_package(dir: &Path, ident: &str) -> Result<()> {
     )
 }
 
-fn swift_build(root: &Path, platforms: &[Platform], ident: &str, layout: Layout) -> Result<()> {
+fn swift_build(root: &Path, platforms: &[Platform], ident: &str, layout: Layout) -> Result<bool> {
     let mut targets = String::new();
-    if platforms.contains(&Platform::Macos) {
-        targets.push_str(r#"        "aarch64-apple-darwin" | "x86_64-apple-darwin" => ("macosx", "macosx12.0", "", "platforms/macos"),
-"#);
+    for platform in platforms.iter().filter(|p| {
+        matches!(
+            p,
+            Platform::Macos | Platform::Ios | Platform::Tvos | Platform::Watchos
+        )
+    }) {
+        let os = platform.name();
+        let dir = if layout == Layout::Federated {
+            ".".to_owned()
+        } else {
+            format!("platforms/{os}")
+        };
+        targets.push_str(&format!("        ({os:?}, {dir:?}),\n"));
     }
-    if platforms.contains(&Platform::Ios) {
-        targets.push_str(r#"        "aarch64-apple-ios" => ("iphoneos", "ios15.0", "", "platforms/ios"),
-        "aarch64-apple-ios-sim" | "x86_64-apple-ios" => ("iphonesimulator", "ios15.0", "-simulator", "platforms/ios"),
-"#);
+    if targets.is_empty() {
+        return Ok(false);
     }
-    if platforms.contains(&Platform::Tvos) {
-        targets.push_str(r#"        "aarch64-apple-tvos" => ("appletvos", "tvos15.0", "", "platforms/tvos"),
-        "aarch64-apple-tvos-sim" => ("appletvsimulator", "tvos15.0", "-simulator", "platforms/tvos"),
-"#);
-    }
-    if platforms.contains(&Platform::Watchos) {
-        targets.push_str(r#"        "aarch64-apple-watchos" => ("watchos", "watchos26.0", "", "platforms/watchos"),
-        "aarch64-apple-watchos-sim" => ("watchsimulator", "watchos26.0", "-simulator", "platforms/watchos"),
-"#);
-    }
-    if !targets.is_empty() {
-        if layout == Layout::Federated {
-            targets = targets
-                .replace("platforms/ios", ".")
-                .replace("platforms/watchos", ".")
-                .replace("platforms/tvos", ".")
-                .replace("platforms/macos", ".");
-        }
-        write_new(
-            root,
-            "build.rs",
-            &include_str!("../templates/apple/build.rs")
-                .replace("__MODULE__", &format!("Maui{ident}"))
-                .replace("__TARGETS__", targets.trim_end()),
-        )?;
-    }
-    Ok(())
+    write_new(
+        root,
+        "build.rs",
+        &include_str!("../templates/apple/build.rs")
+            .replace("__MODULE__", &format!("Maui{ident}"))
+            .replace("__TARGETS__", targets.trim_end()),
+    )?;
+    Ok(true)
 }
 
 fn platform_source(
     dir: &Path,
     ident: &str,
+    interface: &str,
     platform: Platform,
     kind: Implementation,
-    layout: Layout,
     org: &Organization,
-    metadata: &mut String,
 ) -> Result<()> {
     let name = platform.name();
     let source = match (kind, platform) {
@@ -93,15 +81,15 @@ fn platform_source(
             Platform::Ios | Platform::Tvos | Platform::Watchos | Platform::Macos,
         ) => {
             swift_package(dir, ident)?;
-            if layout == Layout::Federated {
-                swift_build(dir, &[platform], ident, layout)?;
-            }
             include_str!("../templates/apple/implementation.rs")
                 .replace("__SYMBOL__", &format!("maui_{ident}_level"))
         }
         (Implementation::Native, Platform::Ohos) => {
-            // The NDK template has no host source to distinguish it from plain Rust.
-            metadata.push_str("\n[package.metadata.maui.plugin.ohos]\nbackend = \"ndk\"\n");
+            write_new(
+                dir,
+                "PlatformPlugin.ets",
+                include_str!("../templates/PlatformPlugin.ets"),
+            )?;
             include_str!("../templates/ohos.rs").to_owned()
         }
         (Implementation::Native, Platform::Android) => {
@@ -110,7 +98,8 @@ fn platform_source(
                 dir,
                 "PlatformPlugin.kt",
                 &include_str!("../templates/android/PlatformPlugin.kt")
-                    .replace("__PACKAGE__", &maui_build::kotlin_package(&namespace)),
+                    .replace("__PACKAGE__", &maui_build::kotlin_package(&namespace))
+                    .replace("__INTERFACE__", interface),
             )?;
             let symbol = format!(
                 "Java_{}_PlatformPlugin_publishLevel",
@@ -139,9 +128,15 @@ fn child_package(root: &Path, name: &str, deps: &str, code: &str) -> Result<()> 
     write_new(root, "src/lib.rs", code)
 }
 
-fn implementation(platform: Platform, directory: &str) -> String {
+fn uses_adapter(platform: Platform, kind: Implementation) -> bool {
+    platform == Platform::MpWechat
+        || (kind == Implementation::Native
+            && matches!(platform, Platform::Android | Platform::Ohos))
+}
+
+fn implementation(platform: Platform, directory: &str, kind: Implementation) -> String {
     let condition = platform.dependency_condition();
-    let (arg, service) = if platform == Platform::MpWechat {
+    let (arg, service) = if uses_adapter(platform, kind) {
         ("services", "platform::PlatformInfo(services.adapter()?)")
     } else {
         ("_", "platform::PlatformInfo")
@@ -179,20 +174,26 @@ pub(super) fn files(
             let path = format!("platforms/{}/", platform.name());
             let dir = root.join(&path);
             fs::create_dir_all(&dir)?;
-            platform_source(&dir, &ident, platform, kind, layout, org, &mut metadata)?;
-            modules.push_str(&implementation(platform, &path));
+            platform_source(&dir, &ident, &package.0, platform, kind, org)?;
+            modules.push_str(&implementation(platform, &path, kind));
         }
         if metadata.is_empty() {
             metadata.push_str("\n[package.metadata.maui.plugin]\n");
         }
-        if kind == Implementation::Native {
-            swift_build(root, platforms, &ident, layout)?;
-        }
         dependencies.push_str(&format!("maui_plugin = {{ {runtime} }}\n"));
-        if platforms.contains(&Platform::MpWechat) {
+        if kind == Implementation::Native && swift_build(root, platforms, &ident, layout)? {
+            dependencies.push_str(&format!(
+                "\n[build-dependencies]\nmaui_plugin = {{ {runtime}, features = [\"swiftpm\"] }}\n"
+            ));
+        }
+        for platform in platforms
+            .iter()
+            .copied()
+            .filter(|&target| uses_adapter(target, kind))
+        {
             dependencies.push_str(&format!(
                 "\n[target.'cfg({})'.dependencies]\nmaui_plugin = {{ {runtime}, features = [\"host\"] }}\n",
-                Platform::MpWechat.dependency_condition()
+                platform.dependency_condition()
             ));
         }
         let lib = service(INTERFACE, &modules);
@@ -248,9 +249,12 @@ pub(super) fn files(
             package.0
         );
         fs::create_dir_all(&dir)?;
-        platform_source(&dir, &provider, platform, kind, layout, org, &mut child)?;
+        platform_source(&dir, &provider, &package.0, platform, kind, org)?;
+        if kind == Implementation::Native && swift_build(&dir, &[platform], &provider, layout)? {
+            child.push_str("\n[build-dependencies]\nmaui_plugin = { workspace = true, features = [\"swiftpm\"] }\n");
+        }
         let condition = platform.dependency_condition();
-        let runtime = if platform == Platform::MpWechat {
+        let runtime = if uses_adapter(platform, kind) {
             "maui_plugin = { workspace = true, features = [\"host\"] }"
         } else {
             "maui_plugin.workspace = true"
@@ -261,7 +265,7 @@ pub(super) fn files(
         modules.push_str(&format!(
             "    all({condition}, feature = {feature:?}) => {{ pub use {provider}::register; }}\n"
         ));
-        let code = service(&interface, &implementation(platform, ""));
+        let code = service(&interface, &implementation(platform, "", kind));
         child_package(&dir, &provider, &child, &code)?;
     }
     let lib = format!(

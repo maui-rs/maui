@@ -385,13 +385,14 @@ fn tv_and_watch_plugins_have_independent_native_targets() {
                 .join("Package.swift")
                 .is_file()
         );
-        assert!(build.contains(&format!("aarch64-apple-{os}-sim")));
+        assert!(build.contains(&format!("platforms/{os}")));
     }
-    assert!(!build.contains("apple-ios"));
+    assert!(!build.contains("platforms/ios"));
+    assert!(manifest.contains("features = [\"swiftpm\"]"));
     assert!(!root.join("platforms/ios").exists());
-    assert!(manifest.contains("[package.metadata.maui.plugin.ohos]"));
-    assert!(manifest.contains("backend = \"ndk\""));
-    assert!(!manifest.contains("[package.metadata.maui.plugin]"));
+    assert!(root.join("platforms/ohos/PlatformPlugin.ets").is_file());
+    assert!(manifest.contains("features = [\"host\"]"));
+    assert!(manifest.contains("[package.metadata.maui.plugin]"));
     let result = maui(temp.path(), &["build", "watchos", "--wearable"]);
     assert!(!result.status.success());
     assert!(String::from_utf8_lossy(&result.stderr).contains("--wearable requires ohos"));

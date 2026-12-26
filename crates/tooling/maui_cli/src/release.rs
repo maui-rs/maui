@@ -211,12 +211,148 @@ pub(super) struct Publish {
     registry: Option<String>,
 }
 
+/// Validate the exact selection Cargo will package, including files omitted
+/// by .gitignore, include/exclude or a nested Cargo workspace.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "Cargo computes its own package file list"
+)]
+fn check_archive(package: &Package) -> Result<()> {
+    let root = package
+        .manifest_path
+        .parent()
+        .context("missing crate root")?;
+    let listing = Command::new("cargo")
+        .args(["package", "--list", "--manifest-path"])
+        .arg(&package.manifest_path)
+        .output()?;
+    ensure!(
+        listing.status.success(),
+        "{}",
+        String::from_utf8_lossy(&listing.stderr)
+    );
+    let names = std::str::from_utf8(&listing.stdout)?
+        .lines()
+        .map(|s| s.replace('\\', "/"))
+        .collect::<BTreeSet<_>>();
+    let mut expected = Vec::new();
+    fn sources(root: &Path, dir: &Path, expected: &mut Vec<String>, resources: bool) -> Result<()> {
+        for item in fs::read_dir(dir)? {
+            let item = item?;
+            let path = item.path();
+            let name = item.file_name();
+            let name = name.to_str().context("non-UTF-8 adapter path")?;
+            // Names such as "build" or "tests" can occur in real asset paths.
+            // The host copies those directories verbatim once inside resources.
+            if name.starts_with('.')
+                || (!resources
+                    && matches!(
+                        name,
+                        "target" | "node_modules" | "dist" | "build" | "oh_modules"
+                    ))
+                || (!resources && root == dir && matches!(name, "example" | "tests"))
+            {
+                continue;
+            }
+            let include = resources
+                || matches!(
+                    name,
+                    "res"
+                        | "resources"
+                        | "Resources"
+                        | "assets"
+                        | "Sources"
+                        | "jniLibs"
+                        | "rawfile"
+                );
+            if item.file_type()?.is_dir() {
+                if !include && path.join("Cargo.toml").is_file() {
+                    continue;
+                }
+                sources(root, &path, expected, include)?;
+            } else if include
+                || name == "AndroidManifest.xml"
+                || name == "oh-package.json5"
+                || matches!(
+                    path.extension().and_then(|s| s.to_str()),
+                    Some(
+                        "kt" | "java"
+                            | "ets"
+                            | "ts"
+                            | "swift"
+                            | "js"
+                            | "mjs"
+                            | "h"
+                            | "c"
+                            | "cpp"
+                            | "rs"
+                            | "so"
+                            | "har"
+                    )
+                )
+            {
+                expected.push(
+                    path.strip_prefix(root)?
+                        .to_str()
+                        .context("invalid source path")?
+                        .replace('\\', "/"),
+                );
+            }
+        }
+        Ok(())
+    }
+    if let Some(plugin) = package.metadata["maui"]["plugin"].as_object() {
+        // A custom entry may live outside platforms/. The host includes sibling
+        // sources and resources from the entry's directory too.
+        let mut roots = BTreeSet::new();
+        if plugin.contains_key("implements") {
+            roots.insert(root.to_owned());
+        } else if root.join("platforms").is_dir() {
+            roots.insert(root.join("platforms"));
+        }
+        for entry in plugin
+            .values()
+            .filter_map(|config| config["entry"].as_str())
+        {
+            let path = root.join(entry);
+            expected.push(
+                path.strip_prefix(root)?
+                    .to_string_lossy()
+                    .replace('\\', "/"),
+            );
+            roots.insert(
+                path.parent()
+                    .context("missing adapter directory")?
+                    .to_owned(),
+            );
+        }
+        for dir in &roots {
+            if !dir.ancestors().skip(1).any(|p| roots.contains(p)) {
+                sources(root, dir, &mut expected, false)?;
+            }
+        }
+        if root.join("build.rs").is_file() {
+            expected.push("build.rs".into())
+        }
+    }
+    expected.retain(|name| !names.contains(name));
+    expected.sort();
+    expected.dedup();
+    ensure!(
+        expected.is_empty(),
+        "{} archive omits plugin files: {}. Check Cargo include/exclude and ignored files.",
+        package.name,
+        expected.join(", ")
+    );
+    Ok(())
+}
+
 impl Publish {
     pub(super) fn run(self) -> Result<ExitCode> {
         let workspace = Workspace::load()?;
         let packages = workspace.plan()?;
         let mut blocked = false;
-        for package in packages {
+        for package in &packages {
             let status = if package.publish.as_ref().is_some_and(Vec::is_empty) {
                 blocked = true;
                 " (publish = false)"
@@ -232,6 +368,9 @@ impl Publish {
             !blocked,
             "publish = false in plugin workspace. Check package metadata before enabling publication"
         );
+        for package in packages {
+            check_archive(package)?;
+        }
         let mut cmd = Command::new("cargo");
         cmd.args(["publish", "--workspace"]);
         if !self.execute {

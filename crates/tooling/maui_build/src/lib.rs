@@ -548,6 +548,7 @@ impl std::fmt::Display for Support<'_> {
 
 enum Mode<'a> {
     Inspect(&'a [String]),
+    Check(&'a [String]),
     Package(&'a Build),
     AllFeatures,
     Build,
@@ -632,7 +633,7 @@ fn discover(target: Option<(&str, Platform)>, mode: Mode<'_>, wearable: bool) ->
             }
         }
         Mode::Package(options) => options.configure_cargo(&mut cmd),
-        Mode::Inspect(features) => {
+        Mode::Inspect(features) | Mode::Check(features) => {
             if !features.is_empty() {
                 cmd.arg("--features").arg(features.join(","));
             }
@@ -681,34 +682,31 @@ fn discover(target: Option<(&str, Platform)>, mode: Mode<'_>, wearable: bool) ->
         );
         result.push(p)
     }
-    // Only normal, direct dependencies can be referenced in generated Rust.
-    for dep in resolved.deps(root)? {
-        let kinds = dep["dep_kinds"]
-            .as_array()
-            .context("missing dependency kinds")?;
-        if !kinds.iter().any(|k| k["kind"].is_null()) {
+    // Breadth first, so a direct dependency always wins over a re-export.
+    let mut seen = BTreeSet::new();
+    for (alias, package, conditional) in resolved.plugin_edges(root)? {
+        if !seen.insert(package["id"].as_str().context("missing plugin id")?) {
             continue;
         }
-        let package = packages
-            .get(dep["pkg"].as_str().context("missing package id")?)
-            .context("missing dependency")?;
         if package["name"]
             .as_str()
             .is_some_and(|name| defaults.contains(name))
         {
             continue;
         }
-        let alias = dep["name"].as_str().context("missing dependency name")?;
-        if let Some(mut plugin) = Plugin::parse(package, alias)
+        if let Some(mut plugin) = Plugin::parse(package, &alias)
             .with_context(|| format!("invalid MAUI metadata for {alias}"))?
         {
-            if !kinds
-                .iter()
-                .any(|k| k["kind"].is_null() && k["target"].is_null())
-            {
+            if conditional {
                 plugin.dependency = Dependency::TargetSpecific;
             }
             result.push(plugin);
+        } else if matches!(mode, Mode::Build) && package["source"].is_null() {
+            // Cargo.lock does not change when a path dependency edits export-plugins.
+            let manifest = package["manifest_path"]
+                .as_str()
+                .context("missing manifest")?;
+            println!("cargo:rerun-if-changed={manifest}");
         }
     }
     for plugin in &mut result {
@@ -741,10 +739,7 @@ fn discover(target: Option<(&str, Platform)>, mode: Mode<'_>, wearable: bool) ->
         })
     {
         for mut extra in discover(None, Mode::AllFeatures, false)?.plugins {
-            if !result
-                .iter()
-                .any(|p| p.alias == extra.alias && p.manifest == extra.manifest)
-            {
+            if !result.iter().any(|p| p.id == extra.id) {
                 extra.dependency = Dependency::Disabled;
                 result.push(extra);
             }
@@ -778,17 +773,26 @@ fn inspect_target(platform: Platform, mode: Mode<'_>, wearable: bool) -> Result<
 pub fn check_platform(platform: Platform, features: &[String], wearable: bool) -> Result<()> {
     let project = build::Project::open(platform, None, wearable)?;
     project.check_host()?;
-    let plugins = inspect_target(platform, Mode::Inspect(features), wearable)?;
+    let plugins = inspect_target(platform, Mode::Check(features), wearable)?;
     permissions::check(
         &plugins,
         platform,
         Some(&project.min),
         &project.host(),
         false,
-    )
+    )?;
+    if matches!(
+        platform,
+        Platform::Android | Platform::Ohos | Platform::MpWechat
+    ) {
+        let temp = tempfile::tempdir()?;
+        let dir = temp.path().join("plugins");
+        host::write(&plugins, platform, Some(&project.min), &dir, true)?;
+    }
+    Ok(())
 }
 
-/// Show all direct declarations, including dependencies disabled on this target.
+/// Show direct and explicitly re-exported plugins, including disabled dependencies.
 pub fn list_plugins(
     platform: Option<Platform>,
     minimum: Option<&str>,
@@ -870,10 +874,10 @@ pub fn list_plugins(
             let status = match plugin.status(p, version)? {
                 status @ (Support::Disabled | Support::Unsupported) => status,
                 status if !active.contains_key(&p) => status,
-                _ => match active.get(&p).and_then(|list| {
-                    list.iter()
-                        .find(|other| other.alias == plugin.alias && other.id == plugin.id)
-                }) {
+                _ => match active
+                    .get(&p)
+                    .and_then(|list| list.iter().find(|other| other.id == plugin.id))
+                {
                     Some(other) => other.status(p, version)?,
                     None => Support::Excluded,
                 },
@@ -888,10 +892,9 @@ pub fn list_plugins(
             statuses.insert(p.name(), status.to_string());
         }
         let status = &statuses[platform.name()];
-        let resolved = active.get(&platform).and_then(|list| {
-            list.iter()
-                .find(|other| other.alias == plugin.alias && other.id == plugin.id)
-        });
+        let resolved = active
+            .get(&platform)
+            .and_then(|list| list.iter().find(|other| other.id == plugin.id));
         if json_output {
             let mut platforms = plugin.platforms.clone();
             if let Some(config) = resolved.and_then(|p| p.platforms.get("ohos")) {
@@ -1016,15 +1019,18 @@ pub fn generate_plugins() -> Result<()> {
         }
         let alias = &plugin.alias;
         ensure!(
-            !alias.is_empty()
-                && alias
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'_'),
+            alias.split("::").all(|part| !part.is_empty()
+                && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')),
             "invalid Rust crate alias"
         );
+        let path = alias
+            .split("::")
+            .map(|part| format!("r#{part}"))
+            .collect::<Vec<_>>()
+            .join("::");
         let registration = format!(
-            "services.register_plugin({:?}, ::r#{alias}::register).map_err(|_| {:?})?;",
-            plugin.interface, plugin.name
+            "services.register_plugin({:?}, ::{path}::register)?;",
+            plugin.interface
         );
         if let Some(condition) = ohos::guard(&plugin) {
             registrations.push_str(&format!("    if {condition} {{ {registration} }}\n"));
@@ -1033,12 +1039,12 @@ pub fn generate_plugins() -> Result<()> {
         }
     }
     let code = format!(
-        "pub fn maui_register_plugins(services: &mut ::maui::plugin::Services) -> Result<(), &'static str> {{\n    let _ = &services;\n{registrations}    Ok(())\n}}\n"
+        "pub fn maui_register_plugins(services: &mut ::maui::plugin::Services) -> Result<(), ::maui::plugin::RegistrationError> {{\n    let _ = &services;\n{registrations}    Ok(())\n}}\n"
     );
     let code = if platform == Platform::MpWechat {
         code
     } else {
-        code + "pub fn maui_services() -> Result<::maui::plugin::Services, &'static str> {\n    let mut services = ::maui::plugin::Services::default();\n    maui_register_plugins(&mut services)?;\n    Ok(services)\n}\n"
+        code + "pub fn maui_services() -> Result<::maui::plugin::Services, ::maui::plugin::RegistrationError> {\n    let mut services = ::maui::plugin::Services::default();\n    maui_register_plugins(&mut services)?;\n    Ok(services)\n}\n"
     };
     fs::write(
         PathBuf::from(env::var_os("OUT_DIR").context("missing OUT_DIR")?).join("maui_plugins.rs"),
