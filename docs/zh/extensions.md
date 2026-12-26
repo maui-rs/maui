@@ -65,6 +65,25 @@ org = "rs.maui"
 
 应用模板在创建视图前调用 `maui_services()`。微信小程序的每个页面都有独立的服务注册表。
 
+### 在 Rust 库中转发插件 {#export-plugins}
+
+如果一个库依赖 `path_provider`，希望应用只添加这个库就能注册插件，在库的 `src/lib.rs` 中写入 `pub use path_provider;`，并在已有的 `[package.metadata.maui]` 中声明要转发的依赖名。
+
+```toml
+[package.metadata.maui]
+export-plugins = ["path_provider"]
+```
+
+如果依赖已重命名，两处都用 Rust 代码中的别名。应用直接依赖同一个插件时只注册一次。MAUI 只沿声明的依赖查找插件，遵循 Cargo 的目标平台和功能开关。
+
+### 生命周期与测试 {#plugin-lifecycle}
+
+在 `register` 中通过 `services.on_lifecycle` 监听应用状态，通过 `services.events()` 建立随插件关闭的事件源。`emit` 返回未收到事件的订阅数，`emit_latest` 在队列满时用最新状态替换最早的一条。注册失败会回滚该插件创建的服务和监听器，`RegistrationError` 保留插件名与原因。
+
+通过 `adapter.release_on_drop` 绑定原生资源的释放方法，并在 UI 执行器上运行传入的任务。保留返回的句柄，直到资源不再使用。显式释放成功后调用 `disarm()`，避免重复释放。Android 和 HarmonyOS 宿主重建时，旧句柄不会向新宿主发送清理请求。
+
+在开发依赖中启用 `maui_plugin` 的 `test-support` 功能，可用 `host::testing::MockHost` 模拟平台调用。应用启用 `maui` 的 `plugin-host` 功能后，`cx.plugin_diagnostics()` 可查看每个插件的请求数、耗时、订阅数、排队和丢弃的事件数。
+
 ## 声明插件要求 {#permissions}
 
 在上例插件的 `Cargo.toml` 中，为需要相机的目标添加以下声明。已有平台表时，在原表中添加字段。分包插件在实现包中声明。
@@ -120,6 +139,8 @@ maui publish --plan
 ```
 
 补齐描述和许可证。确认可以公开后，将根目录 `Cargo.toml` 中的 `publish` 设为 `true`。单包插件修改 `[package]`，联邦插件修改 `[workspace.package]`。运行 `maui publish --dry-run` 验证打包。只有 `maui publish --execute` 会上传。应用通过 `maui add phone_info` 添加入口包。
+
+`maui publish` 会核对 Cargo 打包清单中的原生源码和资源。若有遗漏，先检查 `include`、`exclude` 和忽略规则。
 
 ## 检查平台支持 {#support}
 

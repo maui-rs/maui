@@ -67,6 +67,25 @@ Define the public API in `src/lib.rs` and the implementations in `platforms/<pla
 
 The app template calls `maui_services()` before creating views. Each WeChat page has its own service registry.
 
+### Re-export plugins from a Rust library {#export-plugins}
+
+To register `path_provider` when an app adds your library, write `pub use path_provider;` in the library’s `src/lib.rs`. List the dependency in the library’s existing `[package.metadata.maui]` table.
+
+```toml
+[package.metadata.maui]
+export-plugins = ["path_provider"]
+```
+
+Use the Rust alias in both places if you rename the dependency. A direct dependency on the same plugin takes precedence and the app registers it once. MAUI follows explicit exports and respects Cargo targets and features.
+
+### Lifecycle and tests {#plugin-lifecycle}
+
+During registration, use `services.on_lifecycle` to observe app transitions and `services.events()` to create an event source that closes on unload. `emit` counts missed deliveries. `emit_latest` replaces the oldest item when a subscriber queue is full. Failed registration rolls back the plugin’s services and listeners. `RegistrationError` identifies the plugin and cause.
+
+Bind a native release method with `adapter.release_on_drop` and schedule the supplied future on the UI executor. Keep the guard for the lifetime of the resource. After a successful explicit release, call `disarm()` to prevent duplicate cleanup. On Android and HarmonyOS, a guard from a previous host cannot send cleanup requests to its replacement.
+
+Enable `test-support` on the `maui_plugin` development dependency to simulate platform requests with `host::testing::MockHost`. Enable `plugin-host` on `maui` to inspect per-plugin request counts, durations, active subscriptions, queued events and dropped events with `cx.plugin_diagnostics()`.
+
 ## Declare plugin requirements {#permissions}
 
 For a plugin that uses the camera, add the following fields to the matching platform tables in the plugin's `Cargo.toml`. For a federated plugin, declare each requirement in its implementation package.
@@ -122,6 +141,8 @@ maui publish --plan
 ```
 
 Add descriptions and licenses. When ready, set `publish = true` in the root `Cargo.toml` under `[package]` for a single crate or `[workspace.package]` for a federated plugin. Run `maui publish --dry-run` to check packaging. Only `maui publish --execute` uploads packages. Apps install the public package with `maui add phone_info`.
+
+`maui publish` checks the native sources and resources in Cargo’s package list. If files are missing, check `include`, `exclude` and ignore rules.
 
 ## Check platform support {#support}
 

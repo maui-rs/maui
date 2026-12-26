@@ -51,6 +51,16 @@ Register handlers with `MauiPluginHost.register`. Use `MauiPluginHost.launch` to
 
 Place helper `.kt` and `.java` files alongside the Android entry point or in its subdirectories. MAUI exports each language to its Gradle source set.
 
+Place `AndroidManifest.xml`, `res/`, `assets/` and `jniLibs/` next to the Kotlin entry point. MAUI generates a separate Android resource module so Kotlin code can use the plugin’s own `R` class. In a custom host, include each exported module under `android/` in Gradle settings.
+
+## Asynchronous calls and native views {#host}
+
+Android and HarmonyOS native templates enable the `host` feature of `maui_plugin`. Obtain `services.adapter()?` during registration. Invoke asynchronous methods with `adapter.call`. With `adapter.transfer`, the last native argument is a Kotlin `ByteArray` or an ArkTS `ArrayBuffer`.
+
+`adapter.subscribe` creates a bounded queue per subscriber. Call `MauiPluginHost.emit` in Kotlin or import `emit` from the generated `../Plugins` module in ArkTS. Pass the plugin name, topic and event value. Use `onCancel` to register cleanup when the task starts.
+
+Create a `maui::NativeOverlay`, retain its handle and render a clone. The callback receives a `NativePlacement` with full bounds, visible rectangle, scale, layer and focus. Hide the native view when the callback receives `None`.
+
 ## HarmonyOS {#ohos}
 
 Phones, tablets, PCs and [smartwatches](./platforms/harmonyos.md#wearable) share `ohos`. The template reads the API level through the NDK in `platforms/ohos/mod.rs`.
@@ -66,7 +76,7 @@ The same package registers this plugin on phones and skips it on tablets and PCs
 
 MAUI checks permissions and the minimum compatible version (`compatibleSdkVersion`) per package. Plugin requirements leave `targetSdkVersion` unchanged. A watch-only plugin adds no permission requirements to the regular package. Use `min-version` instead of `devices` when all four types share one minimum.
 
-For UIAbility access or ArkUI components, add `platforms/ohos/PlatformPlugin.ets` and remove `backend = "ndk"` from the native template. Enable the following options as needed.
+The native template also includes `platforms/ohos/PlatformPlugin.ets` for asynchronous calls with a UIAbility context. Place resources in the adjacent `resources/` directory and list dependencies in the `dependencies` table of `oh-package.json5`. MAUI merges both in the build directory and reports version and path conflicts. Enable the following options for ArkUI components or native cleanup.
 
 ```toml
 [package.metadata.maui.plugin.ohos]
@@ -96,7 +106,11 @@ if let Some(info) = cx.service::<dyn phone_info::DeviceInfo>() {
 
 Implement the Rust interface in `platforms/mp-wechat/mod.rs`. During registration, `services.adapter()?` binds the adapter to the selected plugin. The template calls `self.0.call("operatingSystem", vec![]).await` to invoke the function exported by `index.ts` in that directory. Return a JSON-serializable value or a Promise of one. MAUI matches each request to its reply and checks the Rust return type.
 
-For per-page state, export `createPagePlugin(page)` from `index.ts` and return an object with methods and an optional `dispose()`. MAUI disposes the instance on unload and ignores late results. For a Rust-only implementation set `backend = "rust"` under `[package.metadata.maui.plugin.mp-wechat]` and omit the TypeScript file and adapter.
+With `adapter.transfer`, the last argument is an `ArrayBuffer`. Return an `ArrayBuffer` or typed array to send bytes back without JSON encoding.
+
+For per-page state, export `createPagePlugin(page, { emit })` from `index.ts` and return an object with methods and an optional `dispose()`. Call `emit(topic, value)` to notify Rust subscribers created with `adapter.subscribe`. If a returned Promise has an `abort()` method, MAUI calls it on cancellation or page unload. MAUI disposes each instance on unload and ignores late results.
+
+For a Rust-only implementation set `backend = "rust"` under `[package.metadata.maui.plugin.mp-wechat]` and omit the TypeScript file and adapter.
 
 For TypeScript adapters, install the compiler in the app directory and follow the [Mini Program guide](./platforms/mp-wechat.md#build).
 
