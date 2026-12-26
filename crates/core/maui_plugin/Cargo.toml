@@ -17,9 +17,13 @@ workspace = true
 path = "src/maui_plugin.rs"
 
 [features]
-host = ["dep:serde", "dep:serde_json"]
+swiftpm = []
+host = ["dep:serde", "dep:serde_json", "dep:web-time", "dep:async-lock"]
+test-support = ["host"]
 
 [dependencies]
 async-channel.workspace = true
+web-time = { workspace = true, optional = true }
+async-lock = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }

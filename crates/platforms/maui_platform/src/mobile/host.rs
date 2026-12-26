@@ -379,3 +379,31 @@ pub unsafe fn exchange(message: *const u8, n: usize, len: *mut usize) -> *const 
         host.reply.borrow().as_ptr()
     })
 }
+
+#[cfg(target_env = "ohos")]
+/// # Safety
+/// N-API passes a callback that copies the slice before returning.
+pub unsafe fn take_plugin_buffer(
+    id: u32,
+    state: *mut std::ffi::c_void,
+    copy: unsafe extern "C" fn(*mut std::ffi::c_void, *const u8, usize),
+) {
+    if let Some(bytes) = maui_plugin::host::mobile::take_bytes(id) {
+        // SAFETY: the owning vector stays alive for the entire callback.
+        unsafe { copy(state, bytes.as_ptr(), bytes.len()) };
+    }
+}
+#[cfg(target_env = "ohos")]
+/// # Safety
+/// data is an N-API ArrayBuffer borrowed for the duration of this call.
+pub unsafe fn reply_plugin_buffer(id: u32, data: *const u8, n: usize) {
+    let bytes = if n == 0 {
+        Vec::new()
+    } else if data.is_null() {
+        return;
+    } else {
+        // SAFETY: N-API supplies n bytes of contiguous array storage.
+        unsafe { std::slice::from_raw_parts(data, n) }.to_vec()
+    };
+    maui_plugin::host::mobile::reply_bytes(id, bytes);
+}

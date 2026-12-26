@@ -3,7 +3,7 @@ use maui::plugin::Services;
 use maui::{AppContext as _, Application, ApplicationHandle, Entity, TouchPhase, WindowOptions};
 use std::rc::Rc;
 
-type Register = fn(&mut Services) -> Result<(), &'static str>;
+type Register = fn(&mut Services) -> Result<(), maui::plugin::RegistrationError>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Signal {
@@ -88,6 +88,7 @@ pub struct Session<P: Page> {
     register: Register,
     input: Vec<u16>,
     download: Option<(u32, Vec<u8>)>,
+    plugin_data: Vec<u8>,
     output: Vec<u16>,
     keyboard: Option<Value>,
 }
@@ -106,6 +107,7 @@ impl<P: Page> Session<P> {
             state: State::New,
             input: Vec::new(),
             download: None,
+            plugin_data: Vec::new(),
             output: Vec::new(),
             keyboard: None,
         }
@@ -118,6 +120,49 @@ impl<P: Page> Session<P> {
         }
         self.input.resize(units, 0);
         Some(&mut self.input)
+    }
+
+    fn packet(&self, id: u32) -> Option<Rc<maui::plugin::host::Buffer>> {
+        let State::Ready(running) = &self.state else {
+            return None;
+        };
+        running.app.update(|cx| cx.global::<Host>().packet(id))
+    }
+
+    /// Move a single request out of the queue while JS copies it into an ArrayBuffer.
+    #[doc(hidden)]
+    pub fn read_plugin(&mut self, id: u32) -> i32 {
+        let Some(bytes) = self.packet(id).and_then(|buffer| buffer.take()) else {
+            return -1;
+        };
+        self.plugin_data = bytes;
+        i32::try_from(self.plugin_data.len()).unwrap_or(-1)
+    }
+
+    #[doc(hidden)]
+    pub fn plugin_data(&self) -> *const u8 {
+        self.plugin_data.as_ptr()
+    }
+
+    #[doc(hidden)]
+    pub fn release_plugin(&mut self) {
+        self.plugin_data = Vec::new();
+    }
+
+    /// The caller synchronously copies the reply before dispatching the result.
+    #[doc(hidden)]
+    pub fn reply_plugin(&self, id: u32, len: usize) -> *mut u8 {
+        let Some(packet) = self.packet(id) else {
+            return std::ptr::null_mut();
+        };
+        let mut bytes = Vec::new();
+        if len > i32::MAX as usize || bytes.try_reserve_exact(len).is_err() {
+            return std::ptr::null_mut();
+        }
+        bytes.resize(len, 0);
+        let ptr = bytes.as_mut_ptr();
+        packet.reply(bytes);
+        ptr
     }
 
     /// Only the host may fill this buffer, immediately before the corresponding event.
@@ -160,12 +205,12 @@ impl<P: Page> Session<P> {
         self.platform.wake_in()
     }
 
-    pub fn dispatch(&mut self, kind: u32, a: u32, b: u32) -> Result<(), &'static str> {
+    pub fn dispatch(&mut self, kind: u32, a: u32, b: u32) -> Result<(), String> {
         self.output.clear();
         let signal = Signal::try_from(kind)?;
         if signal == Signal::Load {
             if !matches!(self.state, State::New) {
-                return Err("page already loaded");
+                return Err("page already loaded".into());
             }
             let data = self.read()?;
             let mut host = Host::default();
@@ -179,7 +224,7 @@ impl<P: Page> Session<P> {
                 .viewport(a, b, scale)
                 .map_err(|_| "invalid page viewport")?;
             let mut services = host.services();
-            (self.register)(&mut services)?;
+            (self.register)(&mut services).map_err(|error| error.to_string())?;
             let app = P::configure(Application::with_platform(self.platform.clone())).run_embedded(
                 move |cx| {
                     cx.set_global(host);
@@ -200,7 +245,7 @@ impl<P: Page> Session<P> {
             });
             self.platform.pump();
             if !self.platform.opened() {
-                return Err("could not open MAUI window");
+                return Err("could not open MAUI window".into());
             }
             self.state = State::Ready(running);
         }
@@ -227,7 +272,7 @@ impl<P: Page> Session<P> {
             | Signal::Blur => Value::Null,
         };
         let State::Ready(running) = &self.state else {
-            return Err("page is not active");
+            return Err("page is not active".into());
         };
         match signal {
             Signal::Load | Signal::Tick => {}
@@ -300,6 +345,14 @@ impl<P: Page> Session<P> {
             Signal::Move => self.platform.touch(1, TouchPhase::Moved, a, b),
             Signal::Release => self.platform.touch(1, TouchPhase::Ended, a, b),
             Signal::Cancel => self.platform.touch(1, TouchPhase::Cancelled, a, b),
+            Signal::Host if data["type"] == "plugin" => {
+                let plugin = data["plugin"].as_str().ok_or("missing plugin")?;
+                let topic = data["topic"].as_str().ok_or("missing plugin topic")?;
+                running.app.update(|cx| {
+                    cx.global::<Host>()
+                        .emit(plugin, topic, data["value"].clone())
+                });
+            }
             Signal::Host if data["type"] == "fontLoaded" => {
                 self.platform.text.fonts_changed();
                 running.app.update(|cx| {
@@ -315,7 +368,7 @@ impl<P: Page> Session<P> {
                     Some(10) => TouchPhase::Moved,
                     Some(11) => TouchPhase::Ended,
                     Some(12) => TouchPhase::Cancelled,
-                    _ => return Err("invalid touch phase"),
+                    _ => return Err("invalid touch phase".into()),
                 };
                 self.platform.touch(id, phase, a, b)
             }
@@ -375,7 +428,7 @@ impl<P: Page> Session<P> {
             text = packet.to_string();
         }
         if text.len() > 1_048_576 {
-            return Err("MAUI update exceeds 1 MiB");
+            return Err("MAUI update exceeds 1 MiB".into());
         }
         self.keyboard = keyboard;
         self.output.extend(text.encode_utf16());

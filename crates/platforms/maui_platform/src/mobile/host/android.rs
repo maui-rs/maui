@@ -94,3 +94,44 @@ pub unsafe fn exchange(env: *mut c_void, message: *mut c_void) -> *mut c_void {
         (api.NewString.unwrap())(env, units.as_ptr(), units.len() as i32).cast()
     }
 }
+
+/// # Safety
+/// Called on the UI thread with a JNI environment valid for this invocation.
+pub unsafe fn take_bytes(env: *mut c_void, id: i32) -> *mut c_void {
+    let Some(bytes) = maui_plugin::host::mobile::take_bytes(id as u32) else {
+        return null_mut();
+    };
+    // SAFETY: the array and source contain exactly len bytes, copied by JNI.
+    unsafe {
+        let api = &**env.cast::<JNIEnv>();
+        let len = bytes.len() as i32;
+        let array = (api.NewByteArray.unwrap())(env.cast(), len);
+        if !array.is_null() && len > 0 {
+            (api.SetByteArrayRegion.unwrap())(env.cast(), array, 0, len, bytes.as_ptr().cast());
+        }
+        array.cast()
+    }
+}
+/// # Safety
+/// The Java caller supplies a local byte array reference and the matching JNIEnv.
+pub unsafe fn reply_bytes(env: *mut c_void, id: i32, data: *mut c_void) {
+    if data.is_null() {
+        return;
+    }
+    // SAFETY: JNI copies the full array into an identically sized allocation.
+    unsafe {
+        let api = &**env.cast::<JNIEnv>();
+        let n = (api.GetArrayLength.unwrap())(env.cast(), data.cast());
+        let mut bytes = vec![0u8; n as usize];
+        if n > 0 {
+            (api.GetByteArrayRegion.unwrap())(
+                env.cast(),
+                data.cast(),
+                0,
+                n,
+                bytes.as_mut_ptr().cast(),
+            )
+        }
+        maui_plugin::host::mobile::reply_bytes(id as u32, bytes);
+    }
+}

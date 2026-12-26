@@ -10,6 +10,39 @@ use std::{
 pub mod host;
 #[cfg(target_env = "ohos")]
 pub mod ohos;
+#[cfg(feature = "swiftpm")]
+pub mod swiftpm;
+
+/// An application or native host transition. Listeners are local to one registry.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Lifecycle {
+    Active,
+    Inactive,
+    Background,
+    Foreground,
+    Disconnected,
+    /// Window activation is independent of application visibility.
+    WindowActivationChanged {
+        active: bool,
+    },
+}
+
+type Listener = Rc<dyn Fn(Lifecycle) -> Reply<'static, ()>>;
+
+/// The public name of the failing plugin and its original registration error.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RegistrationError {
+    pub plugin: &'static str,
+    pub reason: &'static str,
+}
+
+impl std::fmt::Display for RegistrationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "could not register {}: {}", self.plugin, self.reason)
+    }
+}
+
+impl std::error::Error for RegistrationError {}
 
 /// Construct one registry per application on its owning thread.
 #[derive(Default)]
@@ -22,6 +55,11 @@ pub struct Services {
     #[cfg(feature = "host")]
     host: Option<Rc<dyn host::Transport>>,
     cleanup: Vec<Box<dyn FnOnce()>>,
+    listeners: Vec<Listener>,
+    #[cfg(feature = "host")]
+    scopes: Vec<host::Scope>,
+    #[cfg(feature = "host")]
+    standalone: host::Scope,
     closed: bool,
 }
 
@@ -33,15 +71,33 @@ impl Services {
         &mut self,
         interface: &'static str,
         register: impl FnOnce(&mut Self) -> Result<(), &'static str>,
-    ) -> Result<(), &'static str> {
-        if self.closed || self.registering.is_some() || self.is_registered(interface) {
-            return Err("invalid or duplicate plugin registration");
+    ) -> Result<(), RegistrationError> {
+        let failure = |reason| RegistrationError {
+            plugin: interface,
+            reason,
+        };
+        if self.closed {
+            return Err(failure("registry closed"));
+        }
+        if self.registering.is_some() {
+            return Err(failure("nested plugin registration"));
+        }
+        if self.is_registered(interface) {
+            return Err(failure("duplicate plugin registration"));
         }
         let cleanup_start = self.cleanup.len();
+        let listeners = self.listeners.len();
+        #[cfg(feature = "host")]
+        self.scopes.push(host::Scope::new(interface));
         self.registering = Some(interface);
         let result = register(self);
         self.registering = None;
         if result.is_err() || self.closed || self.pending.is_empty() {
+            self.listeners.truncate(listeners);
+            #[cfg(feature = "host")]
+            if let Some(scope) = self.scopes.pop() {
+                scope.close();
+            }
             if self.cleanup.len() > cleanup_start {
                 for detach in self.cleanup.drain(cleanup_start..).rev() {
                     detach();
@@ -50,7 +106,9 @@ impl Services {
             for key in self.pending.drain(..) {
                 self.entries.remove(&key);
             }
-            return result.and(Err("plugin did not register a service"));
+            return Err(failure(
+                result.err().unwrap_or("plugin did not register a service"),
+            ));
         }
         self.pending.clear();
         self.registered.push(interface);
@@ -122,9 +180,61 @@ impl Services {
         }
     }
 
+    /// Bind an event source to this registration, including rollback.
+    pub fn events<T: Clone + 'static>(&mut self) -> Rc<Events<T>> {
+        let source = Rc::new(Events::default());
+        let events = source.clone();
+        self.on_detach(move || events.close());
+        source
+    }
+
+    /// The application runs the returned futures on its owning UI executor.
+    pub fn on_lifecycle<F: Future<Output = ()> + 'static>(
+        &mut self,
+        listener: impl Fn(Lifecycle) -> F + 'static,
+    ) {
+        if self.closed {
+            return;
+        }
+        // Dropping the listener on rollback or shutdown closes the channel and
+        // wakes tasks that were already handed to the application executor.
+        let (live, closed) = async_channel::bounded::<()>(1);
+        self.listeners.push(Rc::new(move |event| {
+            let _keep_alive = &live;
+            let closed = closed.clone();
+            let task = listener(event);
+            Box::pin(async move {
+                let mut end = std::pin::pin!(closed.recv());
+                let mut task = std::pin::pin!(task);
+                std::future::poll_fn(|cx| {
+                    if end.as_mut().poll(cx).is_ready() {
+                        return std::task::Poll::Ready(());
+                    }
+                    task.as_mut().poll(cx)
+                })
+                .await
+            })
+        }));
+    }
+
+    pub fn lifecycle(&self, event: Lifecycle) -> Vec<Reply<'static, ()>> {
+        self.listeners
+            .iter()
+            .map(|callback| callback(event))
+            .collect()
+    }
+
     /// Detach in reverse registration order, once per application.
     pub fn shutdown(&mut self) {
         self.closed = true;
+        self.listeners.clear();
+        #[cfg(feature = "host")]
+        {
+            self.standalone.close();
+            for scope in self.scopes.drain(..).rev() {
+                scope.close();
+            }
+        }
         while let Some(cleanup) = self.cleanup.pop() {
             cleanup();
         }
@@ -149,6 +259,8 @@ pub type Reply<'a, T> = std::pin::Pin<Box<dyn Future<Output = T> + 'a>>;
 /// Typed, bounded, non-blocking fan-out. Each subscriber has its own queue.
 pub struct Events<T> {
     senders: std::cell::RefCell<Vec<async_channel::Sender<T>>>,
+    closed: std::cell::Cell<bool>,
+    missed: std::cell::Cell<u64>,
 }
 
 pub use async_channel::Receiver;
@@ -157,6 +269,8 @@ impl<T> Default for Events<T> {
     fn default() -> Self {
         Self {
             senders: Default::default(),
+            closed: Default::default(),
+            missed: Default::default(),
         }
     }
 }
@@ -164,6 +278,10 @@ impl<T> Default for Events<T> {
 impl<T: Clone> Events<T> {
     pub fn subscribe(&self, capacity: std::num::NonZeroUsize) -> Receiver<T> {
         let (tx, rx) = async_channel::bounded(capacity.get());
+        if self.closed.get() {
+            tx.close();
+            return rx;
+        }
         let mut senders = self.senders.borrow_mut();
         senders.retain(|s| !s.is_closed());
         senders.push(tx);
@@ -184,11 +302,49 @@ impl<T: Clone> Events<T> {
                 }
                 Err(async_channel::TrySendError::Closed(_)) => false,
             });
+        self.missed
+            .set(self.missed.get().saturating_add(missed as u64));
         missed
     }
 
+    /// For state updates, evict the oldest item from a full queue.
+    pub fn emit_latest(&self, value: T) {
+        let mut missed = 0;
+        self.senders
+            .borrow_mut()
+            .retain(|tx| match tx.force_send(value.clone()) {
+                Ok(old) => {
+                    missed += u64::from(old.is_some());
+                    true
+                }
+                Err(_) => false,
+            });
+        self.missed.set(self.missed.get().saturating_add(missed));
+    }
+
+    /// True after the owning registration or native host has been closed.
+    pub fn is_closed(&self) -> bool {
+        self.closed.get()
+    }
+
+    pub fn dropped(&self) -> u64 {
+        self.missed.get()
+    }
+
+    #[cfg(feature = "host")]
+    fn queues(&self) -> (usize, usize) {
+        self.senders
+            .borrow()
+            .iter()
+            .filter(|tx| !tx.is_closed())
+            .fold((0, 0), |(listeners, queued), tx| {
+                (listeners + 1, queued + tx.len())
+            })
+    }
+
     pub fn close(&self) {
-        for tx in self.senders.borrow_mut().drain(..) {
+        self.closed.set(true);
+        for tx in self.senders.take() {
             tx.close();
         }
     }
@@ -197,6 +353,28 @@ impl<T: Clone> Events<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn detached_lifecycle_tasks_do_not_run_again() {
+        let mut services = Services::default();
+        let polls = Rc::new(std::cell::Cell::new(0));
+        let count = polls.clone();
+        services.on_lifecycle(move |_| {
+            let count = count.clone();
+            std::future::poll_fn(move |_| {
+                count.set(count.get() + 1);
+                std::task::Poll::Pending
+            })
+        });
+        let mut task = services.lifecycle(Lifecycle::Active).pop().unwrap();
+        let mut late = services.lifecycle(Lifecycle::Background).pop().unwrap();
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        assert!(task.as_mut().poll(&mut cx).is_pending());
+        services.shutdown();
+        assert!(task.as_mut().poll(&mut cx).is_ready());
+        assert!(late.as_mut().poll(&mut cx).is_ready());
+        assert_eq!(polls.get(), 1);
+    }
 
     #[test]
     fn services_are_local_to_one_application() {
@@ -227,7 +405,13 @@ mod tests {
             s.on_detach(move || flag.set(true));
             Err("unavailable")
         });
-        assert_eq!(result, Err("unavailable"));
+        assert_eq!(
+            result,
+            Err(RegistrationError {
+                plugin: "camera",
+                reason: "unavailable"
+            })
+        );
         assert!(detached.get());
         assert_eq!(services.registered(), &["first"]);
         assert_eq!(*services.get::<u32>().unwrap(), 7);

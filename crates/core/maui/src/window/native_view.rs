@@ -111,6 +111,198 @@ impl NativeView {
     }
 }
 
+/// Logical geometry of a platform overlay, computed from the finished scene.
+/// The full frame stays stable while scrolling. Only the clip rectangle shrinks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NativePlacement {
+    /// Unclipped frame in the window.
+    pub bounds: Bounds<Pixels>,
+    /// Visible bounds in the window.
+    pub clip: Bounds<Pixels>,
+    /// Physical pixels per logical pixel.
+    pub scale_factor: f32,
+    /// Relative order among the mounted views.
+    pub layer: usize,
+    /// Whether MAUI assigned keyboard focus to this widget.
+    pub focused: bool,
+}
+
+impl NativePlacement {
+    /// Logical origin, dimensions and window scale.
+    pub fn frame(self) -> [f32; 5] {
+        let b = self.bounds;
+        [
+            b.origin.x.into(),
+            b.origin.y.into(),
+            b.size.width.into(),
+            b.size.height.into(),
+            self.scale_factor,
+        ]
+    }
+
+    /// Visible portion in local coordinates, in logical pixels.
+    pub fn local_clip(self) -> [f32; 4] {
+        let origin = self.clip.origin - self.bounds.origin;
+        [
+            origin.x.into(),
+            origin.y.into(),
+            self.clip.size.width.into(),
+            self.clip.size.height.into(),
+        ]
+    }
+}
+
+type Place = Rc<dyn Fn(Option<NativePlacement>) -> std::pin::Pin<Box<dyn Future<Output = ()>>>>;
+
+struct Delivery {
+    apply: Place,
+    pending: Cell<Option<Option<NativePlacement>>>,
+    last: Cell<Option<NativePlacement>>,
+    running: Cell<bool>,
+    executor: crate::ForegroundExecutor,
+}
+impl Delivery {
+    fn set(self: &Rc<Self>, value: Option<NativePlacement>) {
+        if self.last.replace(value) == value {
+            return;
+        }
+        self.pending.set(Some(value));
+        if self.running.replace(true) {
+            return;
+        }
+        let this = self.clone();
+        self.executor
+            .spawn(async move {
+                // Slow hosts only need the latest position. Never race show/hide.
+                while let Some(request) = this.pending.take() {
+                    (this.apply)(request).await;
+                }
+                this.running.set(false);
+            })
+            .detach();
+    }
+}
+
+struct OverlayAttachment(Rc<Delivery>);
+impl Drop for OverlayAttachment {
+    fn drop(&mut self) {
+        self.0.set(None);
+    }
+}
+
+/// An asynchronously positioned platform widget. Retain a handle for the life of
+/// the widget and render a clone. The host receives None on unmount or full clip.
+#[derive(Clone, crate::IntoElement)]
+pub struct NativeOverlay {
+    view: Rc<std::cell::OnceCell<NativeView>>,
+    apply: Place,
+}
+impl NativeOverlay {
+    /// Create a view with serialized, coalesced placement updates.
+    pub fn new<F: Future<Output = ()> + 'static>(
+        place: impl Fn(Option<NativePlacement>) -> F + 'static,
+    ) -> Self {
+        Self {
+            view: Default::default(),
+            apply: Rc::new(move |v| Box::pin(place(v))),
+        }
+    }
+    /// Whether the last frame placed this widget in a visible region.
+    pub fn is_visible(&self) -> bool {
+        self.view
+            .get()
+            .and_then(|v| v.0._attachment.downcast_ref::<OverlayAttachment>())
+            .is_some_and(|a| a.0.last.get().is_some())
+    }
+    /// Hide the native widget until its next paint.
+    pub fn hide(&self) {
+        if let Some(view) = self.view.get()
+            && let Some(driver) = view.0._attachment.downcast_ref::<OverlayAttachment>()
+        {
+            driver.0.set(None);
+        }
+    }
+    /// Request keyboard focus once the widget is mounted.
+    pub fn focus(&self, window: &mut Window, cx: &mut App) {
+        if let Some(view) = self.view.get()
+            && view.0.window == window.handle
+        {
+            window.focus(&view.0.focus_handle, cx)
+        }
+    }
+}
+
+impl crate::RenderOnce for NativeOverlay {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        self.view
+            .get_or_init(|| {
+                let id = window.next_native_view_id;
+                window.next_native_view_id = id.next();
+                let driver = Delivery {
+                    apply: self.apply.clone(),
+                    pending: Cell::new(None),
+                    last: Cell::new(None),
+                    running: Cell::new(false),
+                    executor: cx.foreground_executor().clone(),
+                };
+                let state = Rc::new(NativeViewState {
+                    id,
+                    window: window.handle,
+                    focus_handle: cx.focus_handle(),
+                    background: Cell::new(Hsla::transparent_black()),
+                    reserved_actions: RefCell::default(),
+                    _attachment: Box::new(OverlayAttachment(Rc::new(driver))),
+                });
+                window.native_views.push(Rc::downgrade(&state));
+                NativeView(state)
+            })
+            .clone()
+    }
+}
+
+impl Window {
+    pub(crate) fn hide_native_overlays(&self) {
+        for view in self.native_views.iter().filter_map(Weak::upgrade) {
+            if let Some(driver) = view._attachment.downcast_ref::<OverlayAttachment>() {
+                driver.0.set(None);
+            }
+        }
+    }
+
+    pub(super) fn update_native_overlays(&mut self) {
+        if self.native_views.is_empty() {
+            return;
+        }
+        let views = &self.rendered_frame.scene.native_views;
+        let scale = self.scale_factor();
+        let focus = self.focus;
+        self.native_views.retain(|weak| {
+            let Some(view) = weak.upgrade() else {
+                return false;
+            };
+            let Some(driver) = view._attachment.downcast_ref::<OverlayAttachment>() else {
+                return true;
+            };
+            let placement = views
+                .iter()
+                .enumerate()
+                .find(|(_, p)| p.id == view.id)
+                .and_then(|(layer, p)| {
+                    let clip = p.bounds.intersect(&p.content_mask.bounds);
+                    (!clip.is_empty()).then(|| NativePlacement {
+                        bounds: p.bounds.map(|v| crate::px(v.0 / scale)),
+                        clip: clip.map(|v| crate::px(v.0 / scale)),
+                        scale_factor: scale,
+                        layer,
+                        focused: focus == Some(view.focus_handle.id),
+                    })
+                });
+            driver.0.set(placement);
+            true
+        });
+    }
+}
+
 impl NativeView {
     /// Sets the color shown where the view has not caught up with its element.
     ///
@@ -384,6 +576,39 @@ mod tests {
         canvas, point, prelude::*, px, rgb,
     };
     use std::ops::Range;
+
+    #[maui::test]
+    fn overlay_unmount_hides_even_with_retained_handle(cx: &mut TestAppContext) {
+        struct Root(Option<NativeOverlay>);
+        impl Render for Root {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().children(self.0.clone())
+            }
+        }
+        let positions = Rc::new(RefCell::new(Vec::new()));
+        let seen = positions.clone();
+        let overlay = NativeOverlay::new(move |p| {
+            let seen = seen.clone();
+            async move { seen.borrow_mut().push(p) }
+        });
+        let window = cx.add_window(|_, _| Root(Some(overlay.clone())));
+        cx.run_until_parked();
+        assert!(positions.borrow().last().is_some_and(Option::is_some));
+        window
+            .update(cx, |view, _, cx| {
+                view.0 = None;
+                cx.notify();
+            })
+            .unwrap();
+        cx.run_until_parked();
+        assert_eq!(positions.borrow().last(), Some(&None));
+        drop(overlay);
+        window.update(cx, |_, window, _| window.refresh()).unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |_, window, _| assert!(window.native_views.is_empty()))
+            .unwrap();
+    }
 
     #[maui::test]
     fn focusing_a_native_view_gives_it_keyboard_input(cx: &mut TestAppContext) {

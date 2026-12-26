@@ -113,6 +113,7 @@ function teardown(state) {
   release(state)
   for (const task of state.downloads.values()) if (task) task.abort()
   state.downloads.clear()
+  for (const id of state.requests.keys()) cancelPlugin(state, id)
   for (const instance of state.instances.values()) {
     if (instance && typeof instance.dispose === 'function') {
       try {
@@ -211,10 +212,35 @@ function download(page, state, command) {
   }
 }
 
+function cancelPlugin(state, id) {
+  const task = state.requests.get(id)
+  state.requests.delete(id)
+  if (task && typeof task.abort === 'function') {
+    try {
+      task.abort()
+    } catch (error) {
+      console.warn('MAUI plugin cancellation', error)
+    }
+  }
+}
+
+function pluginInput(wasm, id) {
+  const length = wasm.maui_read_plugin(id)
+  if (length < 0) throw new Error('Plugin request cancelled')
+  try {
+    return new Uint8Array(wasm.memory.buffer, wasm.maui_plugin_data(), length).slice().buffer
+  } finally {
+    wasm.maui_release_plugin()
+  }
+}
+
 function invoke(page, state, call) {
+  if (call.cancel) return cancelPlugin(state, call.cancel)
+  state.requests.set(call.id, null)
+  const active = () => sessions.get(page) === state && state.requests.has(call.id)
   Promise.resolve()
     .then(() => {
-      if (sessions.get(page) !== state) return
+      if (!active()) return
       if (call.navigation) {
         return new Promise((resolve, reject) => {
           const options = Object.assign({}, call.options, {
@@ -240,7 +266,13 @@ function invoke(page, state, call) {
       const key = 'plugin_' + call.plugin.replace(/[-.]/g, '_')
       let plugin = state.plugins[key]
       if (plugin && typeof plugin.createPagePlugin === 'function') {
-        if (!state.instances.has(key)) state.instances.set(key, plugin.createPagePlugin(page))
+        if (!state.instances.has(key)) {
+          const emit = (topic, value) => {
+            if (typeof topic !== 'string') throw new TypeError('Invalid plugin topic')
+            dispatch(page, state, HOST, 0, 0, { type: 'plugin', plugin: call.plugin, topic, value })
+          }
+          state.instances.set(key, plugin.createPagePlugin(page, { emit }))
+        }
         plugin = state.instances.get(key)
         if (call.name === 'dispose') throw new Error('Reserved plugin lifecycle method')
       }
@@ -251,12 +283,35 @@ function invoke(page, state, call) {
       ) {
         throw new Error('Unknown MAUI method ' + call.plugin + '.' + call.name)
       }
-      return plugin[call.name](...call.args)
+      if (call.buffer) call.args.push(pluginInput(state.wasm, call.id))
+      const task = plugin[call.name](...call.args)
+      if (task && typeof task.abort === 'function' && active()) state.requests.set(call.id, task)
+      return task
     })
-    .then(
-      (result) => dispatch(page, state, RESOLVE, call.id, 0, result === undefined ? null : result),
-      (error) => dispatch(page, state, REJECT, call.id, 0, String((error && error.message) || error)),
-    )
+    .then((result) => {
+      if (!active()) return
+      if (call.buffer && (result instanceof ArrayBuffer || ArrayBuffer.isView(result))) {
+        const bytes = result instanceof ArrayBuffer
+          ? new Uint8Array(result)
+          : new Uint8Array(result.buffer, result.byteOffset, result.byteLength)
+        const wasm = state.wasm
+        const offset = wasm.maui_reply_plugin(call.id, bytes.byteLength)
+        if (!offset) throw new Error('Cannot allocate plugin reply')
+        new Uint8Array(wasm.memory.buffer, offset, bytes.byteLength).set(bytes)
+        result = null
+      }
+      state.requests.delete(call.id)
+      dispatch(page, state, RESOLVE, call.id, 0, result === undefined ? null : result)
+    })
+    .catch((error) => {
+      if (!active()) return
+      state.requests.delete(call.id)
+      const message = String((error && (error.message || error.errMsg)) || error)
+      const reason = error && error.code != null
+        ? { code: String(error.code), message, details: error.details }
+        : message
+      dispatch(page, state, REJECT, call.id, 0, reason)
+    })
 }
 
 function applyPacket(page, state, result) {
@@ -391,7 +446,7 @@ function createPage(plugins = {}) {
   return {
     data: { canvas2d: false, editors: [], semantics: [], mauiError: '' },
     async onLoad(query) {
-      const state = { plugins, subscriptions: [], contacts: new Map(), downloads: new Map(), instances: new Map(), visible: null, canvas2d: false }
+      const state = { plugins, subscriptions: [], contacts: new Map(), downloads: new Map(), requests: new Map(), instances: new Map(), visible: null, canvas2d: false }
       sessions.set(this, state)
       try {
         const info = wx.getAppBaseInfo ? wx.getAppBaseInfo() : wx.getSystemInfoSync()

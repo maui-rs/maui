@@ -1033,6 +1033,47 @@ macro_rules! mobile_entry {
                 mobile::touch(action, id, x, y, age_ms)
             }
             #[cfg(target_os = "android")]
+            // SAFETY: unique static JNI symbols on the generated plugin host.
+            #[unsafe(no_mangle)]
+            pub unsafe extern "system" fn Java_rs_maui_generated_MauiPluginHost_takeBytes(
+                env: *mut c_void,
+                _: *mut c_void,
+                id: i32,
+            ) -> *mut c_void {
+                // SAFETY: JNI supplies the thread-local environment.
+                unsafe { mobile::host::android::take_bytes(env, id) }
+            }
+            #[cfg(target_os = "android")]
+            // SAFETY: unique static JNI symbol on the generated plugin host.
+            #[unsafe(no_mangle)]
+            pub unsafe extern "system" fn Java_rs_maui_generated_MauiPluginHost_replyBytes(
+                env: *mut c_void,
+                _: *mut c_void,
+                id: i32,
+                data: *mut c_void,
+            ) {
+                // SAFETY: Java keeps the array alive through this call.
+                unsafe { mobile::host::android::reply_bytes(env, id, data) }
+            }
+            #[cfg(target_env = "ohos")]
+            // SAFETY: the generated N-API module uses this exact C declaration.
+            #[unsafe(no_mangle)]
+            pub unsafe extern "C" fn maui_take_plugin_buffer(
+                id: u32,
+                state: *mut c_void,
+                copy: unsafe extern "C" fn(*mut c_void, *const u8, usize),
+            ) {
+                // SAFETY: the N-API callback copies the slice synchronously.
+                unsafe { mobile::host::take_plugin_buffer(id, state, copy) }
+            }
+            #[cfg(target_env = "ohos")]
+            // SAFETY: the generated N-API module uses this exact C declaration.
+            #[unsafe(no_mangle)]
+            pub unsafe extern "C" fn maui_reply_plugin_buffer(id: u32, data: *const u8, n: usize) {
+                // SAFETY: N-API keeps the ArrayBuffer live for this call.
+                unsafe { mobile::host::reply_plugin_buffer(id, data, n) }
+            }
+            #[cfg(target_os = "android")]
             // SAFETY: declared on MauiActivity, passing only local references.
             #[unsafe(no_mangle)]
             pub unsafe extern "system" fn Java_rs_maui_MauiActivity_host(

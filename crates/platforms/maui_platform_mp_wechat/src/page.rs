@@ -2,7 +2,7 @@ use super::Route;
 use futures::channel::oneshot;
 use maui::plugin::{
     Reply, Services,
-    host::{Error, Transport},
+    host::{Buffer, Error, Topics, Transport},
 };
 use maui::{Global, Render};
 pub use serde_json::{Value, json};
@@ -53,13 +53,14 @@ pub struct Host {
 #[derive(Default)]
 struct Queue {
     next: u32,
+    topics: Rc<Topics>,
     pending: BTreeMap<RequestId, Pending>,
     calls: Vec<Value>,
 }
 
 enum Pending {
     Page,
-    Service(oneshot::Sender<Result<Value, Error>>),
+    Service(oneshot::Sender<Result<Value, Error>>, Option<Rc<Buffer>>),
 }
 
 impl Queue {
@@ -72,6 +73,16 @@ impl Queue {
         self.pending.insert(id, pending);
         id
     }
+
+    fn cancel(&mut self, id: RequestId) -> Option<Pending> {
+        let request = self.pending.remove(&id)?;
+        if let Some(i) = self.calls.iter().position(|call| call["id"] == id.0) {
+            self.calls.remove(i);
+        } else {
+            self.calls.push(json!({"cancel":id.0}));
+        }
+        Some(request)
+    }
 }
 
 // A suspended Rust future must not keep the application or its services alive.
@@ -83,10 +94,8 @@ struct Request {
 impl Drop for Request {
     fn drop(&mut self) {
         if let Some(queue) = self.queue.upgrade() {
-            let mut queue = queue.borrow_mut();
-            if queue.pending.remove(&self.id).is_some() {
-                queue.calls.retain(|call| call["id"] != self.id.0);
-            }
+            let request = queue.borrow_mut().cancel(self.id);
+            drop(request);
         }
     }
 }
@@ -94,19 +103,33 @@ impl Drop for Request {
 struct PageTransport(Rc<RefCell<Queue>>);
 
 impl Transport for PageTransport {
+    fn listen(
+        &self,
+        plugin: &'static str,
+        topic: &'static str,
+        sink: Weak<maui::plugin::Events<Value>>,
+    ) -> Result<(), Error> {
+        self.0.borrow().topics.add(plugin, topic, sink);
+        Ok(())
+    }
+
     fn invoke(
         &self,
         plugin: &'static str,
         name: &'static str,
         args: Vec<Value>,
+        buffer: Option<Rc<Buffer>>,
     ) -> Reply<'static, Result<Value, Error>> {
         let (tx, rx) = oneshot::channel();
         let id = {
             let mut queue = self.0.borrow_mut();
-            let id = queue.request(Pending::Service(tx));
-            queue
-                .calls
-                .push(json!({"id":id.0,"plugin":plugin,"name":name,"args":args}));
+            let binary = buffer.is_some();
+            let id = queue.request(Pending::Service(tx, buffer));
+            let mut call = json!({"id":id.0,"plugin":plugin,"name":name,"args":args});
+            if binary {
+                call["buffer"] = json!(true);
+            }
+            queue.calls.push(call);
             id
         };
         let request = Request {
@@ -123,25 +146,36 @@ impl Transport for PageTransport {
 impl Drop for PageTransport {
     fn drop(&mut self) {
         // Drop senders outside the borrow. Cancellation may wake the calling task.
-        let cancelled = {
+        let (cancelled, topics) = {
             let mut queue = self.0.borrow_mut();
-            let Queue { pending, calls, .. } = &mut *queue;
-            let cancelled = pending
-                .extract_if(.., |_, request| matches!(request, Pending::Service(_)))
+            let ids = queue
+                .pending
+                .iter()
+                .filter_map(|(id, pending)| matches!(pending, Pending::Service(..)).then_some(*id))
                 .collect::<Vec<_>>();
-            calls.retain(|call| {
-                call["id"]
-                    .as_u64()
-                    .and_then(|n| u32::try_from(n).ok())
-                    .is_some_and(|id| pending.contains_key(&RequestId(id)))
-            });
-            cancelled
+            let cancelled = ids
+                .into_iter()
+                .filter_map(|id| queue.cancel(id))
+                .collect::<Vec<_>>();
+            (cancelled, queue.topics.clone())
         };
+        topics.disconnect();
         drop(cancelled);
     }
 }
 
 impl Host {
+    pub(crate) fn packet(&self, id: u32) -> Option<Rc<Buffer>> {
+        match self.queue.borrow().pending.get(&RequestId(id))? {
+            Pending::Service(_, buffer) => buffer.clone(),
+            Pending::Page => None,
+        }
+    }
+    pub(crate) fn emit(&self, plugin: &str, topic: &str, value: Value) {
+        let topics = self.queue.borrow().topics.clone();
+        topics.emit(plugin, topic, value);
+    }
+
     pub(crate) fn services(&self) -> Services {
         Services::with_host(Rc::new(PageTransport(self.queue.clone())))
     }
@@ -158,8 +192,8 @@ impl Host {
         let pending = self.queue.borrow_mut().pending.remove(&request);
         match pending {
             Some(Pending::Page) => Ok(Some(Event::Reply { request, result })),
-            Some(Pending::Service(sender)) => {
-                let _ = sender.send(result.map_err(Error::Rejected));
+            Some(Pending::Service(sender, _)) => {
+                let _ = sender.send(result.map_err(Error::rejection));
                 Ok(None)
             }
             // A dropped future may have cancelled an already dispatched call.
@@ -209,6 +243,28 @@ mod tests {
     use super::*;
     use futures::FutureExt as _;
     use maui::plugin::host::Adapter;
+
+    #[test]
+    fn cancelling_an_already_sent_transfer_releases_bytes_and_stops_the_page_task() {
+        let host = Host::default();
+        let mut services = host.services();
+        services
+            .register_plugin("store", |s| {
+                s.register(Rc::new(s.adapter()?)).map_err(|_| "duplicate")
+            })
+            .unwrap();
+        let adapter = services.get::<Adapter>().unwrap();
+        let mut send = Box::pin(adapter.transfer("save", vec![], &[4, 9]));
+        assert!(send.as_mut().now_or_never().is_none());
+        let call = host.take_calls().pop().unwrap();
+        assert_eq!(call["buffer"], true);
+        assert!(host.packet(1).is_some());
+        drop(send);
+        assert!(host.packet(1).is_none());
+        assert_eq!(host.take_calls(), vec![json!({"cancel":1})]);
+        assert!(host.reply(RequestId(1), Ok(Value::Null)).unwrap().is_none());
+        assert!(host.take_calls().is_empty());
+    }
 
     #[test]
     fn calls_are_scoped_to_the_registered_interface_and_cancelled_on_detach() {

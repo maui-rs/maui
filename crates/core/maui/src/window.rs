@@ -98,8 +98,8 @@ use frame_records::{
     FrameRecordsCheckpoint, FreedRecords,
 };
 use image_atlas::{ImageTileKey, MAX_INACTIVE_IMAGE_ATLAS_BYTES, WindowImageAtlasCache};
-pub use native_view::NativeView;
 use native_view::NativeViewState;
+pub use native_view::{NativeOverlay, NativePlacement, NativeView};
 #[cfg(debug_assertions)]
 pub use style::DebugBelow;
 use tab_stop::TabStopMap;
@@ -2380,7 +2380,15 @@ impl Window {
             move |active| {
                 handle
                     .update(&mut cx, |_, window, cx| {
+                        #[cfg(feature = "plugins")]
+                        let changed = window.active.get() != active;
                         window.active.set(active);
+                        #[cfg(feature = "plugins")]
+                        if changed {
+                            cx.notify_plugin_lifecycle(
+                                crate::plugin::Lifecycle::WindowActivationChanged { active },
+                            );
+                        }
                         if !active {
                             window.touch_gestures.reset();
                             window.long_press_capture = None;
@@ -4305,6 +4313,7 @@ impl Window {
                 );
             }
             self.rendered_frame.scene.finish();
+            self.update_native_overlays();
         } else {
             self.rendered_frame.scene.clear();
             self.rendered_frame.tab_stops.clear();
@@ -8855,6 +8864,7 @@ impl Window {
         self.layout_engine.as_mut().unwrap().clear();
         self.text_system().finish_frame();
         self.rendered_frame.scene.finish();
+        self.update_native_overlays();
         self.rendered_frame
             .records
             .collect_painted_images(&mut self.rendered_frame.painted_images);

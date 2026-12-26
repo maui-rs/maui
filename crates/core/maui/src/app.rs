@@ -1139,6 +1139,23 @@ impl App {
         self.set_global(PluginServices(services));
     }
 
+    /// Forward a host transition without holding an application borrow while awaiting a service.
+    pub(crate) fn notify_plugin_lifecycle(&mut self, event: crate::plugin::Lifecycle) {
+        if let Some(services) = self.try_global::<PluginServices>() {
+            for task in services.0.lifecycle(event) {
+                self.spawn(async move |_| task.await).detach();
+            }
+        }
+    }
+
+    /// Read timings and request counters without retaining service instances or payloads.
+    #[cfg(feature = "plugin-host")]
+    pub fn plugin_diagnostics(&self) -> Vec<crate::plugin::host::Diagnostics> {
+        self.try_global::<PluginServices>()
+            .map(|s| s.0.diagnostics())
+            .unwrap_or_default()
+    }
+
     /// Get a typed plugin handle, or `None` if the app has no such service.
     pub fn service<S: ?Sized + 'static>(&self) -> Option<Rc<S>> {
         self.try_global::<PluginServices>()?.0.get::<S>()
@@ -1349,6 +1366,17 @@ impl App {
             move |phase| {
                 if let Some(app) = app.upgrade() {
                     app.borrow_mut().update(|cx| {
+                        #[cfg(feature = "plugins")]
+                        {
+                            use crate::plugin::Lifecycle;
+                            cx.notify_plugin_lifecycle(match phase {
+                                AppLifecyclePhase::Active => Lifecycle::Active,
+                                AppLifecyclePhase::Inactive => Lifecycle::Inactive,
+                                AppLifecyclePhase::Background => Lifecycle::Background,
+                                AppLifecyclePhase::Foreground => Lifecycle::Foreground,
+                                AppLifecyclePhase::Disconnected => Lifecycle::Disconnected,
+                            });
+                        }
                         cx.app_lifecycle_observers
                             .clone()
                             .retain(|callback| callback(phase, cx));
@@ -3503,6 +3531,7 @@ impl App {
             }
             fn trail(window_id: WindowId, window: Box<Window>, cx: &mut App) -> Option<()> {
                 if window.removed {
+                    window.hide_native_overlays();
                     cx.end_platform_drag(window_id);
                     cx.window_handles.remove(&window_id);
                     cx.windows.remove(window_id);
@@ -4084,6 +4113,37 @@ mod test {
             assert_eq!(tab_ids(controller, ids[2]), vec![ids[2]]);
             assert_eq!(tab_ids(controller, ids[3]), vec![ids[3]]);
         });
+    }
+
+    #[cfg(feature = "plugins")]
+    #[maui::test]
+    fn plugins_receive_window_activation_once_in_each_direction(cx: &mut TestAppContext) {
+        use crate::plugin::{Lifecycle, Services};
+        let mut services = Services::default();
+        let changes = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let events = changes.clone();
+        services.on_lifecycle(move |event| {
+            let events = events.clone();
+            async move {
+                if let Lifecycle::WindowActivationChanged { active } = event {
+                    events.borrow_mut().push(active);
+                }
+            }
+        });
+        cx.update(|cx| cx.set_services(services));
+        let window = cx.add_window(|_, _| Empty);
+        window
+            .update(cx, |_, window, _| window.activate_window())
+            .unwrap();
+        cx.run_until_parked();
+        changes.borrow_mut().clear();
+        cx.platform().set_active_window(None);
+        cx.run_until_parked();
+        window
+            .update(cx, |_, window, _| window.activate_window())
+            .unwrap();
+        cx.run_until_parked();
+        assert_eq!(&*changes.borrow(), &[false, true]);
     }
 
     #[maui::test]

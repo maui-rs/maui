@@ -23,6 +23,30 @@ macro_rules! entry {
             MAUI_PAGE.with_borrow_mut(|s|s.download_buffer(id,len).map_or(std::ptr::null_mut(),|v|v.as_mut_ptr()))
         }
 
+        // SAFETY: Only the active page calls this export, synchronously outside dispatch.
+        #[unsafe(no_mangle)]
+        pub extern "C" fn maui_read_plugin(id:u32)->i32{
+            MAUI_PAGE.with_borrow_mut(|s|s.read_plugin(id))
+        }
+
+        // SAFETY: Only the active page calls this export, synchronously outside dispatch.
+        #[unsafe(no_mangle)]
+        pub extern "C" fn maui_plugin_data()->*const u8{
+            MAUI_PAGE.with_borrow(|s|s.plugin_data())
+        }
+
+        // SAFETY: Only the active page calls this export, synchronously outside dispatch.
+        #[unsafe(no_mangle)]
+        pub extern "C" fn maui_release_plugin(){
+            MAUI_PAGE.with_borrow_mut(|s|s.release_plugin())
+        }
+
+        // SAFETY: Only the active page calls this export, synchronously outside dispatch.
+        #[unsafe(no_mangle)]
+        pub extern "C" fn maui_reply_plugin(id:u32,len:usize)->*mut u8{
+            MAUI_PAGE.with_borrow(|s|s.reply_plugin(id,len))
+        }
+
         // SAFETY: The host calls this single export outside any other page call.
         #[unsafe(no_mangle)]
         pub extern "C" fn maui_event(kind:u32,a:u32,b:u32)->i32{

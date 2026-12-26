@@ -33,11 +33,11 @@ unsafe extern "C" fn finish(id: u64, result: *const c_char, error: *const c_char
     };
     let value = if !error.is_null() {
         // SAFETY: the callback contract requires a live NUL-terminated error string.
-        Err(Error::Rejected(Value::String(
+        Err(Error::native(
             unsafe { CStr::from_ptr(error) }
                 .to_string_lossy()
                 .into_owned(),
-        )))
+        ))
     } else if result.is_null() {
         Ok(Value::Null)
     } else {

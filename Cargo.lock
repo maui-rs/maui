@@ -2976,8 +2976,10 @@ name = "maui_plugin"
 version = "0.9.14"
 dependencies = [
  "async-channel",
+ "async-lock",
  "serde",
  "serde_json",
+ "web-time",
 ]
 
 [[package]]
